@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.30.7
+
+### Changed
+
+- **The web UI moves to koan-kit-web 0.11.1.** The transfers' mover is installed once per page rather than carried by every transfer, so a card with many files no longer sends the script with each one, and rates are written by the kit. A fetch from a URL whose size is unknown says how much has arrived, since a transfer with no total no longer draws its bytes.
+
+### Fixed
+
+- **The top navigation row scrolls only sideways.** Its horizontal scrolling made it scroll vertically too, by the pixel the current tab's underline overlaps the hairline beneath the row, so dragging it moved it up and down. The row now hides vertical overflow and draws its hairline inside its own box, so the underline still covers the hairline in full.
+
 ## 0.30.6
 
 ### Changed
