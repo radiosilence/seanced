@@ -9,10 +9,10 @@
           let tab = kit::Tab::new(t.query, self.href(t))
               .in_place()
               .current(self.is_active(t))
+              .tone(self.tone(t))
               .busy(self.searching(t))
               .count(self.state(t))
               .class("compact min-w-0 max-w-full [&>a]:max-w-[18em] [&>a]:min-w-0 [&>a]:truncate")
-              .class(self.slant(t))
               .attr("title", self.about(t))
               .data("close", "/search/tabs/{}/close"|format(t.id))
               .datastar(
@@ -33,7 +33,7 @@
                       .busy_key(t.id.to_string()),
               )
       %}
-      {% if self.failed(t) %}{{ tab.clone().tone(kit::Tone::Bad) }}{% else %}{{ tab }}{% endif %}
+      {% if self.stale(t) %}{{ tab.italic() }}{% else %}{{ tab }}{% endif %}
     {%- endfor -%}
   {%- endfilter -%}
   {% if self.unpinned() > 1 %}{{

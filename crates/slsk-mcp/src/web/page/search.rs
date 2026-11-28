@@ -265,16 +265,12 @@ impl Tabs {
     fn href(&self, t: &SearchTab) -> String {
         format!("/search?tab={}", t.id)
     }
-    fn failed(&self, t: &SearchTab) -> bool {
-        t.error.is_some()
+    fn tone(&self, t: &SearchTab) -> Option<kit::Tone> {
+        t.error.is_some().then_some(kit::Tone::Bad)
     }
-    /// Slanted once its results are stale; the kit has no tone for that.
-    fn slant(&self, t: &SearchTab) -> &'static str {
-        if t.error.is_none() && t.searched_at.is_some() && stale(t) {
-            "[&>a]:italic"
-        } else {
-            ""
-        }
+    /// Its results have gone stale: the tab is drawn in italic.
+    fn stale(&self, t: &SearchTab) -> bool {
+        t.error.is_none() && stale(t)
     }
     /// Still searching: the tab's ensō turns. A failed search is never still searching.
     fn searching(&self, t: &SearchTab) -> bool {

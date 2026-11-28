@@ -1200,6 +1200,10 @@
     margin-inline-end: auto;
   }
 
+  .selectionbar > [data-kit-when]:not([hidden]) {
+    display: contents;
+  }
+
   ul.list {
     margin: 0;
     list-style-type: square;
@@ -1784,6 +1788,10 @@
     font-variant-numeric: var(--tw-ordinal, ) var(--tw-slashed-zero, ) var(--tw-numeric-figure, ) var(--tw-numeric-spacing, ) var(--tw-numeric-fraction, );
   }
 
+  .tab.wait > a {
+    color: var(--muted);
+  }
+
   .tab.ok > a {
     color: var(--ok);
   }
@@ -1798,6 +1806,10 @@
 
   .tab.neutral > a {
     color: var(--ink);
+  }
+
+  .italic {
+    font-style: italic;
   }
 
   a.card {
@@ -2430,14 +2442,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     overflow: hidden;
-  }
-
-  .\[\&\>a\]\:italic > a {
-    font-style: italic;
-  }
-
-  form:not(:has(input[data-spare]:checked, input[name="all"]:checked)) .\[form\:not\(\:has\(input\[data-spare\]\:checked\,input\[name\=all\]\:checked\)\)_\&\]\:hidden {
-    display: none;
   }
 }
 
