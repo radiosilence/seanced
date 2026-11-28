@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{Body, Page, Tab, View};
 use crate::App;
 use crate::graphql;
-use crate::web::{Draw, MOST, UiState, failed, fields, human, place_url};
+use crate::web::{Draw, MOST, UiState, failed, fields, place_url};
 
 pub(in crate::web) mod card;
 pub(in crate::web) mod job;
@@ -425,7 +425,7 @@ impl Sources {
         crate::web::ago(*at)
     }
     fn size(&self, bytes: &u64) -> String {
-        human(*bytes)
+        kit::size(*bytes)
     }
 }
 
@@ -561,7 +561,7 @@ impl Pick {
         Self { id, error, files }
     }
     fn size(&self, n: &u64) -> String {
-        human(*n)
+        kit::size(*n)
     }
 }
 

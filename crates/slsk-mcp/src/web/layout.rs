@@ -8,7 +8,7 @@ use axum::response::Response;
 use koan_kit_web as kit;
 
 use super::page::Tab;
-use super::{APP_CSS, Draw, ICON_32, ICON_192, LIVE_JS, TOUCH_ICON, UiState, failed, human, one};
+use super::{APP_CSS, Draw, ICON_32, ICON_192, TOUCH_ICON, UiState, failed, one};
 use crate::App;
 
 /// The document every page is drawn in, around the page's own body.
@@ -31,9 +31,6 @@ impl Layout {
     }
     fn css(&self) -> String {
         APP_CSS.url("/assets/app.css")
-    }
-    fn live(&self) -> String {
-        LIVE_JS.url("/assets/live.js")
     }
     fn icons(&self) -> [String; 3] {
         [
@@ -164,8 +161,8 @@ impl Status {
             username: Some(e.username()),
             detail,
             files: e.share_counts().1,
-            up: human(up) + "/s",
-            down: human(down) + "/s",
+            up: kit::size(up) + "/s",
+            down: kit::size(down) + "/s",
             children,
             parent,
             searches: (used, budget),

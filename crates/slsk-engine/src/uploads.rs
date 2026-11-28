@@ -65,7 +65,7 @@ pub(crate) struct Upload {
     path: PathBuf,
     size: u64,
     bytes: AtomicU64,
-    speed: AtomicU64,
+    reading: Mutex<crate::Reading>,
     state: AtomicU8,
     error: Mutex<Option<String>>,
 }
@@ -110,6 +110,14 @@ impl Upload {
 
     fn view(&self, place: Option<u32>) -> TransferView {
         let state = self.state();
+        let reading = if state == UploadState::Transferring {
+            *self.reading.lock()
+        } else {
+            crate::Reading {
+                bytes: self.bytes.load(Ordering::Relaxed),
+                ..Default::default()
+            }
+        };
         TransferView {
             id: self.id,
             direction: Direction::Upload,
@@ -117,11 +125,8 @@ impl Upload {
             filename: self.filename.clone(),
             size: self.size,
             bytes: self.bytes.load(Ordering::Relaxed),
-            speed: if state == UploadState::Transferring {
-                self.speed.load(Ordering::Relaxed)
-            } else {
-                0
-            },
+            speed: reading.speed,
+            reading,
             state: state.as_str(),
             place,
             error: self.error.lock().clone(),
@@ -186,7 +191,12 @@ impl Uploads {
 
     /// Measure each sending upload's speed from the bytes it moved since the
     /// last call (see [`crate::rate::measure`]).
-    pub(crate) fn measure(&self, seen: &mut crate::rate::Seen, now: tokio::time::Instant) -> bool {
+    pub(crate) fn measure(
+        &self,
+        seen: &mut crate::rate::Seen,
+        now: tokio::time::Instant,
+        wall: i64,
+    ) -> bool {
         let live: Vec<Arc<Upload>> = self
             .queue
             .lock()
@@ -195,7 +205,12 @@ impl Uploads {
             .filter(|u| u.state() == UploadState::Transferring)
             .cloned()
             .collect();
-        crate::rate::measure(seen, live.iter().map(|u| (u.id, &u.bytes, &u.speed)), now)
+        crate::rate::measure(
+            seen,
+            live.iter().map(|u| (u.id, &u.bytes, &u.reading)),
+            now,
+            wall,
+        )
     }
 
     /// Uploads under way or waiting.
@@ -375,7 +390,7 @@ pub(crate) fn enqueue(
         path,
         size,
         bytes: AtomicU64::new(0),
-        speed: AtomicU64::new(0),
+        reading: Mutex::default(),
         state: AtomicU8::new(UploadState::Queued as u8),
         error: Mutex::new(None),
     }));
@@ -603,7 +618,7 @@ mod tests {
             path: PathBuf::new(),
             size: 1,
             bytes: AtomicU64::new(0),
-            speed: AtomicU64::new(0),
+            reading: Mutex::default(),
             state: AtomicU8::new(0),
             error: Mutex::new(None),
         })

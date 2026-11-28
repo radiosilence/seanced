@@ -1,4 +1,3 @@
-{% macro measure(bytes, total, rate) %}data-bytes="{{ bytes }}" data-total="{{ total }}" data-rate="{{ rate }}" data-at="{{ self.stamp(rate) }}"{% endmacro -%}
 <article
   id="job-{{ j.id.as_str() }}"
   class="panel{% if warn %} border-l-2 border-l-warn{% endif %}"
@@ -9,14 +8,14 @@
   </div>
   <div class="text-meta text-muted wrap-anywhere">
     {% match self.asked() %}{% when Some with (q) %}asked for “{{ q }}” · {% when None %}{% endmatch %}{% match j.username %}{% when Some with (u) %}from <a class="wrap-anywhere" href="{{ crate::web::profile_href(u) }}">{{ u }}</a>{% when None %}{% match j.host %}{% when Some with (h) %}from {{ h }}{% when None %}{% endmatch %}{% endmatch %}
-    {% if j.status == "downloading" %} · {% if self.moving() %}<span {% call measure(j.downloaded_bytes, j.total_bytes, j.bytes_per_sec) %}{% endcall %} data-draw="bytes">{{ self.size(j.downloaded_bytes) }}</span> of {{ self.size(j.total_bytes) }} · {{ self.size(j.bytes_per_sec) }}/s · <span {% call measure(j.downloaded_bytes, j.total_bytes, j.bytes_per_sec) %}{% endcall %} data-draw="eta"></span>{% else %}{{ self.progress() }}{% endif %}{% endif %}
+    {% if j.status == "downloading" %}{% if let Some(w) = self.wait() %} · {{ w }}{% endif %}{% endif %}
     {% if j.status == "importing" %} · {% match j.stage %}{% when Some with (st) %}{{ st }}{% if let Some(since) = j.stage_since %} for {{ kit::Time::millis(self.at(since)).elapsed() }}{% endif %}{% match j.stage_until %}{% when Some with (u) %}, retrying in {{ kit::Time::millis(self.at(u)).remaining() }}{% when None %}{% endmatch %}{% when None %}waiting its turn to be filed{% endmatch %}{% match j.musicbrainz_requests %}{% when Some with (n) %}{% if *n > 0 %} · {{ n }} MusicBrainz request{% if *n != 1 %}s{% endif %}{% match j.musicbrainz_remaining %}{% when Some with (r) %}, budget {{ r }} of {{ j.musicbrainz_limit.unwrap_or_default() }} left{% when None %}{% endmatch %}{% endif %}{% when None %}{% endmatch %}{% endif %}
     {% match j.retry_at %}{% when Some with (r) %} · trying again in {{ kit::Time::millis(self.at(r)).remaining() }}{% when None %}{% endmatch %}
     {% match j.moved_because %}{% when Some with (c) %} · moved from {% match j.moved_from %}{% when Some with (p) %}{{ p }}{% when None %}a peer{% endmatch %}: {{ self.cause(c) }}{% when None %}{% endmatch %}
     {% if !warn && j.alternates > 0 %} · {{ j.alternates }} other {% if j.alternates == 1 %}copy{% else %}copies{% endif %} to fall back on{% endif %}
     {% if let Some(href) = self.filed() %} · <a href="{{ href }}">in the library</a>{% endif %}
   </div>
-  {% if j.status == "downloading" %}{{ self.meter(j.downloaded_bytes, j.total_bytes, j.bytes_per_sec).class("mt-2") }}{% endif %}
+  {% if j.status == "downloading" %}{{ self.transfer() }}{% endif %}
   {% if j.status == "importing" %}{% if let Some(m) = self.stage() %}{{ m }}{% endif %}{% endif %}
   {% if (full || !warn) && !j.files.is_empty() %}
     {#- The files' toggle names its job in `data-job`, so the expressions that open them and say so are constant. -#}
@@ -43,8 +42,9 @@
             <span
               class="min-w-0 flex-[1_1_60%] wrap-anywhere{% if f.state == "completed" %} text-muted{% endif %}"
             >{{ f.name }}</span>
-            <span class="{% if f.error.is_some() %}text-bad{% else %}text-muted{% endif %}">{% if f.bytes_per_sec > 0 && f.state == "transferring" %}<span {% call measure(f.bytes, f.size, f.bytes_per_sec) %}{% endcall %} data-draw="bytes">{{ self.size(f.bytes) }}</span> of {{ self.size(f.size) }} · {{ self.size(f.bytes_per_sec) }}/s · <span {% call measure(f.bytes, f.size, f.bytes_per_sec) %}{% endcall %} data-draw="eta"></span>{% else %}{{ self.file_progress(f) }}{% match f.place %}{% when Some with (p) %} · place {{ p }} in the queue{% when None %}{% endmatch %}{% endif %}</span>
-            {% if f.state == "transferring" %}{{ self.meter(f.bytes, f.size, f.bytes_per_sec).class("basis-full") }}{% endif %}
+            {#- A transferring file's error is from the attempt before; it explains a retry only while that stands still. -#}
+            {% if f.state != "transferring" || (f.error.is_some() && f.bytes_per_sec == 0) %}<span class="{% if f.error.is_some() %}text-bad{% else %}text-muted{% endif %}">{{ self.file_progress(f) }}{% match f.place %}{% when Some with (p) %} · place {{ p }} in the queue{% when None %}{% endmatch %}</span>{% endif %}
+            {% if f.state == "transferring" %}{{ self.file_transfer(f) }}{% endif %}
           </li>
         {% endfor %}
       </ul>

@@ -169,13 +169,29 @@ pub struct TransferView {
     pub filename: RawStr,
     pub size: u64,
     pub bytes: u64,
-    /// Bytes per second over the last second or so.
+    /// Bytes per second over the last few seconds, as of `reading`.
     pub speed: u64,
+    /// The transfer as last measured, for drawing progress between
+    /// measurements.
+    pub reading: Reading,
     pub state: &'static str,
     pub place: Option<u32>,
     pub error: Option<String>,
     /// Where a download is written.
     pub path: Option<PathBuf>,
+}
+
+/// A transfer as the once-a-second measurement last saw it. It changes only
+/// when the bytes move or the speed falls to nothing, so the same progress
+/// reads the same from one view to the next, and a transfer that stops
+/// moving keeps the reading it stopped at until its speed reaches 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reading {
+    pub bytes: u64,
+    /// Bytes per second.
+    pub speed: u64,
+    /// When the reading was taken, in milliseconds since the Unix epoch.
+    pub at: i64,
 }
 
 #[derive(Debug, thiserror::Error)]

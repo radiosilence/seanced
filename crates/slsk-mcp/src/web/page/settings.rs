@@ -11,7 +11,7 @@ use koan_kit_web as kit;
 use super::{Body, Page, Tab};
 use crate::App;
 use crate::web::layout::Status;
-use crate::web::{Draw, UiState, failed, field, fields, human, sent, signals};
+use crate::web::{Draw, UiState, failed, field, fields, sent, signals};
 
 pub(in crate::web) struct Settings;
 
@@ -77,7 +77,7 @@ impl Panel {
         if *kb == 0 {
             "unlimited".into()
         } else {
-            format!("{}/s", human(kb * 1024))
+            format!("{}/s", kit::size(kb * 1024))
         }
     }
 }

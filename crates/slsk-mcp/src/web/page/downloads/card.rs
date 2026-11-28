@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::App;
 use crate::graphql::{self, Job};
-use crate::web::{human, percent, place_url, status_label};
+use crate::web::{percent, place_url, status_label};
 
 #[derive(Template)]
 #[template(path = "downloads/card.html")]
@@ -89,36 +89,23 @@ impl Card {
         }
     }
 
-    /// Where the download stands, in the terms that explain a wait: nothing
-    /// yet, a place in the peer's queue, or how much has arrived.
-    fn progress(&self) -> String {
+    /// What explains a download that is not moving: nothing has arrived
+    /// yet, or the rest waits in the peer's queue. The bytes themselves are
+    /// the transfer's to draw.
+    fn wait(&self) -> Option<String> {
         let j = &self.j;
-        let pct = percent(j.downloaded_bytes, j.total_bytes);
+        if self.moving() {
+            return None;
+        }
         if let Some(host) = &j.host {
-            return match (j.downloaded_bytes, j.total_bytes) {
-                (0, _) => format!("waiting for {host}"),
-                (got, 0) => format!("{} so far", human(got)),
-                _ => format!(
-                    "{} of {} ({pct}%)",
-                    human(j.downloaded_bytes),
-                    human(j.total_bytes),
-                ),
-            };
+            return (j.downloaded_bytes == 0).then(|| format!("waiting for {host}"));
         }
         let peer = j.username.as_deref().unwrap_or("the peer");
         match self.place {
-            Some(p) if j.downloaded_bytes == 0 => format!("place {p} in {peer}'s queue"),
-            Some(p) => format!(
-                "{} of {}, rest at place {p} in {peer}'s queue",
-                human(j.downloaded_bytes),
-                human(j.total_bytes)
-            ),
-            None if j.downloaded_bytes == 0 => "waiting for the peer".to_string(),
-            None => format!(
-                "{} of {} ({pct}%)",
-                human(j.downloaded_bytes),
-                human(j.total_bytes),
-            ),
+            Some(p) if j.downloaded_bytes == 0 => Some(format!("place {p} in {peer}'s queue")),
+            Some(p) => Some(format!("rest at place {p} in {peer}'s queue")),
+            None if j.downloaded_bytes == 0 => Some("waiting for the peer".to_string()),
+            None => None,
         }
     }
 
@@ -127,26 +114,22 @@ impl Card {
         format!("/jobs/{}/{action}", self.j.id.as_str())
     }
 
-    /// When a measurement was taken, for `live.js` to move it on from; 0
-    /// while it does not move, so an idle card reads the same from one
-    /// redraw to the next and is not sent again.
-    fn stamp(&self, rate: &u64) -> i64 {
-        if *rate > 0 {
-            self.j.measured_at.timestamp_millis()
-        } else {
-            0
-        }
+    /// The download as it arrives, moved on from the engine's reading until
+    /// the next.
+    fn transfer(&self) -> kit::Transfer<'static> {
+        let j = &self.j;
+        kit::Transfer::new(j.downloaded_bytes, j.total_bytes)
+            .rate(j.bytes_per_sec, j.measured_at.timestamp_millis())
+            .label("download")
+            .class("mt-2")
     }
 
-    /// Progress toward `total` bytes, carrying the measurement `live.js`
-    /// moves it from until the next.
-    fn meter(&self, bytes: &u64, total: &u64, rate: &u64) -> kit::Meter<'static> {
-        kit::Meter::new(bytes, (*total).max(1))
-            .label("download")
-            .data("bytes", bytes)
-            .data("total", total)
-            .data("rate", rate)
-            .data("at", self.stamp(rate))
+    /// One file of it.
+    fn file_transfer(&self, f: &graphql::JobFile) -> kit::Transfer<'static> {
+        kit::Transfer::new(f.bytes, f.size)
+            .rate(f.bytes_per_sec, f.measured_at.timestamp_millis())
+            .label(format!("{} downloading", f.name))
+            .class("basis-full")
     }
 
     /// The files' toggle, as drawn before Datastar takes it over.
@@ -169,7 +152,11 @@ impl Card {
         let done = self.j.stage_done.unwrap_or_default();
         Some(
             kit::Meter::new(done, total.max(1))
-                .label(format!("{} of {} checked", human(done), human(total)))
+                .label(format!(
+                    "{} of {} checked",
+                    kit::size(done),
+                    kit::size(total)
+                ))
                 .class("mt-2"),
         )
     }
@@ -183,12 +170,12 @@ impl Card {
             return format!("{} · {e}", f.state);
         }
         match f.state.as_str() {
-            "completed" => human(f.size),
+            "completed" => kit::size(f.size),
             _ if f.bytes == 0 => f.state.clone(),
             _ => format!(
                 "{} of {} ({}%)",
-                human(f.bytes),
-                human(f.size),
+                kit::size(f.bytes),
+                kit::size(f.size),
                 percent(f.bytes, f.size)
             ),
         }
@@ -211,17 +198,13 @@ impl Card {
             .filter(|b| self.j.error.as_deref() != Some(*b))
     }
 
-    /// Whether bytes are arriving, so the line shows the rate and time left.
+    /// Whether bytes are arriving, as the transfer draws it.
     fn moving(&self) -> bool {
-        self.j.bytes_per_sec > 0 && self.j.downloaded_bytes > 0
+        self.j.bytes_per_sec > 0
     }
 
     fn at(&self, at: &chrono::DateTime<chrono::Utc>) -> i64 {
         at.timestamp_millis()
-    }
-
-    fn size(&self, b: &u64) -> String {
-        human(*b)
     }
 
     fn cause(&self, c: &str) -> String {
