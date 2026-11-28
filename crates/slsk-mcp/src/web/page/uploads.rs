@@ -114,9 +114,6 @@ impl Peers {
             .rate(t.speed, t.measured_at.timestamp_millis())
             .label("upload")
     }
-    fn size(&self, b: &u64) -> String {
-        kit::size(*b)
-    }
     fn label(&self, t: &Transfer) -> String {
         match (t.state.as_str(), t.place) {
             ("queued", Some(p)) => format!("queued #{p}"),
@@ -180,7 +177,7 @@ impl History {
     /// Average speed over the time it was seen sending, when that is known.
     fn rate(&self, h: &crate::db::UploadRow) -> String {
         match h.seconds.filter(|s| *s >= 1.0) {
-            Some(s) => format!("{}/s", kit::size((h.bytes.max(0) as f64 / s) as u64)),
+            Some(s) => kit::rate((h.bytes.max(0) as f64 / s) as u64),
             None => String::new(),
         }
     }

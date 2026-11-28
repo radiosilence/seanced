@@ -257,10 +257,7 @@ pub(in crate::web) fn peer(
     let mut stats = Vec::new();
     if let Some(st) = &server.stats {
         stats.push(("Shares", shared(st)));
-        stats.push((
-            "Average speed",
-            format!("{}/s", kit::size(u64::from(st.avg_speed))),
-        ));
+        stats.push(("Average speed", kit::rate(u64::from(st.avg_speed))));
     }
     match (info, &server.stats) {
         (Some(i), _) => {
@@ -310,10 +307,7 @@ pub(in crate::web) async fn own(s: &UiState, engine: &Engine, server: Server) ->
     let (folders, files) = engine.share_counts();
     let mut stats = vec![("Shares", format!("{files} files in {folders} folders"))];
     if let Some(st) = &server.stats {
-        stats.push((
-            "Average upload speed",
-            format!("{}/s", kit::size(u64::from(st.avg_speed))),
-        ));
+        stats.push(("Average upload speed", kit::rate(u64::from(st.avg_speed))));
     }
     stats.extend([
         (

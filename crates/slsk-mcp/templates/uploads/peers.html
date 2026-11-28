@@ -6,7 +6,7 @@
       <article class="panel">
         <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
           <strong class="min-w-0 flex-auto wrap-anywhere"><a class="wrap-anywhere" href="{{ crate::web::profile_href(p.username) }}">{{ p.username }}</a></strong>
-          {% if p.speed > 0 %}<span class="text-meta text-muted wrap-anywhere">{{ self.size(p.speed) }}/s</span>{% endif %}
+          {% if p.speed > 0 %}<span class="text-meta text-muted wrap-anywhere">{{ kit::rate(p.speed) }}</span>{% endif %}
         </div>
         <div class="text-meta text-muted wrap-anywhere">{{ p.files.len() }} in progress or queued{% if p.done > 0 %} · {{ p.done }} sent{% endif %}</div>
         <ul class="mt-2">
