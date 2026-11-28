@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.30.8
+
+### Changed
+
+- **Controls in a row are one height, and the nav scrolls only sideways.** koan-kit-web 0.11.2 sizes fields, selects and buttons alike, so the library's search row and an album's actions line up, and the nav is the kit's scrolling tab row, which no longer moves vertically when dragged.
+
 ## 0.30.7
 
 ### Changed
