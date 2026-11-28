@@ -2,7 +2,7 @@
   {% if let Some(e) = error %}{{ kit::Notice::bad(e).class("wrap-anywhere") }}{% else %}
     {% if total == 0 %}{{ kit::Empty::new("No albums match.") }}{% else %}
       {#- Every action submits the selection's fields to its own URL, the albums ticked in it, as one busy group. -#}
-      {% filter kit::wrap(kit::Selection::new("lib-sel", "path").total(total)) %}
+      {% filter kit::wrap(self.selection()) %}
         {% include "library/filter.html" %}
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pt-1 pb-2">
           {{ kit::Selection::select_all("select all {}"|format(total)) }}
@@ -17,7 +17,14 @@
                 "{} selected",
                 "{} selected",
             ))
-            .class("compact"))
+            .class("compact")
+            .action_when(
+                "spare",
+                kit::Button::bordered("Bin spares")
+                    .post("/library/preview/bin")
+                    .sends("lib-sel")
+                    .busy_key("lib"),
+            ))
         %}
           {{
               kit::Button::bordered("Re-file")
@@ -69,16 +76,6 @@
                   .sends("lib-sel")
                   .busy_key("lib")
           }}
-          {#- Only while a spare copy is ticked, or every album is and some have one. -#}
-          {% if spares > 0 %}{{
-              kit::Button::bordered("Bin spares")
-                  .post("/library/preview/bin")
-                  .sends("lib-sel")
-                  .busy_key("lib")
-                  .class(
-                      "[form:not(:has(input[data-spare]:checked,input[name=all]:checked))_&]:hidden",
-                  )
-          }}{% endif %}
         {% endfilter %}
       {% endfilter %}
     {% endif %}

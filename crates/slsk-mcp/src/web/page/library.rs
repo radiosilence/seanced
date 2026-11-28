@@ -448,6 +448,17 @@ pub(in crate::web) struct List {
 }
 
 impl List {
+    /// The selection the list's boxes belong to. Bin spares shows while a spare is ticked, or while "all" is and
+    /// some match is a spare.
+    fn selection(&self) -> kit::Selection<'static> {
+        let selection = kit::Selection::new("lib-sel", "path").total(self.total);
+        if self.spares > 0 {
+            selection.all_have("spare")
+        } else {
+            selection
+        }
+    }
+
     /// The albums the list draws, by path.
     pub(in crate::web) fn paths(&self) -> impl Iterator<Item = &str> {
         self.rows

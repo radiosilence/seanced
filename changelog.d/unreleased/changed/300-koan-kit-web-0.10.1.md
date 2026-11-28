@@ -1,0 +1,1 @@
+- **koan-kit-web 0.10.1.** Time counters render only their instant and read the server clock from the page body, so a waiting download and the header are no longer re-sent every second. Bin spares is the selection bar's tagged action, shown only while a spare copy is ticked or every album is and some are spares. A stale search tab uses the kit's italic.

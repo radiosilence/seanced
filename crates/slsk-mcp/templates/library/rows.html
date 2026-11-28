@@ -7,7 +7,7 @@
             .bare()
             .class("mx-0.5 mt-1 flex-none")
     %}
-    {% if r.spare().is_some() %}{{ select.data("spare", "1") }}{% else %}{{ select }}{% endif %}
+    {% if r.spare().is_some() %}{{ select.data("kit-tags", "spare") }}{% else %}{{ select }}{% endif %}
     <div class="min-w-0 flex-1">
       <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
         {#- A plain click opens or closes the album in its row; a modified one opens the page with it open. -#}
