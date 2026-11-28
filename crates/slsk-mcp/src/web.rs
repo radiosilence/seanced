@@ -242,7 +242,6 @@ fn routes(state: UiState) -> Router {
         .merge(crate::auth::routes::router(state.sessions.clone()))
         .route("/healthz", get(|| async { "ok" }))
         .route("/assets/datastar.js", get(askama_datastar::script::serve))
-        .route("/assets/live.js", get(LIVE_JS.serve()))
         .route("/assets/app.css", get(APP_CSS.serve()))
         .route("/assets/geist-mono.woff2", get(kit::font::serve))
         // Public like the other assets: a browser asks for the icon before anyone signs in.
@@ -311,10 +310,6 @@ async fn compress_events(request: Request, next: Next) -> Response {
 static APP_CSS: Asset = Asset::new(
     include_bytes!("../assets/app.css"),
     "text/css; charset=utf-8",
-);
-static LIVE_JS: Asset = Asset::new(
-    include_bytes!("../assets/live.js"),
-    "text/javascript; charset=utf-8",
 );
 static ICON_32: Asset = Asset::new(include_bytes!("../assets/icon-32.png"), "image/png");
 static ICON_192: Asset = Asset::new(include_bytes!("../assets/icon-192.png"), "image/png");
@@ -400,21 +395,6 @@ fn field<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
 /// How long ago `t` was, in the reader's language and recomputed by the browser as time passes.
 fn ago(t: chrono::DateTime<chrono::Utc>) -> kit::Time<'static> {
     kit::Time::millis(t.timestamp_millis()).relative()
-}
-
-fn human(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut v = bytes as f64;
-    let mut u = 0;
-    while v >= 1024.0 && u < UNITS.len() - 1 {
-        v /= 1024.0;
-        u += 1;
-    }
-    if u == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{v:.1} {}", UNITS[u])
-    }
 }
 
 fn percent(done: u64, total: u64) -> u64 {

@@ -28,7 +28,7 @@ use crate::db::{self, SearchTab};
 use crate::folders::{Filter, Folder};
 use crate::graphql;
 use crate::web::stream::Shown;
-use crate::web::{Draw, UiState, failed, field, fields, human, place_url};
+use crate::web::{Draw, UiState, failed, field, fields, place_url};
 
 /// Folders shown at first, and added by each "Show more". A generic query is
 /// answered with thousands, and a page drawing them all every second stops
@@ -451,7 +451,7 @@ impl Results {
             .replace('\\', "/")
     }
     fn size(&self, b: &u64) -> String {
-        human(*b)
+        kit::size(*b)
     }
     fn quality(&self, f: &Folder) -> String {
         match (f.lossless, f.bit_depth, f.sample_rate, f.bitrate) {

@@ -7,10 +7,7 @@ use koan_kit_web as kit;
 #[test]
 fn nothing_waits_for_datastar_to_be_hidden() {
     let attr = concat!("data-", "show");
-    let mut files = vec![std::path::PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/assets/live.js"
-    ))];
+    let mut files = Vec::new();
     let mut dirs = vec![std::path::PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/templates"

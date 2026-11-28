@@ -1,0 +1,1 @@
+- **The web UI moves to koan-kit-web 0.11.** Downloads, their files and uploads in progress are drawn by the kit's transfer, which moves the bytes, meter and time left from the rate between readings and stops at the total, at a rate of nought and when the readings stop. `live.js` held only that and is gone, and sizes are written by the kit.

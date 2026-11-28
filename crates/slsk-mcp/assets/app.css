@@ -18,12 +18,12 @@
       --tw-drop-shadow-alpha: 100%;
       --tw-drop-shadow-size: initial;
       --tw-outline-style: solid;
-      --tw-leading: initial;
       --tw-ordinal: initial;
       --tw-slashed-zero: initial;
       --tw-numeric-figure: initial;
       --tw-numeric-spacing: initial;
       --tw-numeric-fraction: initial;
+      --tw-leading: initial;
       --tw-space-y-reverse: 0;
       --tw-duration: initial;
     }
@@ -1006,6 +1006,31 @@
 
   progress.meter:indeterminate::-moz-progress-bar {
     background-color: #0000;
+  }
+
+  .transfer {
+    gap: calc(var(--spacing) * 1.5);
+    display: grid;
+  }
+
+  .transfer > p {
+    column-gap: calc(var(--spacing) * 1.5);
+    font-size: var(--text-meta);
+    line-height: var(--tw-leading, var(--text-meta--line-height));
+    color: var(--muted);
+    --tw-numeric-spacing: tabular-nums;
+    font-variant-numeric: var(--tw-ordinal, ) var(--tw-slashed-zero, ) var(--tw-numeric-figure, ) var(--tw-numeric-spacing, ) var(--tw-numeric-fraction, );
+    flex-wrap: wrap;
+    margin: 0;
+    display: flex;
+  }
+
+  .transfer > p > span:empty {
+    display: none;
+  }
+
+  .transfer > p > span + span:before {
+    content: "· ";
   }
 
   :root {
@@ -2571,11 +2596,6 @@
   initial-value: solid;
 }
 
-@property --tw-leading {
-  syntax: "*";
-  inherits: false
-}
-
 @property --tw-ordinal {
   syntax: "*";
   inherits: false
@@ -2597,6 +2617,11 @@
 }
 
 @property --tw-numeric-fraction {
+  syntax: "*";
+  inherits: false
+}
+
+@property --tw-leading {
   syntax: "*";
   inherits: false
 }

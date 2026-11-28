@@ -21,7 +21,7 @@ use slsk_engine::slsk_proto::server::{FromServer, ToServer, UserStats, UserStatu
 use slsk_engine::{Engine, Event, Profile};
 
 use super::{Body, Page, Tab, View};
-use crate::web::{Draw, UiState, failed, human};
+use crate::web::{Draw, UiState, failed};
 
 /// The largest picture accepted for upload, before it is scaled down.
 pub(in crate::web) const MAX_UPLOAD: usize = 16 << 20;
@@ -259,7 +259,7 @@ pub(in crate::web) fn peer(
         stats.push(("Shares", shared(st)));
         stats.push((
             "Average speed",
-            format!("{}/s", human(u64::from(st.avg_speed))),
+            format!("{}/s", kit::size(u64::from(st.avg_speed))),
         ));
     }
     match (info, &server.stats) {
@@ -312,7 +312,7 @@ pub(in crate::web) async fn own(s: &UiState, engine: &Engine, server: Server) ->
     if let Some(st) = &server.stats {
         stats.push((
             "Average upload speed",
-            format!("{}/s", human(u64::from(st.avg_speed))),
+            format!("{}/s", kit::size(u64::from(st.avg_speed))),
         ));
     }
     stats.extend([
@@ -320,7 +320,7 @@ pub(in crate::web) async fn own(s: &UiState, engine: &Engine, server: Server) ->
             "Uploaded",
             format!(
                 "{} in {} files",
-                human(total("uploaded_bytes").max(0) as u64),
+                kit::size(total("uploaded_bytes").max(0) as u64),
                 total("uploads_completed")
             ),
         ),
@@ -328,7 +328,10 @@ pub(in crate::web) async fn own(s: &UiState, engine: &Engine, server: Server) ->
             "Users served",
             served.map(|(_, _, ever)| ever).unwrap_or(0).to_string(),
         ),
-        ("Downloaded", human(total("downloaded_bytes").max(0) as u64)),
+        (
+            "Downloaded",
+            kit::size(total("downloaded_bytes").max(0) as u64),
+        ),
     ]);
     let (likes, hates) = server.interests.unwrap_or_default();
     Card {

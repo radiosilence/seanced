@@ -10,7 +10,7 @@ use slsk_engine::slsk_proto::RawStr;
 use super::{Body, Page, Tab};
 use crate::App;
 use crate::graphql::Transfer;
-use crate::web::{Draw, MOST, UiState, human, place_url};
+use crate::web::{Draw, MOST, UiState, place_url};
 
 pub(in crate::web) struct Uploads;
 
@@ -39,8 +39,7 @@ impl Page for Uploads {
 #[template(path = "uploads/peers.html")]
 pub(in crate::web) struct Peers {
     peers: Vec<Peer>,
-    /// When the transfers were read, for `live.js` to draw from (ms since
-    /// the epoch).
+    /// When the transfers were read (ms since the epoch).
     at: i64,
     sending: usize,
     queued: usize,
@@ -112,17 +111,14 @@ impl Peers {
             &[("username", &t.username), ("filename", &t.filename)],
         )
     }
-    /// What has gone, carrying the measurement `live.js` moves it from.
-    fn meter(&self, t: &Transfer) -> kit::Meter<'static> {
-        kit::Meter::new(t.bytes, t.size.max(1))
+    /// What has gone, moved on from this reading until the next.
+    fn transfer(&self, t: &Transfer) -> kit::Transfer<'static> {
+        kit::Transfer::new(t.bytes, t.size)
+            .rate(t.speed, self.at)
             .label("upload")
-            .data("bytes", t.bytes)
-            .data("total", t.size)
-            .data("rate", t.speed)
-            .data("at", self.at)
     }
     fn size(&self, b: &u64) -> String {
-        human(*b)
+        kit::size(*b)
     }
     fn label(&self, t: &Transfer) -> String {
         match (t.state.as_str(), t.place) {
@@ -175,7 +171,7 @@ impl History {
     }
 
     fn bytes(&self, b: &i64) -> String {
-        human((*b).max(0) as u64)
+        kit::size((*b).max(0) as u64)
     }
     fn files(&self, n: &i64) -> String {
         if *n == 1 {
@@ -187,7 +183,7 @@ impl History {
     /// Average speed over the time it was seen sending, when that is known.
     fn rate(&self, h: &crate::db::UploadRow) -> String {
         match h.seconds.filter(|s| *s >= 1.0) {
-            Some(s) => format!("{}/s", human((h.bytes.max(0) as f64 / s) as u64)),
+            Some(s) => format!("{}/s", kit::size((h.bytes.max(0) as f64 / s) as u64)),
             None => String::new(),
         }
     }

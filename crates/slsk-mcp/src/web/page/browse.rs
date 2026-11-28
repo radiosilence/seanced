@@ -25,7 +25,7 @@ use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::Directory;
 
 use super::{Body, Page, Tab, View};
-use crate::web::{Draw, UiState, failed, field, human, sent};
+use crate::web::{Draw, UiState, failed, field, sent};
 
 pub(in crate::web) type Listing = Arc<Vec<Directory>>;
 
@@ -297,7 +297,7 @@ struct Nodes {
 
 impl Nodes {
     fn size(&self, b: &u64) -> String {
-        human(*b)
+        kit::size(*b)
     }
 }
 

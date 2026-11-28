@@ -691,7 +691,7 @@ impl ArtView {
             (Some(w), Some(h)) => format!(", {w}×{h}"),
             _ => String::new(),
         };
-        format!("{}{size}, {}", c.name, crate::web::human(c.bytes))
+        format!("{}{size}, {}", c.name, kit::size(c.bytes))
     }
 }
 
@@ -1035,7 +1035,7 @@ fn picture(p: &crate::art::Picture) -> String {
     if let (Some(w), Some(h)) = (p.width, p.height) {
         parts.push(format!("{w}×{h}"));
     }
-    parts.push(crate::web::human(p.bytes as u64));
+    parts.push(kit::size(p.bytes as u64));
     parts.join(", ")
 }
 

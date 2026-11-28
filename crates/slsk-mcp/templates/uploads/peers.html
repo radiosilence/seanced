@@ -13,10 +13,10 @@
           {% for t in p.files %}
             <li class="flex min-w-0 items-center gap-2 py-1">
               <span class="min-w-0 flex-auto truncate" title="{{ t.filename }}">{{ self.leaf(t.filename) }}</span>
-              <span class="flex-none text-meta text-muted">{{ self.label(t) }}{% if t.state == "transferring" %} · {{ self.size(t.speed) }}/s · <span data-bytes="{{ t.bytes }}" data-total="{{ t.size }}" data-rate="{{ t.speed }}" data-at="{{ at }}" data-draw="eta"></span>{% endif %}</span>
+              <span class="flex-none text-meta text-muted">{{ self.label(t) }}</span>
               {{ kit::Button::quiet("Cancel").class("flex-none").post(self.cancel(t)) }}
             </li>
-            {% if t.state == "transferring" %}<li class="pb-1">{{ self.meter(t) }}</li>{% endif %}
+            {% if t.state == "transferring" %}<li class="pb-1">{{ self.transfer(t) }}</li>{% endif %}
           {% endfor %}
         </ul>
         <div class="mt-2.5 flex flex-wrap items-center gap-2">
