@@ -89,16 +89,20 @@ impl Card {
         }
     }
 
-    /// What explains a download that is not moving: nothing has arrived
-    /// yet, or the rest waits in the peer's queue. The bytes themselves are
-    /// the transfer's to draw.
+    /// What the transfer does not say: why a download is not moving
+    /// (nothing has arrived yet, or the rest waits in the peer's queue), or
+    /// how much a fetch whose size is unknown has received.
     fn wait(&self) -> Option<String> {
         let j = &self.j;
+        if let Some(host) = &j.host {
+            return match (j.downloaded_bytes, j.total_bytes) {
+                (0, _) => Some(format!("waiting for {host}")),
+                (got, 0) => Some(format!("{} so far", kit::size(got))),
+                _ => None,
+            };
+        }
         if self.moving() {
             return None;
-        }
-        if let Some(host) = &j.host {
-            return (j.downloaded_bytes == 0).then(|| format!("waiting for {host}"));
         }
         let peer = j.username.as_deref().unwrap_or("the peer");
         match self.place {
