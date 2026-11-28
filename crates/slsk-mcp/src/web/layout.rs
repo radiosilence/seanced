@@ -93,8 +93,16 @@ impl Nav {
             unread,
         }
     }
-    fn tabs(&self) -> &'static [Tab] {
+    /// One tab per page, the page shown current.
+    fn tabs(&self) -> Vec<kit::Tab<'static>> {
         Tab::ALL
+            .iter()
+            .map(|t| {
+                kit::Tab::new(t.label(), t.href())
+                    .current(*t == self.tab)
+                    .count(self.badge(t))
+            })
+            .collect()
     }
     /// A tab's count, empty when it has none.
     fn badge(&self, t: &Tab) -> String {

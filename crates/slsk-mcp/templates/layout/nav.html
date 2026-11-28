@@ -1,16 +1,7 @@
-{%-
-    filter kit::wrap(
-        kit::Tabs::new("Sections")
-            .id("nav")
-            .class(
-                "sticky top-0 z-1 flex-nowrap overflow-x-auto overflow-y-hidden border-b-0 bg-surface px-4 pt-2 pb-px shadow-[inset_0_-1px_var(--rule)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-            ),
-    )
--%}
-  {%- for t in self.tabs() %}{{
-      kit::Tab::new(t.label(), t.href())
-          .current(*t == tab)
-          .count(self.badge(t))
-          .class("flex-none whitespace-nowrap")
-  }}{% endfor -%}
-{%- endfilter -%}
+{{
+    kit::Tabs::new("Pages")
+        .id("nav")
+        .scrolls()
+        .tabs(self.tabs())
+        .class("sticky top-0 z-1 bg-surface px-4 pt-2")
+}}

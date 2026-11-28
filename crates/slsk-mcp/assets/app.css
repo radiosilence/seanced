@@ -4,20 +4,6 @@
     *, :before, :after, ::backdrop {
       --tw-border-style: solid;
       --tw-font-weight: initial;
-      --tw-shadow: 0 0 #0000;
-      --tw-shadow-color: initial;
-      --tw-shadow-alpha: 100%;
-      --tw-inset-shadow: 0 0 #0000;
-      --tw-inset-shadow-color: initial;
-      --tw-inset-shadow-alpha: 100%;
-      --tw-ring-color: initial;
-      --tw-ring-shadow: 0 0 #0000;
-      --tw-inset-ring-color: initial;
-      --tw-inset-ring-shadow: 0 0 #0000;
-      --tw-ring-inset: initial;
-      --tw-ring-offset-width: 0px;
-      --tw-ring-offset-color: #fff;
-      --tw-ring-offset-shadow: 0 0 #0000;
       --tw-blur: initial;
       --tw-brightness: initial;
       --tw-contrast: initial;
@@ -74,6 +60,8 @@
     --text-title--line-height: 1.2;
     --text-display: 34px;
     --text-display--line-height: 1.1;
+    --control-height: 40px;
+    --control-height-compact: 28px;
     --container-form: 520px;
     --container-panel: 560px;
     --animate-sweep: sweep 1.6s ease-in-out infinite alternate;
@@ -426,6 +414,7 @@
   }
 
   button, .button, input:is([type="submit"], [type="button"], [type="reset"]) {
+    min-height: var(--control-height);
     cursor: pointer;
     justify-content: center;
     align-items: center;
@@ -434,13 +423,14 @@
     border-width: 1px;
     border-color: var(--muted);
     padding-inline: calc(var(--spacing) * 3);
-    padding-block: calc(var(--spacing) * 1.5);
+    vertical-align: middle;
     font-size: var(--text-meta);
     line-height: var(--tw-leading, var(--text-meta--line-height));
     color: var(--ink);
     -webkit-user-select: none;
     user-select: none;
     background-color: #0000;
+    padding-block: 0;
     display: inline-flex;
   }
 
@@ -487,6 +477,12 @@
     color: var(--ink);
     text-transform: none;
     background-color: #0000;
+  }
+
+  input:not([type="submit"], [type="button"], [type="reset"], [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select {
+    height: var(--control-height);
+    vertical-align: middle;
+    padding-block: 0;
   }
 
   textarea {
@@ -610,7 +606,6 @@
   .primary {
     background-color: var(--brand);
     padding-inline: calc(var(--spacing) * 5);
-    padding-block: calc(var(--spacing) * 3);
     font-size: var(--text-body);
     line-height: var(--tw-leading, var(--text-body--line-height));
     color: var(--bg);
@@ -631,7 +626,6 @@
 
   .standard {
     padding-inline: var(--spacing);
-    padding-block: calc(var(--spacing) * 2);
     font-size: var(--text-control);
     line-height: var(--tw-leading, var(--text-control--line-height));
     border-color: #0000;
@@ -660,6 +654,8 @@
 
   .link {
     border-style: var(--tw-border-style);
+    vertical-align: baseline;
+    min-height: 0;
     color: var(--muted);
     background-color: #0000;
     border-width: 0;
@@ -748,8 +744,8 @@
   }
 
   .icon-button {
-    width: calc(var(--spacing) * 10);
-    height: calc(var(--spacing) * 10);
+    width: var(--control-height);
+    height: var(--control-height);
     border-style: var(--tw-border-style);
     color: var(--ink);
     background-color: #0000;
@@ -1800,6 +1796,27 @@
     display: inline-flex;
   }
 
+  .tabs.scrolls {
+    border-bottom-style: var(--tw-border-style);
+    min-width: 0;
+    max-width: 100%;
+    box-shadow: inset 0 -1px var(--rule);
+    scrollbar-width: none;
+    border-bottom-width: 0;
+    flex-wrap: nowrap;
+    overflow: auto clip;
+  }
+
+  .tabs.scrolls::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tabs.scrolls > .tab {
+    white-space: nowrap;
+    flex: none;
+    margin-bottom: 0;
+  }
+
   .tab > a {
     color: var(--muted);
   }
@@ -1886,18 +1903,29 @@
   }
 
   :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea).compact, .compact :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) {
-    padding-block: var(--spacing);
     padding-left: calc(var(--spacing) * 2);
     font-size: var(--text-meta);
     line-height: var(--tw-leading, var(--text-meta--line-height));
+  }
+
+  textarea.compact, .compact textarea {
+    padding-block: var(--spacing);
   }
 
   :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea).compact, .compact :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), textarea) {
     padding-right: calc(var(--spacing) * 2);
   }
 
-  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select).compact, .compact :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select), :is(button, .button):not(.link).compact, .compact :is(button, .button):not(.link) {
-    height: calc(var(--text-meta) * 1.35 + 10px);
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select).compact, .compact :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select) {
+    height: var(--control-height-compact);
+  }
+
+  :is(button, .button):not(.link).compact, .compact :is(button, .button):not(.link) {
+    min-height: var(--control-height-compact);
+  }
+
+  .icon-button.compact, .compact .icon-button {
+    height: var(--control-height-compact);
   }
 
   :is(select.compact, .compact select) {
@@ -1907,13 +1935,12 @@
 
   :is(button, .button):not(.link, .icon-button).compact, .compact :is(button, .button):not(.link, .icon-button) {
     padding-inline: calc(var(--spacing) * 2);
-    padding-block: var(--spacing);
     font-size: var(--text-meta);
     line-height: var(--tw-leading, var(--text-meta--line-height));
   }
 
   .icon-button.compact, .compact .icon-button {
-    width: calc(var(--text-meta) * 1.35 + 10px);
+    width: var(--control-height-compact);
   }
 
   .field.compact {
@@ -2125,10 +2152,6 @@
     flex-basis: 100%;
   }
 
-  .\[scrollbar-width\:none\] {
-    scrollbar-width: none;
-  }
-
   .grid-cols-\[minmax\(0\,1fr\)\] {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2139,10 +2162,6 @@
 
   .flex-col {
     flex-direction: column;
-  }
-
-  .flex-nowrap {
-    flex-wrap: nowrap;
   }
 
   .flex-wrap {
@@ -2247,14 +2266,6 @@
     overflow: hidden;
   }
 
-  .overflow-x-auto {
-    overflow-x: auto;
-  }
-
-  .overflow-y-hidden {
-    overflow-y: hidden;
-  }
-
   .border {
     border-style: var(--tw-border-style);
     border-width: 1px;
@@ -2263,11 +2274,6 @@
   .border-b {
     border-bottom-style: var(--tw-border-style);
     border-bottom-width: 1px;
-  }
-
-  .border-b-0 {
-    border-bottom-style: var(--tw-border-style);
-    border-bottom-width: 0;
   }
 
   .border-l-2 {
@@ -2341,10 +2347,6 @@
 
   .pb-2 {
     padding-bottom: calc(var(--spacing) * 2);
-  }
-
-  .pb-px {
-    padding-bottom: 1px;
   }
 
   .pl-6 {
@@ -2432,11 +2434,6 @@
     text-decoration-color: var(--rule);
   }
 
-  .shadow-\[inset_0_-1px_var\(--rule\)\] {
-    --tw-shadow: inset 0 -1px var(--tw-shadow-color, var(--rule));
-    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
-  }
-
   .filter {
     filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, );
   }
@@ -2481,10 +2478,6 @@
     .max-sm\:p-3 {
       padding: calc(var(--spacing) * 3);
     }
-  }
-
-  .\[\&\:\:-webkit-scrollbar\]\:hidden::-webkit-scrollbar {
-    display: none;
   }
 
   .\[\&\>a\]\:max-w-\[18em\] > a {
@@ -2554,85 +2547,6 @@
 @property --tw-font-weight {
   syntax: "*";
   inherits: false
-}
-
-@property --tw-shadow {
-  syntax: "*";
-  inherits: false;
-  initial-value: 0 0 #0000;
-}
-
-@property --tw-shadow-color {
-  syntax: "*";
-  inherits: false
-}
-
-@property --tw-shadow-alpha {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 100%;
-}
-
-@property --tw-inset-shadow {
-  syntax: "*";
-  inherits: false;
-  initial-value: 0 0 #0000;
-}
-
-@property --tw-inset-shadow-color {
-  syntax: "*";
-  inherits: false
-}
-
-@property --tw-inset-shadow-alpha {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 100%;
-}
-
-@property --tw-ring-color {
-  syntax: "*";
-  inherits: false
-}
-
-@property --tw-ring-shadow {
-  syntax: "*";
-  inherits: false;
-  initial-value: 0 0 #0000;
-}
-
-@property --tw-inset-ring-color {
-  syntax: "*";
-  inherits: false
-}
-
-@property --tw-inset-ring-shadow {
-  syntax: "*";
-  inherits: false;
-  initial-value: 0 0 #0000;
-}
-
-@property --tw-ring-inset {
-  syntax: "*";
-  inherits: false
-}
-
-@property --tw-ring-offset-width {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0;
-}
-
-@property --tw-ring-offset-color {
-  syntax: "*";
-  inherits: false;
-  initial-value: #fff;
-}
-
-@property --tw-ring-offset-shadow {
-  syntax: "*";
-  inherits: false;
-  initial-value: 0 0 #0000;
 }
 
 @property --tw-blur {
