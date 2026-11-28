@@ -67,13 +67,23 @@ pub(crate) struct Transfer {
     pub username: String,
     pub filename: String,
     pub size: u64,
+    /// Bytes moved, as last measured.
     pub bytes: u64,
-    /// Bytes per second.
+    /// Bytes per second, as last measured.
     pub speed: u64,
+    /// When `bytes` and `speed` were measured. The same until either
+    /// changes, so a client drawing progress between measurements can tell a
+    /// new one from the last.
+    pub measured_at: chrono::DateTime<chrono::Utc>,
     pub state: String,
     /// Position in the uploader's queue, when they have said.
     pub place: Option<u32>,
     pub error: Option<String>,
+}
+
+/// A measurement's instant, from milliseconds since the Unix epoch.
+fn instant(ms: i64) -> chrono::DateTime<chrono::Utc> {
+    chrono::DateTime::from_timestamp_millis(ms).unwrap_or_default()
 }
 
 impl From<TransferView> for Transfer {
@@ -83,8 +93,9 @@ impl From<TransferView> for Transfer {
             username: t.username,
             filename: t.filename.to_string_lossy(),
             size: t.size,
-            bytes: t.bytes,
-            speed: t.speed,
+            bytes: t.reading.bytes,
+            speed: t.reading.speed,
+            measured_at: instant(t.reading.at),
             state: t.state.into(),
             place: t.place,
             error: t.error,
@@ -98,9 +109,13 @@ pub(crate) struct JobFile {
     /// The file's path within the album, which `skipJobFiles` takes.
     pub path: String,
     pub size: u64,
+    /// Bytes arrived, as last measured.
     pub bytes: u64,
-    /// Bytes a second, measured over the last second, while it transfers.
+    /// Bytes a second, as last measured, while it transfers.
     pub bytes_per_sec: u64,
+    /// When `bytes` and `bytes_per_sec` were measured; the same until either
+    /// changes.
+    pub measured_at: chrono::DateTime<chrono::Utc>,
     /// Its place in the peer's upload queue, while it waits there.
     pub place: Option<u32>,
     pub state: String,
@@ -160,8 +175,9 @@ pub(crate) struct Job {
     pub downloaded_bytes: u64,
     /// Bytes a second across its files, as last measured.
     pub bytes_per_sec: u64,
-    /// When `downloaded_bytes` and `bytes_per_sec` were read, for a client
-    /// drawing progress between reads.
+    /// When `downloaded_bytes` and `bytes_per_sec` were measured: the latest
+    /// of its files' measurements, so the same until one changes, for a
+    /// client drawing progress between them.
     pub measured_at: chrono::DateTime<chrono::Utc>,
     /// Why it last moved to another source (peer_failed, peer_queue_full,
     /// stalled_peer, corrupt_copy, requested, …) and the peer it left; null
@@ -236,7 +252,7 @@ fn view_of(
     with_files: bool,
 ) -> Job {
     let engine = app.session.engine();
-    let measured_at = chrono::Utc::now();
+    let mut measured_at = 0;
     let mut files = Vec::with_capacity(rows.len());
     // For a job written before its folder was kept.
     let rows_paths: Vec<String> = match &job.source.0 {
@@ -253,7 +269,7 @@ fn view_of(
         let remote = RawStr(f.remote.clone().into());
         let live = engine.and_then(|e| e.download_view(&f.peer, &remote));
         let bytes = match (&live, f.state.as_str()) {
-            (Some(v), _) => v.bytes,
+            (Some(v), _) => v.reading.bytes,
             (None, "completed") => f.size as u64,
             _ => 0,
         };
@@ -261,6 +277,7 @@ fn view_of(
             total += f.size as u64;
             done += bytes;
             rate += live.as_ref().map_or(0, |v| v.speed);
+            measured_at = measured_at.max(live.as_ref().map_or(0, |v| v.reading.at));
         }
         finishable |= job.status == "downloading"
             && !(music && app.jobs.optional(&f))
@@ -273,6 +290,7 @@ fn view_of(
                 size: f.size as u64,
                 bytes,
                 bytes_per_sec: live.as_ref().map_or(0, |v| v.speed),
+                measured_at: instant(live.as_ref().map_or(0, |v| v.reading.at)),
                 place: live.as_ref().and_then(|v| v.place).filter(|p| *p > 0),
                 state: live
                     .as_ref()
@@ -282,8 +300,8 @@ fn view_of(
         }
     }
     // A fetch from a URL has no files to count until it is unpacked.
-    if let Some((received, size, bytes_per_sec)) = app.jobs.fetched(job.id) {
-        (done, total, rate) = (received, size, bytes_per_sec);
+    if let Some((reading, size)) = app.jobs.fetched(job.id) {
+        (done, total, rate, measured_at) = (reading.bytes, size, reading.speed, reading.at);
     }
     let (username, folder, host) = match &job.source.0 {
         Source::Soulseek {
@@ -315,7 +333,7 @@ fn view_of(
         total_bytes: total,
         downloaded_bytes: done,
         bytes_per_sec: rate,
-        measured_at,
+        measured_at: instant(measured_at),
         moved_because: moved.as_ref().and_then(|m| m.0.clone()),
         moved_from: moved.and_then(|m| m.1),
         finishable,

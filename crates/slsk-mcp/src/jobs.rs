@@ -285,15 +285,13 @@ const URL_IDLE: Duration = Duration::from_secs(60);
 /// How long a fetch from a URL may take in all.
 const URL_TIMEOUT: Duration = Duration::from_secs(2 * 3600);
 
-/// A fetch from a URL in progress: bytes received, and the size the server
+/// A fetch from a URL in progress: what it has received, measured once a
+/// second as the engine measures a transfer, and the size the server
 /// announced (0 when it did not).
 #[derive(Default)]
 struct Fetched {
-    received: std::sync::atomic::AtomicU64,
+    reading: parking_lot::Mutex<slsk_engine::Reading>,
     size: std::sync::atomic::AtomicU64,
-    /// Bytes a second over the last second, as the engine measures a
-    /// transfer.
-    rate: std::sync::atomic::AtomicU64,
 }
 
 pub struct Jobs {
@@ -586,18 +584,14 @@ impl Jobs {
         self.staging.join(format!("{id}.fetch"))
     }
 
-    /// Bytes received and announced by a fetch from a URL in progress.
-    /// A URL fetch's bytes received, its size (0 when the server did not
-    /// say) and its rate.
-    pub fn fetched(&self, id: Uuid) -> Option<(u64, u64, u64)> {
+    /// A URL fetch in progress, as last measured, and its size (0 when the
+    /// server did not say).
+    pub fn fetched(&self, id: Uuid) -> Option<(slsk_engine::Reading, u64)> {
         use std::sync::atomic::Ordering::Relaxed;
-        self.fetches.lock().get(&id).map(|(_, f)| {
-            (
-                f.received.load(Relaxed),
-                f.size.load(Relaxed),
-                f.rate.load(Relaxed),
-            )
-        })
+        self.fetches
+            .lock()
+            .get(&id)
+            .map(|(_, f)| (*f.reading.lock(), f.size.load(Relaxed)))
     }
 
     /// Fetch a URL job's file in the background, then import it. A job
@@ -702,12 +696,15 @@ impl Jobs {
                 head.extend(chunk.iter().take(4 - head.len()));
             }
             file.write_all(&chunk).await?;
-            fetched.received.store(received, Relaxed);
             // Measured, and the pages told, once a second, like a transfer.
             let elapsed = window.0.elapsed();
             if elapsed >= Duration::from_secs(1) {
                 let rate = ((received - window.1) as f64 / elapsed.as_secs_f64()) as u64;
-                fetched.rate.store(rate, Relaxed);
+                *fetched.reading.lock() = slsk_engine::Reading {
+                    bytes: received,
+                    speed: rate,
+                    at: chrono::Utc::now().timestamp_millis(),
+                };
                 window = (tokio::time::Instant::now(), received);
                 crate::live::changed(crate::live::Topic::Jobs);
             }

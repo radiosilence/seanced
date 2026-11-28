@@ -39,8 +39,6 @@ impl Page for Uploads {
 #[template(path = "uploads/peers.html")]
 pub(in crate::web) struct Peers {
     peers: Vec<Peer>,
-    /// When the transfers were read (ms since the epoch).
-    at: i64,
     sending: usize,
     queued: usize,
     sent: usize,
@@ -59,7 +57,6 @@ impl Peers {
     pub(in crate::web) fn now(app: &App) -> Self {
         let mut view = Self {
             peers: Vec::new(),
-            at: chrono::Utc::now().timestamp_millis(),
             sending: 0,
             queued: 0,
             sent: 0,
@@ -114,7 +111,7 @@ impl Peers {
     /// What has gone, moved on from this reading until the next.
     fn transfer(&self, t: &Transfer) -> kit::Transfer<'static> {
         kit::Transfer::new(t.bytes, t.size)
-            .rate(t.speed, self.at)
+            .rate(t.speed, t.measured_at.timestamp_millis())
             .label("upload")
     }
     fn size(&self, b: &u64) -> String {

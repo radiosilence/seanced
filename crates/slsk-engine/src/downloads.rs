@@ -81,7 +81,7 @@ pub(crate) struct Download {
     dest: PathBuf,
     size: AtomicU64,
     bytes: AtomicU64,
-    speed: AtomicU64,
+    reading: Mutex<crate::Reading>,
     place: AtomicU32,
     state: AtomicU8,
     attempts: AtomicU32,
@@ -121,6 +121,14 @@ impl Download {
 
     fn view(&self) -> TransferView {
         let state = self.state();
+        let reading = if state == DownloadState::Transferring {
+            *self.reading.lock()
+        } else {
+            crate::Reading {
+                bytes: self.bytes.load(Ordering::Relaxed),
+                ..Default::default()
+            }
+        };
         TransferView {
             id: self.id,
             direction: Direction::Download,
@@ -128,11 +136,8 @@ impl Download {
             filename: self.filename.clone(),
             size: self.size.load(Ordering::Relaxed),
             bytes: self.bytes.load(Ordering::Relaxed),
-            speed: if state == DownloadState::Transferring {
-                self.speed.load(Ordering::Relaxed)
-            } else {
-                0
-            },
+            speed: reading.speed,
+            reading,
             state: state.as_str(),
             place: match self.place.load(Ordering::Relaxed) {
                 0 => None,
@@ -168,14 +173,24 @@ impl Downloads {
 
     /// Measure each arriving download's speed from the bytes it moved since
     /// the last call (see [`crate::rate::measure`]).
-    pub(crate) fn measure(&self, seen: &mut crate::rate::Seen, now: tokio::time::Instant) -> bool {
+    pub(crate) fn measure(
+        &self,
+        seen: &mut crate::rate::Seen,
+        now: tokio::time::Instant,
+        wall: i64,
+    ) -> bool {
         let live: Vec<Arc<Download>> = self
             .map
             .iter()
             .filter(|d| d.state() == DownloadState::Transferring)
             .map(|d| d.clone())
             .collect();
-        crate::rate::measure(seen, live.iter().map(|d| (d.id, &d.bytes, &d.speed)), now)
+        crate::rate::measure(
+            seen,
+            live.iter().map(|d| (d.id, &d.bytes, &d.reading)),
+            now,
+            wall,
+        )
     }
 
     pub fn views(&self) -> Vec<TransferView> {
@@ -259,7 +274,7 @@ pub(crate) fn add(
         dest,
         size: AtomicU64::new(size),
         bytes: AtomicU64::new(0),
-        speed: AtomicU64::new(0),
+        reading: Mutex::default(),
         place: AtomicU32::new(0),
         state: AtomicU8::new(DownloadState::Queued as u8),
         attempts: AtomicU32::new(0),

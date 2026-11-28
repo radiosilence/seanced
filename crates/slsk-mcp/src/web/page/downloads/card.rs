@@ -124,10 +124,10 @@ impl Card {
             .class("mt-2")
     }
 
-    /// One file of it, read at the same instant as the job.
+    /// One file of it.
     fn file_transfer(&self, f: &graphql::JobFile) -> kit::Transfer<'static> {
         kit::Transfer::new(f.bytes, f.size)
-            .rate(f.bytes_per_sec, self.j.measured_at.timestamp_millis())
+            .rate(f.bytes_per_sec, f.measured_at.timestamp_millis())
             .label(format!("{} downloading", f.name))
             .class("basis-full")
     }
@@ -198,9 +198,9 @@ impl Card {
             .filter(|b| self.j.error.as_deref() != Some(*b))
     }
 
-    /// Whether bytes are arriving, so the line shows the rate and time left.
+    /// Whether bytes are arriving, as the transfer draws it.
     fn moving(&self) -> bool {
-        self.j.bytes_per_sec > 0 && self.j.downloaded_bytes > 0
+        self.j.bytes_per_sec > 0
     }
 
     fn at(&self, at: &chrono::DateTime<chrono::Utc>) -> i64 {

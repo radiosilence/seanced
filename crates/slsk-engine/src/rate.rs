@@ -14,9 +14,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use parking_lot::Mutex;
 use tokio::time::Instant;
 
-use crate::Inner;
+use crate::{Inner, Reading};
 
 const TICK: Duration = Duration::from_secs(1);
 /// How far back a transfer's own speed looks.
@@ -59,38 +60,54 @@ fn step(rate: f64, bytes: u64, secs: f64) -> f64 {
 /// Each live transfer's byte counts over the last [`WINDOW`], by id.
 pub(crate) type Seen = HashMap<u64, VecDeque<(Instant, u64)>>;
 
-/// Store each live transfer's speed over the last [`WINDOW`], from its byte
-/// counts at earlier calls (`seen`, which keeps only live transfers). A
+/// Measure each live transfer's speed over the last [`WINDOW`], from its byte
+/// counts at earlier calls (`seen`, which keeps only live transfers), and
+/// take a new reading when its bytes moved or its speed fell to nothing. A
 /// transfer seen for the first time reads 0 until there is an interval to
-/// measure. True when any transfer moved or changed speed, which a person
-/// watching would see.
+/// measure. `wall` is now in milliseconds since the Unix epoch. True when
+/// any reading changed, which a person watching would see.
 pub(crate) fn measure<'a>(
     seen: &mut Seen,
-    live: impl Iterator<Item = (u64, &'a AtomicU64, &'a AtomicU64)>,
+    live: impl Iterator<Item = (u64, &'a AtomicU64, &'a Mutex<Reading>)>,
     now: Instant,
+    wall: i64,
 ) -> bool {
     let mut kept = Seen::new();
     let mut changed = false;
-    for (id, bytes, speed) in live {
+    for (id, bytes, reading) in live {
         let b = bytes.load(Ordering::Relaxed);
         let mut counts = seen.remove(&id).unwrap_or_default();
-        let moved = counts.back().is_some_and(|&(_, last)| last != b);
         counts.push_back((now, b));
         while counts.len() > 2 && now.duration_since(counts[1].0) >= WINDOW {
             counts.pop_front();
         }
         let (at, first) = counts[0];
         let secs = now.duration_since(at).as_secs_f64();
-        let s = if secs > 0.0 {
+        let speed = if secs > 0.0 {
             (b.saturating_sub(first) as f64 / secs) as u64
         } else {
             0
         };
-        changed |= speed.swap(s, Ordering::Relaxed) != s || moved;
+        let mut r = reading.lock();
+        if b != r.bytes || (speed == 0 && r.speed != 0) {
+            *r = Reading {
+                bytes: b,
+                speed,
+                at: wall,
+            };
+            changed = true;
+        }
         kept.insert(id, counts);
     }
     *seen = kept;
     changed
+}
+
+/// Now, in milliseconds since the Unix epoch.
+fn wall() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 pub(crate) async fn sample(inner: Arc<Inner>) {
@@ -117,8 +134,9 @@ pub(crate) async fn sample(inner: Arc<Inner>) {
         up = step(up, bytes.0 - last.1.0, secs);
         down = step(down, bytes.1 - last.1.1, secs);
         last = (now, bytes);
-        let mut changed = inner.uploads.measure(&mut uploads, now);
-        changed |= inner.downloads.measure(&mut downloads, now);
+        let wall = wall();
+        let mut changed = inner.uploads.measure(&mut uploads, now, wall);
+        changed |= inner.downloads.measure(&mut downloads, now, wall);
         let shown = (up as u64, down as u64);
         if shown != rates.get() {
             rates.up.store(shown.0, Ordering::Relaxed);
@@ -155,10 +173,10 @@ mod tests {
         assert_eq!(r, 0.0);
     }
 
-    /// Each transfer's speed after it reaches each of `counts`, a second
+    /// A transfer's readings after it reaches each of `counts`, a second
     /// apart.
-    fn speeds(counts: &[u64]) -> Vec<u64> {
-        let (bytes, speed) = (AtomicU64::new(0), AtomicU64::new(7));
+    fn readings(counts: &[u64]) -> Vec<Reading> {
+        let (bytes, reading) = (AtomicU64::new(0), Mutex::default());
         let mut seen = Seen::new();
         let start = Instant::now();
         counts
@@ -167,10 +185,19 @@ mod tests {
             .map(|(i, &b)| {
                 bytes.store(b, Ordering::Relaxed);
                 let at = start + Duration::from_secs(i as u64);
-                measure(&mut seen, [(1, &bytes, &speed)].into_iter(), at);
-                speed.load(Ordering::Relaxed)
+                measure(
+                    &mut seen,
+                    [(1, &bytes, &reading)].into_iter(),
+                    at,
+                    i as i64 * 1000,
+                );
+                *reading.lock()
             })
             .collect()
+    }
+
+    fn speeds(counts: &[u64]) -> Vec<u64> {
+        readings(counts).iter().map(|r| r.speed).collect()
     }
 
     #[test]
@@ -190,6 +217,30 @@ mod tests {
         let chunk = 262_144;
         let s = speeds(&[0, chunk, chunk, 2 * chunk, 2 * chunk, 3 * chunk, 3 * chunk]);
         assert!(s[3..].iter().all(|&v| v > 60_000 && v < 180_000), "{s:?}");
+    }
+
+    #[test]
+    fn a_reading_holds_while_the_bytes_stand_still() {
+        let r = readings(&[0, 300_000, 600_000, 600_000, 600_000, 600_000, 600_000]);
+        assert_eq!(
+            r[2],
+            Reading {
+                bytes: 600_000,
+                speed: 300_000,
+                at: 2000
+            }
+        );
+        assert_eq!(r[3], r[2], "unmoved bytes keep the reading and its instant");
+        assert_eq!(r[4], r[2]);
+        assert_eq!(
+            r[5],
+            Reading {
+                bytes: 600_000,
+                speed: 0,
+                at: 5000
+            }
+        );
+        assert_eq!(r[6], r[5]);
     }
 
     #[test]
