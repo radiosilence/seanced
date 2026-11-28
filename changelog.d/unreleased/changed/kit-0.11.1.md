@@ -1,0 +1,1 @@
+- **The web UI moves to koan-kit-web 0.11.1.** The transfers' mover is installed once per page rather than carried by every transfer, so a card with many files no longer sends the script with each one, and rates are written by the kit. A fetch from a URL whose size is unknown says how much has arrived, since a transfer with no total no longer draws its bytes.
