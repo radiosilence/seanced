@@ -1,0 +1,1 @@
+- **The top navigation row scrolls only sideways.** Its horizontal scrolling made it scroll vertically too, by the pixel the current tab's underline overlaps the hairline beneath the row, so dragging it moved it up and down. The row now hides vertical overflow and draws its hairline inside its own box, so the underline still covers the hairline in full.
