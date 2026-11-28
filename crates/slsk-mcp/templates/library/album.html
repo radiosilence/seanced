@@ -19,7 +19,7 @@
       {{ kit::Input::hidden("slot", slot) }}
       {% include "library/filter.html" %}
     </form>
-    <div class="my-2.5 flex flex-wrap gap-2">
+    <div class="controls">
       {{
           kit::Button::bordered("Re-tag from MusicBrainz")
               .get("/library/album/releases")
@@ -48,7 +48,6 @@
                   .sends(one)
                   .busy_key(slot),
           )
-          .compact()
       }}
       {{
           kit::Button::bordered("Enrich").post("/library/preview/enrich").sends(one).busy_key(slot)
