@@ -77,7 +77,7 @@ impl Panel {
         if *kb == 0 {
             "unlimited".into()
         } else {
-            format!("{}/s", kit::size(kb * 1024))
+            kit::rate(kb * 1024)
         }
     }
 }
