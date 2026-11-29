@@ -1,0 +1,1 @@
+- **Licence file.** The repository carries the MIT licence that `Cargo.toml`, the Pulumi package and the image already declare, so GitHub and package indexes show it.
