@@ -95,8 +95,12 @@ A PersistentVolume and claim for the media drive (reclaim policy `Retain`:
 deleting the claim is never read as permission to touch the disk), a Secret,
 the Deployment (one replica, recreated rather than surged, since two clients
 on one account and one peer port would fight), two Services, a NetworkPolicy,
-and, with `upnp`, the port mapper. The Kubernetes objects are named `slsk`,
-`slsk-media` and so on.
+and, with `upnp`, the port mapper. The workloads are the app's: the
+Deployments `seanced` and `seanced-portmap`, their pods, containers and `app`
+labels. What the installation is reached and kept by is named `slsk`: the
+`slsk-media` volume and claim, the `slsk-secrets` Secret, the `slsk-beets`
+ConfigMap, the `slsk-service` and `slsk-internal` Services and the
+NetworkPolicy, so renaming the app replaces none of them.
 
 The NetworkPolicy admits the ingress controller and the node to the web UI,
 the gateway alone to the internal port, the scraper alone to the metrics port,

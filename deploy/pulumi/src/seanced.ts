@@ -6,11 +6,14 @@ import { SeancedConfSchema, insideMediaRoot } from "./seanced.schemas.ts";
 import { VERSIONS } from "./versions.ts";
 
 /**
- * The Kubernetes objects are named `slsk`, `slsk-media` and so on. A new name
- * replaces the object, the media volume and its claim included, so they keep
- * the names an existing deployment has.
+ * The workloads, their pods and labels are the app's, `seanced`. What the
+ * installation is reached and kept by is `slsk`: the media volume and its
+ * claim, the Secret and ConfigMap, the Services (and so the route and the
+ * gateway's URL) and the NetworkPolicy. Renaming one of those replaces it, and
+ * replacing the claim would leave the library behind.
  */
-const NAME = "slsk";
+const APP = "seanced";
+const INSTALL = "slsk";
 const SECRETS_NAME = "slsk-secrets";
 const UI_PORT = 8080;
 /**
@@ -247,25 +250,25 @@ export function createSeanced(
 
 
   const deployment = new k8s.apps.v1.Deployment(
-    NAME,
+    APP,
     {
-      metadata: { name: NAME, namespace },
+      metadata: { name: APP, namespace },
       spec: {
         replicas: 1,
         // hostPath mounts and one peer port on one node: a surge would put two
         // clients on the same account, the same directories and the same port.
         strategy: { type: "Recreate" },
-        selector: { matchLabels: { app: NAME } },
+        selector: { matchLabels: { app: APP } },
         template: {
           metadata: {
-            labels: { app: NAME },
+            labels: { app: APP },
             annotations: {
               "prometheus.io/scrape": "true",
               "prometheus.io/port": String(METRICS_PORT),
               "prometheus.io/path": "/metrics",
               // Restart when the importer's config changes; a mounted file
               // alone would be read once, at start.
-              ...(conf.beetsConfig && { "slsk/beets-config": hash(conf.beetsConfig) }),
+              ...(conf.beetsConfig && { "seanced/beets-config": hash(conf.beetsConfig) }),
             },
           },
           spec: {
@@ -331,7 +334,7 @@ export function createSeanced(
             ],
             containers: [
               {
-                name: NAME,
+                name: APP,
                 image: VERSIONS.seanced,
                 imagePullPolicy: "IfNotPresent",
                 ports: [
@@ -408,20 +411,28 @@ export function createSeanced(
         },
       },
     },
-    { dependsOn: [secret, claim, ...(beets ? [beets] : [])], deleteBeforeReplace: true, provider },
+    {
+      dependsOn: [secret, claim, ...(beets ? [beets] : [])],
+      // The alias carries a Deployment named `slsk` over to this one as a
+      // replacement, deleted before its successor starts, since two would
+      // contend for the peer port.
+      aliases: [{ name: INSTALL }],
+      deleteBeforeReplace: true,
+      provider,
+    },
   );
 
   if (conf.upnp) {
     const lease = 3600;
     new k8s.apps.v1.Deployment(
-      "slsk-portmap",
+      `${APP}-portmap`,
       {
-        metadata: { name: "slsk-portmap", namespace },
+        metadata: { name: `${APP}-portmap`, namespace },
         spec: {
           replicas: 1,
-          selector: { matchLabels: { app: "slsk-portmap" } },
+          selector: { matchLabels: { app: `${APP}-portmap` } },
           template: {
-            metadata: { labels: { app: "slsk-portmap" } },
+            metadata: { labels: { app: `${APP}-portmap` } },
             spec: {
               automountServiceAccountToken: false,
               // SSDP discovery is multicast on the LAN, which the pod network
@@ -511,7 +522,7 @@ export function createSeanced(
           },
         },
       },
-      options,
+      { aliases: [{ name: `${INSTALL}-portmap` }], provider },
     );
   }
 
@@ -519,7 +530,7 @@ export function createSeanced(
     "slsk-service",
     {
       metadata: { name: "slsk-service", namespace },
-      spec: { selector: { app: NAME }, ports: [{ port: 80, targetPort: UI_PORT }] },
+      spec: { selector: { app: APP }, ports: [{ port: 80, targetPort: UI_PORT }] },
     },
     options,
   );
@@ -528,7 +539,7 @@ export function createSeanced(
     {
       metadata: { name: "slsk-internal", namespace },
       spec: {
-        selector: { app: NAME },
+        selector: { app: APP },
         ports: [{ port: INTERNAL_PORT, targetPort: INTERNAL_PORT }],
       },
     },
@@ -538,9 +549,9 @@ export function createSeanced(
   new k8s.networking.v1.NetworkPolicy(
     "slsk-netpol",
     {
-      metadata: { name: NAME, namespace },
+      metadata: { name: INSTALL, namespace },
       spec: {
-        podSelector: { matchLabels: { app: NAME } },
+        podSelector: { matchLabels: { app: APP } },
         policyTypes: ["Ingress", "Egress"],
         ingress: [
           // The UI, through the ingress controller; the node for the
@@ -580,7 +591,7 @@ export function createSeanced(
   );
 
   return {
-    routes: [{ service: NAME, hostname: opts.hostname }],
+    routes: [{ service: INSTALL, hostname: opts.hostname }],
     oidc: {
       id: opts.oidc.clientId,
       name: "slsk",
