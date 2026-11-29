@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.1
+
+### Added
+
+- **Licence file.** The repository carries the MIT licence that `Cargo.toml`, the Pulumi package and the image already declare, so GitHub and package indexes show it.
+
 ## 0.31.0
 
 ### Changed
