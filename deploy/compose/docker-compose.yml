@@ -1,35 +1,36 @@
-# slsk-mcp on one host. Copy, fill in the paths and the
-# secrets, `docker compose up -d`.
+# séanced on one host. Copy, fill in the paths and the secrets,
+# `docker compose up -d`.
 #
 # The peer port must be reachable from the internet (forward it on the router,
 # or leave UPnP to a mapper of your own); without it peers behind NAT cannot
 # reach you, and neither can downloads from anyone else behind NAT.
 services:
-  slsk:
-    image: ghcr.io/radiosilence/slsk-mcp:v0
+  seanced:
+    image: ghcr.io/radiosilence/seanced:v0
     restart: unless-stopped
-    user: "1000:1000" # the owner of the music library
+    user: "1000:1000" # the owner of the media directory
     ports:
-      - "2240:2240" # Soulseek peers — public
-      - "127.0.0.1:8080:8080" # web UI — put a TLS proxy in front
-      - "127.0.0.1:8081:8081" # MCP, GraphQL — trusts credential headers; never expose
+      - "2240:2240" # Soulseek peers: public
+      - "127.0.0.1:8080:8080" # web UI: put a TLS proxy in front
+      - "127.0.0.1:8081:8081" # MCP and GraphQL, unauthenticated: never expose
       - "127.0.0.1:9464:9464" # /metrics
     environment:
       SEAL_KEY: ${SEAL_KEY} # openssl rand -base64 32
       SLSK_USERNAME: ${SLSK_USERNAME}
       SLSK_PASSWORD: ${SLSK_PASSWORD}
-      LIBRARY_DIR: /music
-      STAGING_DIR: /downloads/incomplete
-      COMPLETE_DIR: /downloads/complete
+      LIBRARY_DIR: /media/music
+      STAGING_DIR: /media/downloads/incomplete
+      COMPLETE_DIR: /media/downloads/complete
       STATE_DIR: /state
       LISTEN_PORT: "2240"
-      PUBLIC_URL: https://slsk.example.com
+      PUBLIC_URL: https://seanced.example.com
       OIDC_ISSUER: https://auth.example.com
-      OIDC_CLIENT_ID: slsk
+      OIDC_CLIENT_ID: seanced
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
-      BEETS_CONFIG: /config/beets.yaml # optional
+      # BEETS_CONFIG: /config/beets.yaml
     volumes:
-      - /path/to/music:/music
-      - /path/to/downloads:/downloads # same filesystem as the library: imports become renames
+      # The library (music/) and the downloads, in one mount: an import is
+      # then a rename, and spare copies can be binned beside the library.
+      - /path/to/media:/media
       - ./state:/state
-      - ./beets.yaml:/config/beets.yaml:ro
+      # - ./beets.yaml:/config/beets.yaml:ro

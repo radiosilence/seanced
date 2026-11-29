@@ -38,7 +38,7 @@ album "$dev/sharer" "Dev Artist" "Fetch Me" 2023
 album "$dev/sharer" "Other Artist" "Another One" 2012
 album "$dev/sharer" "Third Artist" "Debut" 2008
 
-cargo build -q -p slsk-mcp --example dev_network
+cargo build -q -p seanced --example dev_network
 "$root/target/debug/examples/dev_network" "$network" "$dev/sharer" "$dev/sharer-state" &
 peers=$!
 trap 'kill $peers 2>/dev/null' EXIT
@@ -54,5 +54,5 @@ export RUST_LOG=${RUST_LOG:-info}
 
 echo "web UI on http://127.0.0.1:$port; search for \"fetch me\" or \"debut\" to find dev-sharer's albums"
 cd "$root"
-mise exec -- watchexec --restart --watch crates/slsk-mcp --exts rs,html,css,js,sql,toml \
-    -- cargo run -q -p slsk-mcp
+mise exec -- watchexec --restart --watch crates/seanced --exts rs,html,css,js,sql,toml \
+    -- cargo run -q -p seanced

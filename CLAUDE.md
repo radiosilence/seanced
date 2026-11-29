@@ -1,6 +1,10 @@
-# slsk-mcp
+# séanced
 
-A Soulseek client that runs as a service: it shares a music library, fetches albums into it through sift, and is driven from a web UI or over MCP. It ships as a container image, static Linux binaries and a Windows zip on each GitHub release, and a Pulumi package (`@radiosilence/slsk-mcp-pulumi`, in `deploy/pulumi`) that deploys that image.
+A Soulseek client and music library manager that runs as a service: it shares a music library, fetches albums into it and tags and files them through sift, corrects what is already filed, and is driven from a web UI, GraphQL or MCP. It ships as a container image, static Linux binaries and a Windows zip on each GitHub release, and a Pulumi package (`@radiosilence/seanced-pulumi`, in `deploy/pulumi`) that deploys that image.
+
+## The name
+
+The app is séanced, with é (U+00E9, precomposed), in prose and anything displayed: the docs, comments, the web UI's title and wordmark, the MCP server's title and instructions, the GitHub description. Identifiers are ASCII `seanced`: the crate, binary, image, packages, exported names, Kubernetes names and labels, URLs, paths and environment variables. An installation keeps its own name: the Pulumi component's objects that an installation is reached and kept by (the media volume and claim, the Secret, ConfigMap, Services and NetworkPolicy) are named `slsk`, and renaming them would replace them (see `deploy/pulumi/src/seanced.ts`).
 
 ## Git
 
@@ -14,7 +18,7 @@ A Soulseek client that runs as a service: it shares a music library, fetches alb
 
 ## Releasing
 
-`just release patch|minor|major` (or an exact `X.Y.Z`) branches from main, bumps the slsk-mcp crate and `Cargo.lock`, `deploy/pulumi/package.json` and its lockfile, and `APP_VERSION` in `deploy/pulumi/src/versions.ts`, turns the unreleased fragments into the version and opens the release PR. The three numbers are one: the package deploys the image by `APP_VERSION`, and CI fails any commit where they disagree. Merging the PR is the release: CI pushes the image's semver tags, then publishes the Pulumi package, then creates the GitHub release with the binaries and the changelog section as notes, so nothing names an image or package that does not exist yet. A push releases only when it changes the version; `gh workflow run ci-cd.yml` on main retries a release that failed part way. The Release workflow (`gh workflow run release.yml -f bump=patch`) opens the same PR from CI.
+`just release patch|minor|major` (or an exact `X.Y.Z`) branches from main, bumps the `seanced` crate and `Cargo.lock`, `deploy/pulumi/package.json` and its lockfile, and `APP_VERSION` in `deploy/pulumi/src/versions.ts`, turns the unreleased fragments into the version and opens the release PR. The three numbers are one: the package deploys the image by `APP_VERSION`, and CI fails any commit where they disagree. Merging the PR is the release: CI pushes the image's semver tags, then publishes the Pulumi package, then creates the GitHub release with the binaries and the changelog section as notes, so nothing names an image or package that does not exist yet. A push releases only when it changes the version; `gh workflow run ci-cd.yml` on main retries a release that failed part way. The Release workflow (`gh workflow run release.yml -f bump=patch`) opens the same PR from CI.
 
 ## CI/CD
 
