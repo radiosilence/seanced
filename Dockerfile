@@ -1,4 +1,4 @@
-# seanced as a container. Packages a binary built outside it: CI builds the
+# séanced as a container. Packages a binary built outside it: CI builds the
 # static musl binary per architecture (the `linux-build` job) and builds this
 # with dist/ as the context, holding <arch>/seanced, the same binaries a
 # release attaches. By hand: `docker build -f Dockerfile dist`.
@@ -19,7 +19,7 @@ EXPOSE 8080 8081
 
 USER 1000:1000
 
-LABEL org.opencontainers.image.title="seanced"
+LABEL org.opencontainers.image.title="séanced"
 LABEL org.opencontainers.image.licenses="MIT"
 LABEL org.opencontainers.image.source="https://github.com/radiosilence/seanced"
 

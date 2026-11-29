@@ -1,6 +1,6 @@
-# Deploying seanced
+# Deploying séanced
 
-seanced is a long-running daemon: it holds one Soulseek login, shares the
+séanced is a long-running daemon: it holds one Soulseek login, shares the
 library continuously, and serves the web UI, MCP and GraphQL, and metrics on
 three ports. The README's Quick start runs the container; this page covers
 each way of running it and what each needs.

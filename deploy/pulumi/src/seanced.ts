@@ -100,7 +100,7 @@ const PRIVATE = [
 ];
 
 /**
- * seanced: a Soulseek client and a UPnP mapper for its peer port. Its state
+ * séanced: a Soulseek client and a UPnP mapper for its peer port. Its state
  * (jobs, sealed credentials, history) is a SQLite file in `statePath`, on the
  * node's own disk.
  */
@@ -166,7 +166,7 @@ export function createSeanced(
   const conf = SeancedConfSchema.parse(confArgs);
   const nodeCidr = z.cidrv4().parse(opts.nodeCidr ?? "192.168.0.0/16");
   if (!insideMediaRoot(conf)) {
-    throw new Error(`seanced: library, downloads and shares must all be inside mediaRoot (${conf.mediaRoot})`);
+    throw new Error(`séanced: library, downloads and shares must all be inside mediaRoot (${conf.mediaRoot})`);
   }
   const options = { provider };
   const state = conf.statePath;

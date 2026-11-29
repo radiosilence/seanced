@@ -1,6 +1,6 @@
 # @radiosilence/seanced-pulumi
 
-A Pulumi component that deploys [seanced](https://github.com/radiosilence/seanced),
+A Pulumi component that deploys [séanced](https://github.com/radiosilence/seanced),
 a Soulseek client and music library manager, into Kubernetes on the node that
 holds the music drive. It is published at the same version as the image and
 deploys that image, so pinning the package pins the build.

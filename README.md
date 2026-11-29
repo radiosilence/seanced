@@ -1,6 +1,6 @@
-# seanced
+# séanced
 
-seanced is a Soulseek client and music library manager that runs as a service
+séanced is a Soulseek client and music library manager that runs as a service
 on a home server. It shares the library with the Soulseek network, finds and
 downloads albums, checks that lossless files were not made from lossy ones,
 identifies them against MusicBrainz, Discogs and AcoustID, and tags and files

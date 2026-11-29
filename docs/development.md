@@ -52,7 +52,7 @@ field a person or peer controls and fails on anything escaped twice or not at
 all.
 
 Layout is Tailwind v4 utilities in the templates, and `crates/seanced/styles/`
-holds only what is seanced's own. The kit removes Tailwind's palette, radii,
+holds only what is séanced's own. The kit removes Tailwind's palette, radii,
 shadows and type sizes, so such a class compiles to nothing; `just kit-check`
 reports any in the templates or `src/`, and CI fails on one. `just css` finds
 the kit crate's source through `cargo metadata`, so the stylesheet comes from

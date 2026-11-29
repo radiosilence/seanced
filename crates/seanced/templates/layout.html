@@ -14,8 +14,8 @@
     <div hidden{{ self.stream() }}></div>
     {%
         filter kit::wrap(
-            kit::TopBar::new("seanced", "/")
-                .home_label("seanced: downloads")
+            kit::TopBar::new("séanced", "/")
+                .home_label("séanced: downloads")
                 .in_place()
                 .class("flex-wrap"),
         )
@@ -25,7 +25,7 @@
     {{
         kit::Footer::new()
             .body(kit::Release::new(
-                "seanced",
+                "séanced",
                 self.version(),
                 "https://github.com/radiosilence/seanced",
             ))

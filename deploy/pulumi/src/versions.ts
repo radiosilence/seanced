@@ -1,6 +1,6 @@
 /**
  * The version this chart deploys: the crate's version, and the package's.
- * seanced and the chart that deploys it ship together, so one number says
+ * séanced and the chart that deploys it ship together, so one number says
  * exactly which build a pin gets. CI refuses a release where `Cargo.toml`,
  * `package.json` and this disagree.
  */

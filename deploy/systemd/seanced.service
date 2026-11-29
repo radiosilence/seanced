@@ -7,7 +7,7 @@
 # between two mounts fails, so separate entries would turn every import into a
 # copy. Spare copies are binned to /srv/media/music-bin, beside the library.
 [Unit]
-Description=seanced Soulseek client and music library manager
+Description=séanced Soulseek client and music library manager
 After=network-online.target
 Wants=network-online.target
 

@@ -1,4 +1,4 @@
-# seanced: a Soulseek client and music library manager that runs as a service
+# séanced: a Soulseek client and music library manager that runs as a service
 
 # What CI checks, short of the audit and the release builds: format (Rust and
 # templates), lint with warnings as errors, tests, the Pulumi package, the

@@ -1,4 +1,4 @@
-# seanced on one host. Copy, fill in the paths and the secrets,
+# séanced on one host. Copy, fill in the paths and the secrets,
 # `docker compose up -d`.
 #
 # The peer port must be reachable from the internet (forward it on the router,

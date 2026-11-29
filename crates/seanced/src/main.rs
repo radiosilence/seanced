@@ -1,4 +1,4 @@
-//! seanced, a Soulseek client and music library manager as a service: the
+//! séanced, a Soulseek client and music library manager as a service: the
 //! engine, jobs that carry an album from a peer into the library, a web UI,
 //! and GraphQL/MCP for an assistant to drive it.
 

@@ -1,6 +1,6 @@
 # The library
 
-What seanced does with albums once they are filed: the index it keeps, the
+What séanced does with albums once they are filed: the index it keeps, the
 corrections it can make, and how the Library page and GraphQL make them.
 
 ## The index

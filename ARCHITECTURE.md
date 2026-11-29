@@ -1,6 +1,6 @@
 # Architecture
 
-seanced is one binary: a Soulseek engine, the jobs that carry an album from a
+séanced is one binary: a Soulseek engine, the jobs that carry an album from a
 peer or a purchase link into the library, the library index and the actions
 that correct what is filed, and three ways to drive them (a web UI, GraphQL
 and MCP).
@@ -260,4 +260,4 @@ wrong with each answer: markup of the templates' own escaped (a fragment
 spliced in as text, which shows a page of raw HTML), the text escaped twice,
 or the text left as markup. Where a page shows the text, the test checks it
 is there as `escaping::escaped` writes it. The seeding and the addresses are
-seanced's own; a new page, stream or field a person controls belongs in it.
+séanced's own; a new page, stream or field a person controls belongs in it.
