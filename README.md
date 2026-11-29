@@ -22,8 +22,53 @@ from its web UI, its GraphQL API, or an assistant over MCP.
   does, so "grab me Twoism" is one call.
 - **Shares back.** The library is shared, with 500 upload slots and searches
   rationed so an assistant cannot flood the network.
-- **Built for a large library.** Its own async engine indexes shares by word
-  and holds memory for active work only.
+- **Built for a large library.** Its own async engine indexes shares by word;
+  sharing 210,000 files it idles at 281 MB, rescans in 4 s and serves the whole
+  share list in 49 ms ([benchmarks](docs/benchmarks.md)).
+
+### Compared
+
+| | séanced | [slskd] | [Nicotine+] | [SoulseekQt] |
+|---|---|---|---|---|
+| Runs as a service | Yes | Yes; `--headless` drops the web UI | Partial: `--headless` runs it without the GUI | No: desktop app |
+| Web UI | Yes | Yes | No: GTK desktop app | No: desktop app |
+| API | GraphQL | REST (OpenAPI), API keys | Via plugins (Python, in-process) | None documented |
+| MCP | Yes | No | No | No |
+| Downloads the best copy itself | Yes, with four fallbacks | No (retries failed files) | No | No |
+| Tags and files (MusicBrainz, Discogs, AcoustID) | Yes, through sift | Via scripts and webhooks on events | No | No |
+| Transcode detection | Yes | No | No | No |
+| Wishlist | Yes; can download what it finds | No ([requested][slskd-957]) | Yes; searches only | Yes |
+| Upload slots and speed by default | 500, unlimited | 10, unlimited | 3, unlimited | Not documented |
+| Distributed search children | Up to 10 | Up to 25, configurable | Up to 10, by upload speed | Takes part; limits not documented |
+| Chat (rooms, private messages) | Yes | Yes | Yes | Yes |
+| Platforms | Linux (amd64, arm64), Windows (amd64), container | Linux, macOS, Windows (x64, arm64), container | Linux, *BSD, Haiku, illumos, macOS, Windows | Windows, macOS 13+, Linux (AppImage) |
+| Licence | MIT | AGPL-3.0 | GPL-3.0-or-later | Free; no source published |
+
+Checked on 29 November 2026 against slskd 0.26.2 ([README][slskd-readme],
+[configuration][slskd-config], [option defaults][slskd-options], [releases][slskd-releases]),
+Nicotine+ 3.3.11 ([README][np-readme], [command line][np-cli],
+[defaults][np-config], [distributed children][np-proto], [wishlist][np-search],
+[plugins][np-plugins]) and the SoulseekQt site ([download][sq-download],
+[changelog][sq-changelog], [FAQ][sq-faq], [about][sq-about]).
+
+[slskd]: https://github.com/slskd/slskd
+[Nicotine+]: https://nicotine-plus.org
+[SoulseekQt]: https://www.slsknet.org/news/
+[slskd-957]: https://github.com/slskd/slskd/issues/957
+[slskd-readme]: https://github.com/slskd/slskd/blob/0.26.2/README.md
+[slskd-config]: https://github.com/slskd/slskd/blob/0.26.2/docs/config.md
+[slskd-options]: https://github.com/slskd/slskd/blob/0.26.2/src/slskd/Core/Options.cs
+[slskd-releases]: https://github.com/slskd/slskd/releases/tag/0.26.2
+[np-readme]: https://github.com/nicotine-plus/nicotine-plus/blob/3.3.11/README.md
+[np-cli]: https://github.com/nicotine-plus/nicotine-plus/blob/3.3.11/pynicotine/__init__.py
+[np-config]: https://github.com/nicotine-plus/nicotine-plus/blob/3.3.11/pynicotine/config.py
+[np-proto]: https://github.com/nicotine-plus/nicotine-plus/blob/3.3.11/pynicotine/slskproto.py
+[np-search]: https://github.com/nicotine-plus/nicotine-plus/blob/3.3.11/pynicotine/search.py
+[np-plugins]: https://github.com/nicotine-plus/nicotine-plus/tree/3.3.11/pynicotine/plugins
+[sq-download]: https://www.slsknet.org/news/node/1
+[sq-changelog]: https://www.slsknet.org/news/changelog
+[sq-faq]: https://www.slsknet.org/news/faq-page
+[sq-about]: https://www.slsknet.org/news/node/680
 
 ## How
 
@@ -72,17 +117,14 @@ claude mcp add --transport http seanced http://127.0.0.1:8081/mcp
 GraphQL is `POST /graphql` on the same port. That port has no authentication:
 keep it on loopback or behind an authenticating proxy.
 
-## Documentation
+## Reference
 
 - [Configuration](docs/configuration.md): every setting, and sign-in.
-- [How a request becomes an album](docs/importing.md): the pipeline, Discogs,
-  AcoustID, purchase links, the transcode check, failures.
-- [The library](docs/library.md): the index and the corrections.
-- [The web UI](docs/web-ui.md): the pages and how they stay current.
-- [Sharing back](docs/sharing.md): the defaults that give back to the network.
+- [GraphQL](docs/graphql.md) and [MCP](docs/mcp.md): the API and the assistant's tools.
 - [Deploying](docs/deploying.md): compose, systemd, Kubernetes, Windows, state.
-- [Monitoring](docs/monitoring.md): the Prometheus metrics.
-- [Security](docs/security.md): what protects the UI, the API and the files.
-- [The engine](docs/engine.md): why séanced has its own Soulseek engine.
-- [Development](docs/development.md): the crates, tests and the dev loop;
-  [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is put together.
+- [How a request becomes an album](docs/importing.md): the import pipeline.
+- [The library](docs/library.md) and [the web UI](docs/web-ui.md).
+- [Sharing back](docs/sharing.md): the defaults that give back to the network.
+- [The engine](docs/engine.md) and [benchmarks](docs/benchmarks.md).
+- [Monitoring](docs/monitoring.md) and [security](docs/security.md).
+- [Development](docs/development.md), with [ARCHITECTURE.md](ARCHITECTURE.md).

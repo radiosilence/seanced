@@ -81,9 +81,8 @@ release; CI fails when the stylesheet is stale.
 queues 40,000 transfers at once in each direction through real sockets: one
 client downloading 1,000 files from each of 40 peers, and one library serving
 1,000 files to each of 40 clients, every byte checked on arrival
-(`LOAD_PEERS`, `LOAD_FILES` scale it). On a laptop each run completes in about
-two minutes with no failures. Throughput there is set by the protocol's
-per-file handshakes and one upload per user at a time, not by the engine.
+(`LOAD_PEERS`, `LOAD_FILES` scale it). Each half takes about two minutes;
+[benchmarks.md](benchmarks.md) has the measured results.
 
 `cargo test --release -p seanced live_stream_cost -- --ignored --nocapture`
 measures what the Downloads page's live stream costs while fifteen albums
