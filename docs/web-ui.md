@@ -49,8 +49,8 @@ database with the best 500 folders each search found, so they survive a
 reload or a restart; the address names the tab and how many results are shown
 (`/search?tab=12&shown=200`). `/search?q=…` opens a tab for each line of `q`
 and moves to the first, which is how "Search several at once" works: paste one
-album per line and every search is queued behind the pacing described in the
-README's "Sharing back". Searching words already open in a tab returns to it.
+album per line and every search is queued behind the pacing described in
+[sharing.md](sharing.md). Searching words already open in a tab returns to it.
 
 Results say when they were searched, and after ten minutes, when the service's
 reuse of identical searches has lapsed, they are marked stale; until then

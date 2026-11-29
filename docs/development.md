@@ -5,6 +5,18 @@ built, and the load test. How the code is put together is in
 [ARCHITECTURE.md](../ARCHITECTURE.md); the repository's conventions (changelog
 fragments, releases, CI) are in [CLAUDE.md](../CLAUDE.md).
 
+## The crates
+
+| Crate | What |
+|---|---|
+| `slsk-proto` | The wire protocol. Pure encode and decode over `bytes`, no I/O. |
+| `slsk-engine` | The client: server session, peer connections, share index, transfers, distributed search. |
+| `slsk-testserver` | An in-process Soulseek server for tests. |
+| `seanced` | The service: jobs, import through sift, the library, GraphQL, MCP and the web UI. |
+
+The Pulumi package that deploys it is in `deploy/pulumi` and documented in
+[its README](../deploy/pulumi/README.md).
+
 ## Tests
 
 ```sh

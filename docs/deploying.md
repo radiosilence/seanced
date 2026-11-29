@@ -2,8 +2,8 @@
 
 séanced is a long-running daemon: it holds one Soulseek login, shares the
 library continuously, and serves the web UI, MCP and GraphQL, and metrics on
-three ports. The README's Quick start runs the container; this page covers
-each way of running it and what each needs.
+three ports. The README runs the container; this page covers each way of
+running it and what each needs.
 
 ## Ways to run it
 
@@ -44,16 +44,7 @@ each way of running it and what each needs.
 Open files: every peer connection is a socket, and a well-connected client
 holds hundreds. Raise `LimitNOFILE` or `ulimit -n` above the default 1024.
 
-## Three listeners
-
-The web UI listens on one port behind OIDC. MCP and GraphQL listen on another
-without authentication: the Soulseek account is the one configured, or set in
-the UI, and nothing a request carries changes it. Anyone reaching that port
-drives the client, so it must be reachable from the gateway only. `/metrics`
-has a third port to itself, so a scraper can be admitted without being
-admitted to the second. The Pulumi component's NetworkPolicy admits the
-gateway to one and the metrics agent to the other, and nothing else to
-either.
+## Peers behind a proxy
 
 Behind a proxy that hides peers' source addresses (Docker's userland proxy,
 Docker Desktop), every peer arrives from one address and the per-address
@@ -98,16 +89,7 @@ Stopping waits for an import in progress, since moving an album into the
 library is not atomic; the web UI and MCP stay up through the drain. Give the
 process time to stop (the Pulumi component allows ten minutes).
 
-## Monitoring
+## Monitoring and security
 
-`/metrics` on the metrics port is Prometheus text: bytes up and down, uploads
-and downloads by state, the upload queue, distinct users served, searches
-received, answered and shed under load, distributed-network position, shared
-files, folders and bytes, jobs by status, job outcomes by cause, unread
-messages and open wishes. Everything is a counter or a gauge with a small,
-fixed label set, and every name starts `slsk_`.
-
-The engine's counters start from zero with each process. What should outlast a
-deploy is kept in the database and read at scrape time: lifetime bytes up and
-down and uploads by outcome (`slsk_lifetime_*`), and distinct users served in
-the last day, week and ever (`slsk_served_users`).
+The metrics are described in [monitoring.md](monitoring.md), and what each
+listener admits in [security.md](security.md).
