@@ -2813,7 +2813,7 @@ impl reqwest::dns::Resolve for PublicResolver {
 pub(crate) fn web_client() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .no_proxy()
-        .user_agent(concat!("slsk-mcp/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("seanced/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(30))
         .dns_resolver(Arc::new(PublicResolver))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {

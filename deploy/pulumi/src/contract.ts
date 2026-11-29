@@ -2,7 +2,7 @@
  * What this package needs from Kubernetes and hands back to whoever deploys it.
  *
  * Declared here rather than imported from a shared package, and that is the
- * point: this is a chart. It describes how to stand slsk-mcp up and knows
+ * point: this is a chart. It describes how to stand seanced up and knows
  * nothing about the estate standing it up — so it depends on `@pulumi/*` and
  * `zod` and nothing else, and can be published and consumed by a deployment
  * that has never heard of jaritanet.

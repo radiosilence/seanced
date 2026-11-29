@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { AbsolutePath, ResourcesSchema } from "./contract.ts";
 
-export const SlskConfSchema = z.strictObject({
+export const SeancedConfSchema = z.strictObject({
   /**
    * The media drive's mountpoint, mounted whole as one local volume so the
    * library and the download area are one filesystem mount: an import is a
@@ -52,7 +52,7 @@ export const SlskConfSchema = z.strictObject({
 });
 
 /** Every path the service uses must sit inside the one volume it mounts. */
-export const insideMediaRoot = (c: z.infer<typeof SlskConfSchema>) => {
+export const insideMediaRoot = (c: z.infer<typeof SeancedConfSchema>) => {
   const root = c.mediaRoot.replace(/\/+$/, "") + "/";
   return [c.library, c.downloads, ...(c.shares ?? [])].every((p) => p.startsWith(root));
 };

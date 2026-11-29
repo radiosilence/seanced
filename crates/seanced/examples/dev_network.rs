@@ -2,7 +2,7 @@
 //! server on a fixed address and one peer sharing a folder, so searches
 //! answer and downloads run. `just dev` starts it beside the service.
 //!
-//! cargo run -p slsk-mcp --example dev_network -- <address> <share dir> <state dir>
+//! cargo run -p seanced --example dev_network -- <address> <share dir> <state dir>
 
 use std::path::PathBuf;
 use std::time::Duration;

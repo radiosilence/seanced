@@ -2,9 +2,14 @@ import * as k8s from "@pulumi/kubernetes";
 import * as pulumi from "@pulumi/pulumi";
 import * as z from "zod";
 import type { Deployed } from "./contract.ts";
-import { SlskConfSchema, insideMediaRoot } from "./slsk.schemas.ts";
+import { SeancedConfSchema, insideMediaRoot } from "./seanced.schemas.ts";
 import { VERSIONS } from "./versions.ts";
 
+/**
+ * The Kubernetes objects are named `slsk`, `slsk-media` and so on. A new name
+ * replaces the object, the media volume and its claim included, so they keep
+ * the names an existing deployment has.
+ */
 const NAME = "slsk";
 const SECRETS_NAME = "slsk-secrets";
 const UI_PORT = 8080;
@@ -92,14 +97,14 @@ const PRIVATE = [
 ];
 
 /**
- * slsk-mcp: a Soulseek client and a UPnP mapper for its peer port. Its state
+ * seanced: a Soulseek client and a UPnP mapper for its peer port. Its state
  * (jobs, sealed credentials, history) is a SQLite file in `statePath`, on the
  * node's own disk.
  */
-export function createSlsk(
+export function createSeanced(
   provider: k8s.Provider,
   namespace: pulumi.Input<string>,
-  confArgs: z.input<typeof SlskConfSchema>,
+  confArgs: z.input<typeof SeancedConfSchema>,
   opts: {
     hostname: string;
     /**
@@ -155,10 +160,10 @@ export function createSlsk(
     scraperNamespaceLabels?: Record<string, string>;
   },
 ) {
-  const conf = SlskConfSchema.parse(confArgs);
+  const conf = SeancedConfSchema.parse(confArgs);
   const nodeCidr = z.cidrv4().parse(opts.nodeCidr ?? "192.168.0.0/16");
   if (!insideMediaRoot(conf)) {
-    throw new Error(`slsk: library, downloads and shares must all be inside mediaRoot (${conf.mediaRoot})`);
+    throw new Error(`seanced: library, downloads and shares must all be inside mediaRoot (${conf.mediaRoot})`);
   }
   const options = { provider };
   const state = conf.statePath;
@@ -327,7 +332,7 @@ export function createSlsk(
             containers: [
               {
                 name: NAME,
-                image: VERSIONS.slsk,
+                image: VERSIONS.seanced,
                 imagePullPolicy: "IfNotPresent",
                 ports: [
                   { name: "ui", containerPort: UI_PORT },

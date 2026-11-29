@@ -3,7 +3,7 @@
 //! server and real sockets, while the Downloads page's stream is read.
 //!
 //! Ignored by default; run with
-//! `cargo test --release -p slsk-mcp live_stream_cost -- --ignored --nocapture`.
+//! `cargo test --release -p seanced live_stream_cost -- --ignored --nocapture`.
 //! `COST_SECS` sets each measuring window, default 30.
 //!
 //! It reports the stream's bytes a second as sent before compression and

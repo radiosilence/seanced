@@ -14,8 +14,8 @@
     <div hidden{{ self.stream() }}></div>
     {%
         filter kit::wrap(
-            kit::TopBar::new("slsk", "/")
-                .home_label("slsk: downloads")
+            kit::TopBar::new("seanced", "/")
+                .home_label("seanced: downloads")
                 .in_place()
                 .class("flex-wrap"),
         )
@@ -25,9 +25,9 @@
     {{
         kit::Footer::new()
             .body(kit::Release::new(
-                "slsk-mcp",
+                "seanced",
                 self.version(),
-                "https://github.com/radiosilence/slsk-mcp",
+                "https://github.com/radiosilence/seanced",
             ))
     }}
     {{ kit::Confirm::new("Cancel") }}

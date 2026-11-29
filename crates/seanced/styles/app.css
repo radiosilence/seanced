@@ -1,6 +1,6 @@
 /*
  * The web UI's stylesheet, compiled by Tailwind into assets/app.css (`just css`). The compiled file is committed: the
- * crate embeds it, and building slsk-mcp must not need the Tailwind CLI.
+ * crate embeds it, and building seanced must not need the Tailwind CLI.
  *
  * The controls come from the kōan web kit: koan-kit-web's components write the markup and its stylesheet, imported from
  * the crate's source through the `kit` link `just kit` makes, draws it. The pages carry their layout as utilities in the

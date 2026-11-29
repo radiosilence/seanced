@@ -1,6 +1,6 @@
-//! slsk-mcp — a Soulseek client as a service: the engine, jobs that carry an
-//! album from a peer into the library, a web UI, and GraphQL/MCP for an
-//! assistant to drive it.
+//! seanced, a Soulseek client and music library manager as a service: the
+//! engine, jobs that carry an album from a peer into the library, a web UI,
+//! and GraphQL/MCP for an assistant to drive it.
 
 mod activity;
 mod analysis;
@@ -106,7 +106,7 @@ async fn main() -> anyhow::Result<()> {
     sift_cfg.directory = cfg.library_dir.clone();
     // Staging is ours; moving out of it is the whole point.
     sift_cfg.move_files = true;
-    sift_cfg.musicbrainz_contact = "https://github.com/radiosilence/slsk-mcp".into();
+    sift_cfg.musicbrainz_contact = "https://github.com/radiosilence/seanced".into();
     // The root filesystem is read-only in a container; the state volume is
     // where a cache survives restarts.
     sift_cfg.cache_dir = Some(cfg.state_dir.join("cache"));
@@ -228,7 +228,7 @@ fn internal_router(app: Arc<App>) -> Router {
         StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     };
     let schema = graphql::schema(app.clone());
-    let template = mcp::SlskMcp::new(schema.clone());
+    let template = mcp::SeancedMcp::new(schema.clone());
     let service = StreamableHttpService::new(
         move || Ok(template.clone()),
         Arc::new(LocalSessionManager::default()),

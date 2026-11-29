@@ -1,0 +1,41 @@
+# The static binary under systemd, for a host without containers. Put the
+# secrets in /etc/seanced/env (mode 600):
+#   SEAL_KEY, SLSK_USERNAME, SLSK_PASSWORD, OIDC_CLIENT_SECRET
+#
+# /srv/media holds the library and the downloads and is the one writable path:
+# systemd makes each ReadWritePaths entry a mount of its own, and a rename
+# between two mounts fails, so separate entries would turn every import into a
+# copy. Spare copies are binned to /srv/media/music-bin, beside the library.
+[Unit]
+Description=seanced Soulseek client and music library manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=music
+Group=music
+EnvironmentFile=/etc/seanced/env
+Environment=LIBRARY_DIR=/srv/media/music
+Environment=STAGING_DIR=/srv/media/downloads/incomplete
+Environment=COMPLETE_DIR=/srv/media/downloads/complete
+# The service's earlier name, kept so an existing install finds its database.
+Environment=STATE_DIR=/var/lib/slsk-mcp
+Environment=LISTEN_PORT=2240
+Environment=UI_ADDR=127.0.0.1:8080
+Environment=INTERNAL_ADDR=127.0.0.1:8081
+Environment=METRICS_ADDR=127.0.0.1:9464
+Environment=PUBLIC_URL=https://seanced.example.com
+Environment=OIDC_ISSUER=https://auth.example.com
+Environment=OIDC_CLIENT_ID=seanced
+ExecStart=/usr/local/bin/seanced
+Restart=on-failure
+StateDirectory=slsk-mcp
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/media
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,5 +1,5 @@
 [package]
-name = "slsk-mcp"
+name = "seanced"
 version = "0.30.8"
 edition.workspace = true
 license.workspace = true

@@ -2976,6 +2976,57 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "seanced"
+version = "0.30.8"
+dependencies = [
+ "anyhow",
+ "askama",
+ "askama_datastar",
+ "async-graphql",
+ "async-stream",
+ "axum",
+ "axum-extra",
+ "base64 0.23.1",
+ "brotli",
+ "bytes",
+ "chacha20poly1305",
+ "chrono",
+ "dashmap",
+ "futures-util",
+ "http",
+ "image",
+ "koan-kit-web",
+ "libc",
+ "parking_lot 0.13.0",
+ "percent-encoding",
+ "png",
+ "rand",
+ "reqwest",
+ "rmcp",
+ "rusqlite",
+ "rustfft",
+ "same-file",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sift-music",
+ "slsk-engine",
+ "slsk-testserver",
+ "symphonia",
+ "thiserror",
+ "tokio",
+ "tokio-stream",
+ "tower-http 0.7.1",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
 name = "security-framework"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3228,57 +3279,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "walkdir",
-]
-
-[[package]]
-name = "slsk-mcp"
-version = "0.30.8"
-dependencies = [
- "anyhow",
- "askama",
- "askama_datastar",
- "async-graphql",
- "async-stream",
- "axum",
- "axum-extra",
- "base64 0.23.1",
- "brotli",
- "bytes",
- "chacha20poly1305",
- "chrono",
- "dashmap",
- "futures-util",
- "http",
- "image",
- "koan-kit-web",
- "libc",
- "parking_lot 0.13.0",
- "percent-encoding",
- "png",
- "rand",
- "reqwest",
- "rmcp",
- "rusqlite",
- "rustfft",
- "same-file",
- "schemars",
- "serde",
- "serde_json",
- "sha2",
- "sift-music",
- "slsk-engine",
- "slsk-testserver",
- "symphonia",
- "thiserror",
- "tokio",
- "tokio-stream",
- "tower-http 0.7.1",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
- "zeroize",
- "zip",
 ]
 
 [[package]]
