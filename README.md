@@ -162,8 +162,8 @@ Library page or GraphQL, albums can be re-matched against MusicBrainz or
 Discogs and re-tagged in place, corrected by hand album-wide or per track,
 re-filed by the current rules, credited to each artist of a collaboration,
 enriched with ReplayGain, genres and synced lyrics, and given new cover art.
-Spare copies go to a bin beside the library rather than being deleted.
-Nothing deletes a file. [docs/library.md](docs/library.md) has the details.
+Spare copies go to a bin beside the library, and nothing deletes a file.
+[docs/library.md](docs/library.md) has the details.
 
 ## How a request becomes an album
 
