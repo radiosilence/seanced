@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.2
+
+### Fixed
+
+- **The top bar lines up with the navigation beneath it.** koan-kit-web 0.11.4 pads it 16px at every width.
+
 ## 0.31.1
 
 ### Added
