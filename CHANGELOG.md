@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.0
+
+### Changed
+
+- **Documentation.** The README says what séanced is, why one would choose it (with a feature comparison against slskd, Nicotine+ and SoulseekQt, each cell sourced from their documentation or code) and how to start it, and links a reference in `docs/`: configuration, GraphQL, MCP, deployment, the import pipeline, the library, the web UI, sharing, the engine, benchmarks, monitoring, security and development. The Pulumi package has a README of its own. The benchmarks are measured, and `scripts/bench-library.py` and the `bench_peer` example repeat them. The compose and systemd examples now keep the library and the downloads in one mount, without which every import was a copy and binning a spare copy could not create the bin beside the library.
+- **Renamed to séanced.** The service is now séanced, and its binary and repository are `seanced`. The image is `ghcr.io/radiosilence/seanced`, the Pulumi package is `@radiosilence/seanced-pulumi` (exporting `createSeanced`, `SeancedConfSchema` and `VERSIONS.seanced`), and the release downloads are `seanced-linux-<arch>.tar.gz` and `seanced-windows-amd64.zip`. The Pulumi component names its Deployments, pods, containers and `app` labels `seanced` and `seanced-portmap`, replacing the old Deployments on the next deploy; the volume and its claim, the Secret, ConfigMap, Services and NetworkPolicy keep their `slsk` names, so the state carries over and the addresses do not change. The metric names, the MCP tools `slsk` and `slsk_schema`, the default user info and the state paths are unchanged, so the dashboards keep their history. The web UI's session cookies are renamed, so everyone signs in once more.
+
 ## 0.30.8
 
 ### Changed
