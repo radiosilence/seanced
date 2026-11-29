@@ -1,7 +1,9 @@
 # Architecture
 
-slsk-mcp is one binary: a Soulseek engine, the jobs that carry an album from a
-peer into the library, and three ways to drive them (a web UI, GraphQL and MCP).
+seanced is one binary: a Soulseek engine, the jobs that carry an album from a
+peer or a purchase link into the library, the library index and the actions
+that correct what is filed, and three ways to drive them (a web UI, GraphQL
+and MCP).
 This document describes how the service is put together, and the web UI in
 detail, since radiosilence's other server-rendered apps are built the same way.
 
@@ -38,16 +40,16 @@ components of [koan-kit-web](https://github.com/radiosilence/koan/tree/main/koan
 the glue between them is [askama_datastar](https://github.com/radiosilence/askama-datastar).
 
 ```
-crates/slsk-mcp/src/web.rs            the route table, shared state, assets, helpers
-crates/slsk-mcp/src/web/layout.rs     the document, title, status line and nav
-crates/slsk-mcp/src/web/page.rs       the Page shape, Body, and serve
-crates/slsk-mcp/src/web/page/<tab>.rs one module per tab in the nav
-crates/slsk-mcp/src/web/stream.rs     the Live shape and serve
-crates/slsk-mcp/src/web/stream/<tab>.rs one module per page that has live parts
-crates/slsk-mcp/src/web/peer.rs       the Ban button every page naming a peer shows
-crates/slsk-mcp/templates/layout.html and layout/   the document and its regions
-crates/slsk-mcp/templates/<tab>/page.html           each tab's body
-crates/slsk-mcp/templates/<tab>/<fragment>.html     the regions it sends again
+crates/seanced/src/web.rs            the route table, shared state, assets, helpers
+crates/seanced/src/web/layout.rs     the document, title, status line and nav
+crates/seanced/src/web/page.rs       the Page shape, Body, and serve
+crates/seanced/src/web/page/<tab>.rs one module per tab in the nav
+crates/seanced/src/web/stream.rs     the Live shape and serve
+crates/seanced/src/web/stream/<tab>.rs one module per page that has live parts
+crates/seanced/src/web/peer.rs       the Ban button every page naming a peer shows
+crates/seanced/templates/layout.html and layout/   the document and its regions
+crates/seanced/templates/<tab>/page.html           each tab's body
+crates/seanced/templates/<tab>/<fragment>.html     the regions it sends again
 ```
 
 A tab's module, its stream and its templates carry the name the nav shows:
@@ -258,4 +260,4 @@ wrong with each answer: markup of the templates' own escaped (a fragment
 spliced in as text, which shows a page of raw HTML), the text escaped twice,
 or the text left as markup. Where a page shows the text, the test checks it
 is there as `escaping::escaped` writes it. The seeding and the addresses are
-slsk's own; a new page, stream or field a person controls belongs in it.
+seanced's own; a new page, stream or field a person controls belongs in it.
