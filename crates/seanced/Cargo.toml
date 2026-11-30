@@ -52,6 +52,7 @@ url = "2.5.8"
 uuid = { version = "1.29.0", features = ["v4", "serde"] }
 zeroize = "1.9.1"
 zip = { version = "9.1.3", default-features = false, features = ["deflate-flate2"] }
+mimalloc = "0.1.52"
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"
