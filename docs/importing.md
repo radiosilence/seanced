@@ -64,13 +64,15 @@ GraphQL gives the same on `Job` (`stage`, `stageSince`, `stageUntil`,
 
 MusicBrainz is thin on some catalogues, small-label electronic music above
 all, where Discogs often has the exact pressing. With `DISCOGS_TOKEN` set to a
-Discogs personal access token, sift searches Discogs whenever MusicBrainz has
-no strong match, and the two compete on distance: a close Discogs release is
+Discogs personal access token, sift searches Discogs beside MusicBrainz for
+every import and the two compete on distance: a close Discogs release is
 applied without review, and otherwise its releases are offered beside
-MusicBrainz's. When MusicBrainz is unavailable, Discogs is searched in its
-place rather than the import waiting on it (unless the files name their
-MusicBrainz release), so an outage on one service does not hold up an album
-the other knows; the job's log and event say when this happened. The token
+MusicBrainz's, each linked to its site. MusicBrainz wins a near tie, since its
+releases carry recording and artist ids. When MusicBrainz is unavailable, the
+import goes ahead on Discogs' releases rather than waiting on it, even for
+files that name their MusicBrainz release, so an outage on one service does
+not hold up an album the other knows; the job's log and event say when this
+happened. The token
 alone turns this on: the service adds beets' `discogs` plugin itself, since
 nobody setting a token means it to go unused.
 

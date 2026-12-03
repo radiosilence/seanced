@@ -738,8 +738,9 @@ struct Buddy {
 /// Where the tagger looks for releases.
 #[derive(SimpleObject)]
 struct Tagger {
-    /// MusicBrainz is always consulted. Discogs is consulted when MusicBrainz has no strong match, and able to apply a
-    /// `discogs:<number>` release; on when the service has `DISCOGS_TOKEN`.
+    /// MusicBrainz is always consulted. Discogs is searched beside it for
+    /// every import, and able to apply a `discogs:<number>` release; on
+    /// when the service has `DISCOGS_TOKEN`.
     discogs: bool,
     /// Files no release matches strongly are fingerprinted and looked up on
     /// AcoustID, and the releases their recordings appear on are scored with
