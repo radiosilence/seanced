@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.0
+
+### Changed
+
+- **Discogs is searched beside MusicBrainz for every import.** The two compete on distance, MusicBrainz winning a near tie, and a MusicBrainz outage no longer holds up an album Discogs matches strongly, even one whose files name a MusicBrainz release.
+
 ## 0.31.3
 
 ### Changed
