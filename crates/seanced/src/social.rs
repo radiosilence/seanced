@@ -944,22 +944,21 @@ impl Social {
                 )
             })
             .await?;
-        if wish.grab {
-            if let Some(job) = self
+        if wish.grab
+            && let Some(job) = self
                 .jobs
                 .from_candidates(found, Some(wish.query.clone()))
                 .await?
-            {
-                let job_id = job.id;
-                self.db
-                    .run(move |c| {
-                        c.execute(
-                            "UPDATE wishes SET job_id = ?2 WHERE id = ?1",
-                            params![id, job_id],
-                        )
-                    })
-                    .await?;
-            }
+        {
+            let job_id = job.id;
+            self.db
+                .run(move |c| {
+                    c.execute(
+                        "UPDATE wishes SET job_id = ?2 WHERE id = ?1",
+                        params![id, job_id],
+                    )
+                })
+                .await?;
         }
         Ok(())
     }
