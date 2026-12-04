@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.1
+
+### Internal
+
+- Bump `sift` to `0.16.1` for classical music changes
+
 ## 0.33.0
 
 ### Changed
