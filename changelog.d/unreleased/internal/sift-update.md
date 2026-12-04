@@ -1,0 +1,1 @@
+- Bump `sift` to `0.16.1` for classical music changes
