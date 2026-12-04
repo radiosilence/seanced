@@ -1,0 +1,1 @@
+- **Classical releases are credited to their composer and performers.** sift 0.16 files a classical release under its composer's canonical name and credits each track to its soloists, ensemble and conductor from MusicBrainz's relationships, writing COMPOSER and CONDUCTOR tags. Reimporting an album applies it.
