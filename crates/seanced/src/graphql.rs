@@ -13,7 +13,7 @@ use slsk_engine::{Status, TransferView};
 use uuid::Uuid;
 
 use crate::App;
-use crate::db::{self, Source};
+use crate::db::{self, Alternate, Source};
 use crate::folders::{self, Filter, Folder};
 use crate::library::within;
 
@@ -1514,11 +1514,15 @@ pub(crate) async fn grab(
         stuck.extend(app.jobs.recently_stalled());
         found.sort_by_key(|f| stuck.contains(&f.username));
     }
+    let mut found = found.into_iter();
+    let best = found
+        .next()
+        .ok_or_else(|| Error::new(format!("nothing found for {query:?}")))?;
+    let alternates = found.take(4).map(Alternate::from).collect();
     let job = app
         .jobs
-        .from_candidates(found, Some(query.to_string()))
-        .await?
-        .ok_or_else(|| Error::new(format!("nothing found for {query:?}")))?;
+        .from_folder(&best, Some(query.to_string()), alternates)
+        .await?;
     // Fetched again because the filed copy is bad: its import replaces
     // that copy instead of taking this one for a repeat of it.
     if refetch {

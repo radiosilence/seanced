@@ -944,21 +944,24 @@ impl Social {
                 )
             })
             .await?;
-        if wish.grab
-            && let Some(job) = self
-                .jobs
-                .from_candidates(found, Some(wish.query.clone()))
-                .await?
-        {
-            let job_id = job.id;
-            self.db
-                .run(move |c| {
-                    c.execute(
-                        "UPDATE wishes SET job_id = ?2 WHERE id = ?1",
-                        params![id, job_id],
-                    )
-                })
-                .await?;
+        if wish.grab {
+            let mut found = found.into_iter();
+            if let Some(best) = found.next() {
+                let alternates = found.take(4).map(crate::db::Alternate::from).collect();
+                let job = self
+                    .jobs
+                    .from_folder(&best, Some(wish.query.clone()), alternates)
+                    .await?;
+                let job_id = job.id;
+                self.db
+                    .run(move |c| {
+                        c.execute(
+                            "UPDATE wishes SET job_id = ?2 WHERE id = ?1",
+                            params![id, job_id],
+                        )
+                    })
+                    .await?;
+            }
         }
         Ok(())
     }
