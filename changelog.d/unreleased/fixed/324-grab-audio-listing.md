@@ -1,0 +1,1 @@
+- **Multi-disc folders are grabbed whole.** A peer that lists only the top folder, or leaves out some of its disc folders, no longer has the folder refused or a disc dropped: the search results' tracks the listing lacks complete it, each disc in its own subfolder. A job moving to a fallback copy passes over one that holds no audio.
