@@ -3209,9 +3209,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sift-music"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c6e6ea465cbf6319c989ccb012afe6537e0d13a15f8e91271d74fcb50a0e2e2"
+checksum = "17d7b8f89cf501c0e968fa14319e1b5d330de5e3289b82af88f7d6b1d3102260"
 dependencies = [
  "anyhow",
  "bytes",
