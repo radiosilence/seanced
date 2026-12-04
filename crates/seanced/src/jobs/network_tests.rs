@@ -42,6 +42,9 @@ async fn sharer(server: &TestServer, root: &Path) -> Engine {
             std::fs::write(dir.join(format!("{f:02}.flac")), data).unwrap();
         }
     }
+    let covers = root.join("sharer").join("Covers");
+    std::fs::create_dir_all(&covers).unwrap();
+    std::fs::write(covers.join("front.jpg"), b"jpeg").unwrap();
     let mut cfg = EngineConfig::new("sharer", "hunter2");
     cfg.server = server.address();
     cfg.listen_port = 0;
@@ -246,6 +249,56 @@ async fn a_banned_peer_is_never_a_source() {
             .iter()
             .all(|d| d.state == "cancelled" || !d.username.eq_ignore_ascii_case("sharer")),
         "a transfer from the banned peer is still going"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_candidate_without_audio_gives_way_to_the_next() {
+    let root = std::env::temp_dir().join(format!("slsk-no-audio-{}", uuid::Uuid::new_v4()));
+    let server = TestServer::start().await;
+    let _sharer = sharer(&server, &root).await;
+    let jobs = jobs(config(&server, &root, PeerLimits::default()), &root).await;
+
+    let mut covers = album(0);
+    covers.path = "sharer\\Covers".into();
+    covers.remote_path = covers.path.clone().into();
+    let job = jobs
+        .from_candidates(vec![covers, album(1), album(2)], None)
+        .await
+        .unwrap()
+        .expect("a job");
+    match &job.source.0 {
+        crate::db::Source::Soulseek { folder, .. } => assert_eq!(folder, "sharer\\Album 1"),
+        other => panic!("job from {other:?}"),
+    }
+    let alternates: Vec<_> = job.alternates.0.iter().map(|a| a.folder.as_str()).collect();
+    assert_eq!(alternates, ["sharer\\Album 2"]);
+
+    let refused = jobs
+        .from_candidates(
+            vec![album(0)]
+                .into_iter()
+                .map(|mut f| {
+                    f.path = "sharer\\Covers".into();
+                    f.remote_path = f.path.clone().into();
+                    f
+                })
+                .collect(),
+            None,
+        )
+        .await;
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|e| e.is::<crate::jobs::NoAudio>()),
+        "{refused:?}"
+    );
+    assert!(
+        jobs.from_candidates(Vec::new(), None)
+            .await
+            .unwrap()
+            .is_none()
     );
     let _ = std::fs::remove_dir_all(&root);
 }

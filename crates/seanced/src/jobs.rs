@@ -758,21 +758,37 @@ impl Jobs {
                 Vec::new()
             }
         };
-        if !listed.is_empty() {
-            return Ok(listed);
+        let files = with_found(listed, fallback, &root);
+        anyhow::ensure!(!files.is_empty(), "the peer did not list the folder");
+        Ok(files)
+    }
+
+    /// Start a job from the first of `candidates`, best first, that holds an
+    /// album, keeping up to four of those after it as fallbacks. A candidate
+    /// whose folder turns out to hold no audio is passed over for the next;
+    /// any other failure is the answer.
+    pub async fn from_candidates(
+        self: &Arc<Self>,
+        candidates: Vec<Folder>,
+        title: Option<String>,
+    ) -> Result<Option<Job>> {
+        let mut refused = None;
+        for (i, folder) in candidates.iter().enumerate() {
+            let alternates = candidates[i + 1..]
+                .iter()
+                .take(4)
+                .cloned()
+                .map(Alternate::from)
+                .collect();
+            match self.from_folder(folder, title.clone(), alternates).await {
+                Err(e) if e.is::<NoAudio>() => {
+                    tracing::info!(username = %folder.username, folder = %folder.path, "candidate holds no audio; trying the next");
+                    refused = Some(e);
+                }
+                job => return job.map(Some),
+            }
         }
-        // Disc folders are grouped under their album, so each file's own
-        // directory still decides where it lands.
-        let found: Vec<_> = fallback
-            .iter()
-            .filter_map(|(remote, size)| {
-                let path = remote.to_string_lossy();
-                let dir = path.rsplit_once('\\').map_or("", |(d, _)| d);
-                Some((remote.clone(), *size, subdir(dir, &root)?))
-            })
-            .collect();
-        anyhow::ensure!(!found.is_empty(), "the peer did not list the folder");
-        Ok(found)
+        refused.map_or(Ok(None), Err)
     }
 
     /// One row per remote path: a peer's listing can repeat a file, and a job
@@ -2678,12 +2694,47 @@ fn subdir(dir: &str, root: &str) -> Option<String> {
 /// Refuse a folder with no audio in it: there is no album to import, and a
 /// search for its name finds some other album.
 fn ensure_audio(files: &[(RawStr, u64, String)], folder: &str) -> Result<()> {
-    let audio = files.iter().any(|(remote, ..)| {
-        let name = remote.to_string_lossy();
-        crate::folders::is_audio_name(&name)
-    });
-    anyhow::ensure!(audio, "no audio files in {folder}: nothing to import");
+    if !has_audio(files) {
+        return Err(NoAudio(folder.to_string()).into());
+    }
     Ok(())
+}
+
+fn has_audio(files: &[(RawStr, u64, String)]) -> bool {
+    files
+        .iter()
+        .any(|(remote, ..)| crate::folders::is_audio_name(&remote.to_string_lossy()))
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("no audio files in {0}: nothing to import")]
+pub(crate) struct NoAudio(String);
+
+/// A peer's listing, completed from its search results when it holds no
+/// audio. Many clients list only the folder asked for, leaving out the disc
+/// folders under it, while the search results named the tracks in them. Each
+/// search result's own directory decides where it lands, so disc folders
+/// stay apart.
+fn with_found(
+    mut listed: Vec<(RawStr, u64, String)>,
+    found: &[(RawStr, u64)],
+    root: &str,
+) -> Vec<(RawStr, u64, String)> {
+    if has_audio(&listed) {
+        return listed;
+    }
+    let known: std::collections::HashSet<_> = listed.iter().map(|(r, ..)| r.clone()).collect();
+    let extra: Vec<_> = found
+        .iter()
+        .filter(|(remote, _)| !known.contains(remote))
+        .filter_map(|(remote, size)| {
+            let path = remote.to_string_lossy();
+            let dir = path.rsplit_once('\\').map_or("", |(d, _)| d);
+            Some((remote.clone(), *size, subdir(dir, root)?))
+        })
+        .collect();
+    listed.extend(extra);
+    listed
 }
 
 /// The deepest folder holding every one of these paths, if any does.
@@ -3081,6 +3132,51 @@ mod tests {
             .is_err()
         );
         assert!(ensure_audio(&listing(&[r"x\a\front.jpg", r"x\a\01.FLAC"]), "a").is_ok());
+    }
+
+    #[test]
+    fn a_listing_without_audio_is_completed_from_the_search_results() {
+        let root = r"m\Barenboim - Songs without Words";
+        let listed = |names: &[&str]| -> Vec<(RawStr, u64, String)> {
+            names
+                .iter()
+                .map(|n| (RawStr::from(format!(r"{root}\{n}")), 1, String::new()))
+                .collect()
+        };
+        let found: Vec<(RawStr, u64)> = [r"CD1\01.flac", r"CD2\01.flac", "cover.jpg"]
+            .iter()
+            .map(|n| (RawStr::from(format!(r"{root}\{n}")), 2))
+            .collect();
+        let files = |l: Vec<(RawStr, u64, String)>| -> Vec<(String, String)> {
+            with_found(l, &found, root)
+                .into_iter()
+                .map(|(r, _, sub)| (r.to_string_lossy(), sub))
+                .collect()
+        };
+        let at = |n: &str, sub: &str| (format!(r"{root}\{n}"), sub.to_string());
+
+        // The peer listed only the top folder: the disc folders come from
+        // the search results, each in its own subdirectory.
+        assert_eq!(
+            files(listed(&["cover.jpg", "rip.log"])),
+            [
+                at("cover.jpg", ""),
+                at("rip.log", ""),
+                at(r"CD1\01.flac", "CD1"),
+                at(r"CD2\01.flac", "CD2"),
+            ]
+        );
+        // No listing at all is the search results alone.
+        assert_eq!(
+            files(Vec::new()),
+            [
+                at(r"CD1\01.flac", "CD1"),
+                at(r"CD2\01.flac", "CD2"),
+                at("cover.jpg", ""),
+            ]
+        );
+        // A listing holding audio is taken as it stands.
+        assert_eq!(files(listed(&["01.flac"])), [at("01.flac", "")]);
     }
 
     #[test]

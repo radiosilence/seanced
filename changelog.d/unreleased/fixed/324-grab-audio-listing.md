@@ -1,0 +1,1 @@
+- **Multi-disc folders are grabbed again.** A peer that lists only the top folder, leaving out its disc folders, no longer has the folder refused as holding no audio: the search results' tracks complete the listing, each disc in its own subfolder. A grab or wishlist candidate that still holds no audio is passed over for the next one found.
