@@ -113,7 +113,8 @@ impl ServerHandler for SeancedMcp {
                  A job in `review` downloaded fine but the tagger was not sure which release it is. Its `candidates` \
                  are releases with a distance (0 is perfect): MusicBrainz ids, and `discogs:<number>` ids when \
                  `tagger { discogs }` is on. Pick the right one, asking the user if it is not obvious, and call \
-                 `resolveJob(id, releaseId)`; a release the user links to on either site can be passed as its URL. If no candidate fits these files (wrong \
+                 `resolveJob(id, releaseId)`; a release the user links to on either site can be passed as its URL. A job `waiting` on \
+                 MusicBrainz may already carry Discogs `candidates`, and `resolveJob` takes it the same way. If no candidate fits these files (wrong \
                  edition, missing discs), `nextSource(id)` drops them and downloads the next copy found. When neither MusicBrainz nor Discogs has such a release \
                  (no candidates, and the files' tags look right), `importAsIs(id)` files it by those tags (a lone file with no \
                  album tag, as a store's single comes, is its own album named by its title); it is \
