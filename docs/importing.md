@@ -52,6 +52,11 @@ off together come back apart. After 24 tries it fails for a person to retry. A
 waiting job can be cancelled, or filed by its tags (`importAsIs`) or a named
 release (`resolveJob`) without waiting the outage out.
 
+When Discogs has releases for the album but none close enough to apply, the
+job waits too, carrying those releases as its candidates: its card lists them
+to pick from at once. After four tries without MusicBrainz it goes to `review`
+with them rather than waiting longer.
+
 An import's card on the Downloads page says what it is doing and for how
 long: checking the audio (with the bytes checked), searching MusicBrainz,
 comparing candidates, a wait on MusicBrainz with its reason, fingerprinting,
@@ -69,8 +74,8 @@ every import and the two compete on distance: a close Discogs release is
 applied without review, and otherwise its releases are offered beside
 MusicBrainz's, each linked to its site. MusicBrainz wins a near tie, since its
 releases carry recording and artist ids. When MusicBrainz is unavailable, the
-import goes ahead on Discogs' releases rather than waiting on it, even for
-files that name their MusicBrainz release, so an outage on one service does
+import goes ahead on a close Discogs release rather than waiting on it, even for
+files that name their MusicBrainz release, and offers the weaker ones while it waits, so an outage on one service does
 not hold up an album the other knows; the job's log and event say when this
 happened. The token
 alone turns this on: the service adds beets' `discogs` plugin itself, since

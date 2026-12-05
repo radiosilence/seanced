@@ -1349,6 +1349,20 @@ pub async fn set_review(
     .await
 }
 
+/// Releases a job could be, kept while it waits so a person can choose one
+/// before it reaches review.
+pub async fn set_candidates(db: &Db, id: Uuid, candidates: &[sift::Candidate]) -> Result<()> {
+    let candidates = Json(candidates.to_vec());
+    db.run(move |c| {
+        c.execute(
+            "UPDATE jobs SET candidates = ?2 WHERE id = ?1",
+            params![id, candidates],
+        )?;
+        Ok(())
+    })
+    .await
+}
+
 pub async fn set_analysis(
     db: &Db,
     id: Uuid,
@@ -1949,6 +1963,44 @@ mod tests {
                 .await
                 .unwrap(),
             Some(1)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_waiting_job_keeps_its_candidates_to_choose_from() {
+        let db = Db::memory().await;
+        let job = job("a", "importing");
+        insert_job(&db, &job, &[]).await.unwrap();
+        let discogs = sift::Candidate {
+            id: "discogs:1".into(),
+            title: "Elgar".into(),
+            artist: "Barbirolli".into(),
+            date: None,
+            country: None,
+            media: None,
+            disambiguation: None,
+            tracks: 4,
+            distance: 0.2,
+            missing: 0,
+            extra: 0,
+        };
+        set_candidates(&db, job.id, std::slice::from_ref(&discogs))
+            .await
+            .unwrap();
+        defer_import(&db, job.id, "down", 24, std::time::Duration::ZERO)
+            .await
+            .unwrap();
+        let waiting = super::job(&db, job.id).await.unwrap().unwrap();
+        assert_eq!(waiting.status, "waiting");
+        let kept = waiting.candidates.unwrap().0;
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].id, "discogs:1");
+        // And a person can resolve it from there.
+        let how = crate::jobs::How::Match(Some("discogs:1".into()));
+        assert!(
+            claim_import(&db, job.id, &["waiting"], &how, false)
+                .await
+                .unwrap()
         );
     }
 

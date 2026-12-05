@@ -75,7 +75,7 @@
   {% if j.status == "review" || j.status == "suspect" %}
     {{ self.files().closed() }}
   {% endif %}
-  {% if j.status == "review" %}
+  {% if self.choosing() %}
     <ul class="mt-2 grid gap-1.5">
       {% for c in j.candidates %}
         <li class="flex flex-wrap items-baseline gap-2">

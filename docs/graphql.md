@@ -55,7 +55,8 @@ query ($id: ID!) { job(id: $id) { status error candidates { releaseId distance }
 A job in `review` downloaded but matched no release closely enough: pick one
 of its `candidates` with `resolveJob(id, releaseId)`, move to the next copy
 with `nextSource(id)`, or file the files by their own tags with
-`importAsIs(id)`. A job in `suspect` failed the transcode check; `analysis`
+`importAsIs(id)`. A job `waiting` on MusicBrainz may carry Discogs'
+`candidates` too, and takes the same `resolveJob`. A job in `suspect` failed the transcode check; `analysis`
 has the evidence. [importing.md](importing.md) describes each state.
 
 ## Writes that preview

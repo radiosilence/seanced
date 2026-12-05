@@ -188,8 +188,9 @@ pub(crate) struct Job {
     /// `finishDownload` would import it.
     pub finishable: bool,
     pub files: Vec<JobFile>,
-    /// For a job in review: releases to choose from. Resolve with
-    /// `resolveJob(id, releaseId)`.
+    /// For a job in review, or waiting on MusicBrainz when Discogs has
+    /// releases close but not close enough to apply: releases to choose
+    /// from. Resolve with `resolveJob(id, releaseId)`.
     pub candidates: Vec<Candidate>,
     pub library_path: Option<String>,
     /// Per-track spectral analysis, taken before import. A job held as
