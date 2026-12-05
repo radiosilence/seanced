@@ -149,6 +149,10 @@ const DEFER_TRIES: u32 = 24;
 /// Put-offs after which a purchase is filed by its own tags if MusicBrainz
 /// is unavailable again. See [`Jobs::file`].
 const AS_IS_AFTER: u32 = 2;
+/// Put-offs after which an import Discogs has releases for goes to review
+/// with them, rather than waiting longer for MusicBrainz. Until then the
+/// waiting job carries them, and a person can pick one at any time.
+const REVIEW_AFTER: u32 = 4;
 
 /// How long a job put off `tries` times in a row waits before the next try:
 /// [`DEFER`], give or take a fifth, the same for a job each time it is asked,
@@ -1571,6 +1575,31 @@ impl Jobs {
 
     /// Record an outcome in the job's history. A failure to record is
     /// logged, never allowed to fail the work it describes.
+    /// Put an import off until `service` answers again, `e` saying why; a
+    /// job put off [`DEFER_TRIES`] times fails for a person to retry.
+    async fn defer(&self, job: &Job, e: &str, service: &str, c: &str) -> Result<()> {
+        let id = job.id;
+        let wait = defer_wait(id, job.defer_tries + 1);
+        let waiting = format!(
+            "{e}; put off {} of {DEFER_TRIES} times",
+            job.defer_tries + 1
+        );
+        if db::defer_import(&self.db, id, &waiting, DEFER_TRIES, wait)
+            .await?
+            .is_some()
+        {
+            self.event(job, "deferred", Some(c), Some(e)).await;
+        } else {
+            let reason = format!(
+                "{e}; {service} stayed unavailable through {DEFER_TRIES} tries: retry it later"
+            );
+            if db::move_status(&self.db, id, &["importing"], "failed", Some(&reason)).await? {
+                self.event(job, "failed", Some(c), Some(&reason)).await;
+            }
+        }
+        Ok(())
+    }
+
     async fn event(&self, job: &Job, outcome: &str, cause: Option<&str>, detail: Option<&str>) {
         let peer = match &job.source.0 {
             Source::Soulseek { username, .. } | Source::Files { username, .. } => username.clone(),
@@ -1803,9 +1832,17 @@ impl Jobs {
         // tags are anyone's. Should filing by the tags fail, the job waits
         // for MusicBrainz as it would have.
         let mut as_is_because = None;
-        if let Err(e) = &outcome
-            && e.is_transient()
-            && matches!(e, sift::ImportError::MusicBrainz(_))
+        let musicbrainz_down = match &outcome {
+            Err(e @ sift::ImportError::MusicBrainz(_)) if e.is_transient() => {
+                Some(format!("{e:#}"))
+            }
+            Ok(sift::Outcome::Review {
+                musicbrainz_unavailable: Some(e),
+                ..
+            }) => Some(e.clone()),
+            _ => None,
+        };
+        if let Some(e) = &musicbrainz_down
             && matches!(job.source.0, Source::Url { .. })
             && matches!(how, How::Match(None))
             && !job.replaces
@@ -1819,7 +1856,7 @@ impl Jobs {
             match self.tagger.check_as_is(&dir).await {
                 Ok(()) if dated => {
                     let why = format!(
-                        "filed by its own tags: put off {} times and MusicBrainz still unavailable ({e:#})",
+                        "filed by its own tags: put off {} times and MusicBrainz still unavailable ({e})",
                         job.defer_tries
                     );
                     tracing::info!(%id, "{why}");
@@ -1911,6 +1948,21 @@ impl Jobs {
                     }
                 });
             }
+            // MusicBrainz is down and Discogs has only releases too far
+            // off to apply: wait a few tries for MusicBrainz, which may
+            // know it better, keeping Discogs' releases on the job so a
+            // person can pick one meanwhile. After that it goes to review.
+            Ok(sift::Outcome::Review {
+                candidates,
+                log,
+                musicbrainz_unavailable: Some(e),
+                ..
+            }) if matches!(how, How::Match(None)) && job.defer_tries + 1 < REVIEW_AFTER => {
+                db::set_import_log(&self.db, id, &log).await?;
+                db::set_candidates(&self.db, id, &candidates).await?;
+                self.defer(&job, &e, "MusicBrainz", cause::MB_UNAVAILABLE)
+                    .await?;
+            }
             // When Discogs stood in for MusicBrainz, sift's reason and log
             // say so, and the cause is the outage rather than the files.
             Ok(sift::Outcome::Review {
@@ -1944,27 +1996,7 @@ impl Jobs {
                     sift::ImportError::Discogs(_) => ("Discogs", cause::DISCOGS_UNAVAILABLE),
                     _ => ("MusicBrainz", cause::MB_UNAVAILABLE),
                 };
-                let wait = defer_wait(id, job.defer_tries + 1);
-                let waiting = format!(
-                    "{e:#}; put off {} of {DEFER_TRIES} times",
-                    job.defer_tries + 1
-                );
-                if db::defer_import(&self.db, id, &waiting, DEFER_TRIES, wait)
-                    .await?
-                    .is_some()
-                {
-                    self.event(&job, "deferred", Some(c), Some(&format!("{e:#}")))
-                        .await;
-                } else {
-                    let reason = format!(
-                        "{e:#}; {service} stayed unavailable through {DEFER_TRIES} tries: retry it later"
-                    );
-                    if db::move_status(&self.db, id, &["importing"], "failed", Some(&reason))
-                        .await?
-                    {
-                        self.event(&job, "failed", Some(c), Some(&reason)).await;
-                    }
-                }
+                self.defer(&job, &format!("{e:#}"), service, c).await?;
             }
             // Another copy of this album is already filed, in this format's
             // folder. What was asked for is in the library, so the job is

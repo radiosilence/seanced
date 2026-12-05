@@ -349,12 +349,22 @@ impl Card {
             "review" => Some(
                 "Not sure which release this is. Pick the one that matches, or try another copy.",
             ),
+            "waiting" if !j.candidates.is_empty() => Some(
+                "MusicBrainz is down, and Discogs has these but none closely enough to file by itself. Pick one now, or it waits for MusicBrainz a little longer and then asks.",
+            ),
             "suspect" => Some(
                 "Some tracks may not be true lossless. Check the spectrograms, then import anyway or try another copy.",
             ),
             "failed" => Some("This one could not finish."),
             _ => None,
         }
+    }
+
+    /// Whether the card offers releases to choose from: in review, and
+    /// while waiting on MusicBrainz, when a person may name the release
+    /// rather than wait the outage out.
+    fn choosing(&self) -> bool {
+        matches!(self.j.status.as_str(), "review" | "waiting")
     }
 
     fn sources(&self) -> Lazy {
