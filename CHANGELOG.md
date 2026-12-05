@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.34.0
+
+### Added
+
+- **WAV and AIFF are filed as FLAC.** An import, from a URL or a peer, converts uncompressed files to FLAC after checking them and before tagging them: the same samples, checked against their MD5 before the original goes, at about half the size, with the tags and art carried across. Only integer PCM is converted: a WAV carrying a lossy codec (μ-law, A-law, ADPCM) is never made a FLAC, and an album is held as suspect on even one WAV it would convert that the spectral check reads as a lossy source, converting once a person has looked at the spectrograms and approved it or named its release; a conversion a restart interrupts is finished or undone before the next attempt; floating-point and 32-bit files, which FLAC cannot hold exactly, are kept as they came.
+
 ## 0.33.3
 
 ### Fixed
