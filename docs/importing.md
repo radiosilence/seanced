@@ -41,10 +41,13 @@ fails. The GraphQL operations named here are what the web UI's buttons call.
    checked against the MD5 of the samples it was made from before the
    original is removed. Only integer PCM is converted: a WAV carrying a lossy
    codec (μ-law, A-law, ADPCM) is never made a FLAC. A decoded MP3 saved as
-   PCM is integer PCM too, so an album with WAVs is held as `suspect` on even
-   one track the check reads as a lossy source, where other albums need a
-   quarter; a master with its own cutoff reads the same, so approving it
-   after looking at the spectrograms converts and imports it. A file
+   PCM is integer PCM too, so an album is held as `suspect` on even one WAV
+   it would convert that the check reads as a lossy source, where otherwise
+   it takes a quarter of the tracks; a master with its own cutoff reads the
+   same, so approving it after looking at the spectrograms, or naming its
+   release, converts and imports it. A conversion stopped part way (a
+   restart) is finished or undone before the next attempt reads the folder,
+   so it never sees a half-written FLAC or both copies of a track. A file
    FLAC cannot hold exactly (floating point, more than 24 bits) or one that
    does not convert is kept as it came.
 4. When every file has arrived, sift matches the folder against MusicBrainz.

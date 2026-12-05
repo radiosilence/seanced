@@ -1696,6 +1696,10 @@ impl Jobs {
         };
         // A file that does not decode never goes in, whoever approved it: it
         // plays as noise, and no judgement about the release changes that.
+        {
+            let dir = dir.clone();
+            let _ = tokio::task::spawn_blocking(move || crate::flac::recover(&dir)).await;
+        }
         let tracks = self.analyse(id, &dir).await;
         let filed = self.import_stages(id, job, dir, tracks, how).await;
         self.clear_stage(id);
@@ -1783,11 +1787,18 @@ impl Jobs {
             // FLAC claims lossless, so a person looks before one is made.
             // Masters with a cutoff of their own read this way too, which is
             // why it asks rather than refuses.
+            let converting: Vec<String> = uncompressed
+                .iter()
+                .filter_map(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .collect();
             let flagged: Vec<_> = tracks
                 .iter()
-                .filter(|t| t.verdict == crate::analysis::Verdict::Lossy)
+                .filter(|t| {
+                    t.verdict == crate::analysis::Verdict::Lossy && converting.contains(&t.file)
+                })
                 .collect();
-            if !uncompressed.is_empty() && !flagged.is_empty() {
+            if !flagged.is_empty() {
                 let example = flagged
                     .iter()
                     .find_map(|t| t.estimate.clone())
@@ -1804,7 +1815,15 @@ impl Jobs {
             }
         }
         if self
-            .compress(id, uncompressed, &mut tracks, job.approved)
+            .compress(
+                id,
+                uncompressed,
+                &mut tracks,
+                // Naming the release or filing by the tags is a person's
+                // decision too, and a job reaches either only past the hold
+                // above or after its spectrograms were shown as suspect.
+                job.approved || !matches!(how, How::Match(None)),
+            )
             .await
         {
             db::set_analysis(&self.db, id, &tracks).await?;
@@ -2084,7 +2103,18 @@ impl Jobs {
         tracks: &mut [crate::analysis::TrackAnalysis],
         approved: bool,
     ) -> bool {
-        if files.is_empty() || !crate::flac::may_convert(tracks, approved) {
+        // The analysis names files without their folder, so two discs'
+        // `01.wav` share a name; a file is held back if any track of its
+        // name is.
+        let files: Vec<_> = files
+            .into_iter()
+            .filter(|f| {
+                let name = f.file_name().map(|n| n.to_string_lossy().into_owned());
+                let mut named = tracks.iter().filter(|t| Some(&t.file) == name.as_ref());
+                named.all(|t| crate::flac::may_convert(Some(t), approved))
+            })
+            .collect();
+        if files.is_empty() {
             return false;
         }
         let mut sizes = Vec::with_capacity(files.len());

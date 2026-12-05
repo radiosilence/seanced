@@ -34,21 +34,53 @@ use symphonia::core::meta::MetadataOptions;
 /// The extensions converted: the formats that store samples uncompressed.
 pub(crate) const UNCOMPRESSED: &[&str] = &["wav", "aiff", "aif"];
 
-/// Whether an album with this spectral analysis may be converted. Integer
-/// PCM can still hold a decoded MP3, which no codec check sees; the spectral
+/// Whether the file a track's analysis names may be converted. Integer PCM
+/// can still hold a decoded MP3, which no codec check sees; the spectral
 /// check does, though a master with a cutoff of its own reads the same. So a
-/// track that looks like a lossy source stops the conversion until a person
-/// has looked at the spectrograms and `approved` the album; the import holds
-/// it as suspect to ask. A damaged file is never filed, so is not converted.
-/// An upsampled album is lossless samples, if pointless ones, and converts.
-pub(crate) fn may_convert(tracks: &[crate::analysis::TrackAnalysis], approved: bool) -> bool {
-    !tracks
-        .iter()
-        .any(|t| t.damaged() || (!approved && t.verdict == crate::analysis::Verdict::Lossy))
+/// track that looks like a lossy source is converted only once a person has
+/// decided about the album (`approved`): approved it after the spectrograms,
+/// or named its release or filed it by its tags, which a job can only do
+/// once past the import's hold. A damaged file is never filed, so is not
+/// converted. An upsampled one is lossless samples, if pointless ones.
+pub(crate) fn may_convert(track: Option<&crate::analysis::TrackAnalysis>, approved: bool) -> bool {
+    track.is_none_or(|t| !t.damaged() && (approved || t.verdict != crate::analysis::Verdict::Lossy))
 }
 
-/// The files under `dir`, at any depth, that [`compress`] would convert.
-pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
+/// What a conversion stopped part way leaves behind, put right: a FLAC being
+/// written is removed, and a WAV set aside while its FLAC moved in is put
+/// back, or removed if the FLAC made it. Before anything reads the folder,
+/// so an import never sees a half-written file or two copies of a track.
+pub(crate) fn recover(dir: &Path) {
+    for p in walk(dir) {
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Some(hidden) = name.strip_prefix('.') else {
+            continue;
+        };
+        let done = if let Some(original) = hidden.strip_suffix(PART) {
+            let _ = std::fs::remove_file(&p);
+            Some(original)
+        } else if let Some(original) = hidden.strip_suffix(SET_ASIDE) {
+            let original = p.with_file_name(original);
+            let made = std::fs::exists(original.with_extension("flac")).unwrap_or(false);
+            let _ = if made {
+                std::fs::remove_file(&p)
+            } else {
+                std::fs::rename(&p, &original)
+            };
+            None
+        } else {
+            None
+        };
+        if let Some(original) = done {
+            tracing::info!(file = original, "removed a FLAC a stopped conversion left");
+        }
+    }
+}
+
+/// Every file under `dir`, at any depth.
+fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -56,15 +88,10 @@ pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
             continue;
         };
         for e in rd.flatten() {
-            let p = e.path();
             if e.file_type().is_ok_and(|t| t.is_dir()) {
-                stack.push(p);
-            } else if p
-                .extension()
-                .and_then(|x| x.to_str())
-                .is_some_and(|x| UNCOMPRESSED.contains(&x.to_ascii_lowercase().as_str()))
-            {
-                found.push(p);
+                stack.push(e.path());
+            } else {
+                found.push(e.path());
             }
         }
     }
@@ -72,38 +99,83 @@ pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// A FLAC being written, `.<name>.flac` + this: hidden, and not an audio
+/// extension, so nothing reading the folder takes it for a track, even one
+/// a stopped conversion left.
+const PART: &str = ".part";
+/// A WAV whose FLAC is moving into place, `.<name>.wav` + this.
+const SET_ASIDE: &str = ".converted";
+
+/// The files under `dir`, at any depth, that [`compress`] would convert:
+/// WAV and AIFF whose header names a codec FLAC holds exactly. Reads only
+/// the headers.
+pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
+    walk(dir)
+        .into_iter()
+        .filter(|p| {
+            !p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with('.'))
+                && p.extension()
+                    .and_then(|x| x.to_str())
+                    .is_some_and(|x| UNCOMPRESSED.contains(&x.to_ascii_lowercase().as_str()))
+                && open(p).is_ok_and(|o| holdable(&o.params))
+        })
+        .collect()
+}
+
 /// Replace the WAV or AIFF at `path` with a FLAC of the same samples and
 /// tags beside it, answering the FLAC's path, or None when FLAC cannot hold
 /// these samples exactly and the file is left alone. Blocking and CPU-bound.
+///
+/// At no point does the folder hold both copies of the track under names
+/// an import reads, or neither: the WAV is set aside under a hidden name
+/// before the FLAC moves in, and removed after, and [`recover`] finishes or
+/// undoes a swap a stop interrupted.
 pub(crate) fn compress(path: &Path) -> Result<Option<PathBuf>> {
     let out = path.with_extension("flac");
     if out.exists() {
         bail!("{} is already there", out.display());
     }
-    // Hidden, so nothing listing the folder meanwhile takes it for a track,
-    // and named .flac, so lofty knows it by its name as well as its bytes.
-    let name = out.file_name().context("no file name")?.to_string_lossy();
-    let part = out.with_file_name(format!(".{name}.part.flac"));
+    let name = |p: &Path| -> Result<String> {
+        Ok(p.file_name()
+            .context("no file name")?
+            .to_string_lossy()
+            .into_owned())
+    };
+    let part = out.with_file_name(format!(".{}{PART}", name(&out)?));
+    let aside = path.with_file_name(format!(".{}{SET_ASIDE}", name(path)?));
+    // The tags go in before the check, so the file checked is the file kept.
     let encoded = encode(path, &part).and_then(|done| {
         if done {
-            verify(&part)?;
             copy_tags(path, &part)?;
+            verify(&part)?;
         }
         Ok(done)
     });
     match encoded {
-        Ok(true) => {
-            std::fs::rename(&part, &out)?;
-            std::fs::remove_file(path)
-                .with_context(|| format!("remove {} after converting it", path.display()))?;
-            Ok(Some(out))
-        }
-        Ok(false) => Ok(None),
+        Ok(true) => {}
+        Ok(false) => return Ok(None),
         Err(e) => {
             let _ = std::fs::remove_file(&part);
-            Err(e)
+            return Err(e);
         }
     }
+    if let Err(e) = std::fs::rename(path, &aside) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e).with_context(|| format!("set {} aside", path.display()));
+    }
+    if let Err(e) = std::fs::rename(&part, &out) {
+        let _ = std::fs::rename(&aside, path);
+        let _ = std::fs::remove_file(&part);
+        return Err(e).with_context(|| format!("move {} into place", out.display()));
+    }
+    // Hidden and not audio, so harmless to the import if it stays; the next
+    // import's recovery tries again.
+    if let Err(e) = std::fs::remove_file(&aside) {
+        tracing::warn!(file = %aside.display(), error = %e, "could not remove a converted WAV");
+    }
+    Ok(Some(out))
 }
 
 /// The codecs converted: integer PCM, whose samples a FLAC holds exactly.
@@ -183,6 +255,19 @@ fn open(path: &Path) -> Result<Opened> {
     })
 }
 
+/// Whether FLAC holds these samples exactly: integer PCM of a depth and
+/// channel count the encoder takes.
+fn holdable(params: &symphonia::core::codecs::audio::AudioCodecParameters) -> bool {
+    INTEGER_PCM.contains(&params.codec)
+        && params
+            .bits_per_sample
+            .is_some_and(|b| (4..=flacenc::constant::MAX_BITS_PER_SAMPLE).contains(&(b as usize)))
+        && params
+            .channels
+            .as_ref()
+            .is_some_and(|c| (1..=flacenc::constant::MAX_CHANNELS).contains(&c.count()))
+}
+
 /// Encode `src` into a FLAC at `dst`, a frame at a time, so a long hi-res
 /// track never sits whole in memory. False, writing nothing, when FLAC
 /// cannot hold the samples exactly.
@@ -200,10 +285,7 @@ fn encode(src: &Path, dst: &Path) -> Result<bool> {
         return Ok(false);
     };
     let bits = bits as usize;
-    if !INTEGER_PCM.contains(&params.codec)
-        || !(4..=flacenc::constant::MAX_BITS_PER_SAMPLE).contains(&bits)
-        || !(1..=flacenc::constant::MAX_CHANNELS).contains(&channels)
-    {
+    if !holdable(&params) {
         return Ok(false);
     }
     let mut decoder = symphonia::default::get_codecs()
@@ -363,7 +445,9 @@ fn copy_tags(src: &Path, dst: &Path) -> Result<()> {
         }
     }
     tag.re_map(TagType::VorbisComments);
-    let mut flac = lofty::probe::Probe::open(dst)?.read()?;
+    let mut flac = lofty::probe::Probe::open(dst)?
+        .set_file_type(lofty::file::FileType::Flac)
+        .read()?;
     flac.insert_tag(tag);
     flac.save_to_path(dst, lofty::config::WriteOptions::default())?;
     Ok(())
@@ -519,6 +603,10 @@ mod tests {
             b.extend_from_slice(&(i as f32 / frames as f32).to_le_bytes());
         }
         std::fs::write(&src, b).unwrap();
+        assert!(
+            candidates(&dir).is_empty(),
+            "not held for a conversion that cannot happen"
+        );
         assert_eq!(compress(&src).unwrap(), None);
         assert!(src.exists());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
@@ -567,7 +655,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lossy_looking_album_converts_only_once_approved() {
+    fn a_lossy_looking_track_converts_only_once_approved() {
         use crate::analysis::{TrackAnalysis, Verdict};
         let track = |verdict| TrackAnalysis {
             verdict,
@@ -581,30 +669,55 @@ mod tests {
             Verdict::Uncertain,
             Verdict::Unknown,
         ] {
-            assert!(
-                may_convert(&[track(Verdict::Lossless), track(v)], false),
-                "{v:?}"
-            );
+            assert!(may_convert(Some(&track(v)), false), "{v:?}");
         }
-        // One track is enough, though the album verdict would let one pass.
-        let lossy = [track(Verdict::Lossless), track(Verdict::Lossy)];
-        assert!(!may_convert(&lossy, false));
+        assert!(may_convert(None, false), "a file the check did not read");
+        assert!(!may_convert(Some(&track(Verdict::Lossy)), false));
         assert!(
-            may_convert(&lossy, true),
-            "a person looked and said it is fine"
+            may_convert(Some(&track(Verdict::Lossy)), true),
+            "a person decided"
         );
-        let damaged = [
-            track(Verdict::Lossless),
-            TrackAnalysis::unreadable("02.wav".into(), "bad".into()),
-        ];
-        assert!(!may_convert(&damaged, true));
+        let damaged = TrackAnalysis::unreadable("02.wav".into(), "bad".into());
+        assert!(!may_convert(Some(&damaged), true));
     }
 
     #[test]
-    fn candidates_are_found_at_any_depth() {
+    fn a_stopped_conversion_is_put_right() {
         let dir = tmp();
         std::fs::create_dir_all(dir.join("CD2")).unwrap();
-        for f in ["01.WAV", "CD2/01.aiff", "cover.jpg", "02.flac"] {
+        // Stopped while encoding: the half-written FLAC goes, the WAV stays.
+        std::fs::write(dir.join(".01.flac.part"), b"half").unwrap();
+        std::fs::write(dir.join("01.wav"), b"w1").unwrap();
+        // Stopped after setting the WAV aside, before the FLAC moved in.
+        std::fs::write(dir.join(".02.flac.part"), b"whole").unwrap();
+        std::fs::write(dir.join(".02.wav.converted"), b"w2").unwrap();
+        // Stopped after the FLAC moved in, before the WAV was removed.
+        std::fs::write(dir.join("CD2/03.flac"), b"f3").unwrap();
+        std::fs::write(dir.join("CD2/.03.wav.converted"), b"w3").unwrap();
+        recover(&dir);
+        let left: Vec<_> = walk(&dir)
+            .into_iter()
+            .map(|p| p.strip_prefix(&dir).unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            left,
+            [
+                PathBuf::from("01.wav"),
+                PathBuf::from("02.wav"),
+                PathBuf::from("CD2/03.flac")
+            ]
+        );
+        assert_eq!(std::fs::read(dir.join("02.wav")).unwrap(), b"w2");
+    }
+
+    #[test]
+    fn candidates_are_the_files_that_would_convert() {
+        let dir = tmp();
+        std::fs::create_dir_all(dir.join("CD2")).unwrap();
+        wav(&dir.join("01.WAV"), 16, 2, 100);
+        wav(&dir.join("CD2/01.wav"), 24, 2, 100);
+        wav(&dir.join(".01.wav.converted"), 16, 2, 100);
+        for f in ["cover.jpg", "02.flac", "03.wav"] {
             std::fs::write(dir.join(f), b"").unwrap();
         }
         let found: Vec<_> = candidates(&dir)
@@ -613,7 +726,7 @@ mod tests {
             .collect();
         assert_eq!(
             found,
-            [PathBuf::from("01.WAV"), PathBuf::from("CD2/01.aiff")]
+            [PathBuf::from("01.WAV"), PathBuf::from("CD2/01.wav")]
         );
     }
 }
