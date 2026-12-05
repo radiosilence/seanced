@@ -1665,10 +1665,10 @@ impl Jobs {
         } else {
             incoming
         };
-        self.compress(id, &dir).await;
         // A file that does not decode never goes in, whoever approved it: it
         // plays as noise, and no judgement about the release changes that.
-        let tracks = self.analyse(id, &dir).await;
+        let mut tracks = self.analyse(id, &dir).await;
+        self.compress(id, &dir, &mut tracks).await;
         let filed = self.import_stages(id, job, dir, tracks, how).await;
         self.clear_stage(id);
         filed
@@ -2004,12 +2004,20 @@ impl Jobs {
     }
 
     /// WAV and AIFF in `dir` replaced by FLAC of the same samples and tags
-    /// (see [`crate::flac`]), a few at a time as the spectral check runs.
-    /// Before that check, so the spectrograms and everything after them are
-    /// of the files that will be filed. A file that does not convert stays
-    /// as it came: one that does not decode is the damage check's to report,
-    /// and anything else is filed as it would have been.
-    async fn compress(&self, id: Uuid, dir: &std::path::Path) {
+    /// (see [`crate::flac`]), a few at a time, and `tracks` renamed to match:
+    /// the samples are the same, so the analysis and spectrograms still hold.
+    ///
+    /// After the spectral check, and only where [`crate::flac::may_convert`]
+    /// allows. A file that does not convert stays as it came.
+    async fn compress(
+        &self,
+        id: Uuid,
+        dir: &std::path::Path,
+        tracks: &mut [crate::analysis::TrackAnalysis],
+    ) {
+        if !crate::flac::may_convert(tracks) {
+            return;
+        }
         let files = {
             let dir = dir.to_owned();
             tokio::task::spawn_blocking(move || crate::flac::candidates(&dir))
@@ -2034,8 +2042,13 @@ impl Jobs {
                 tokio::spawn(async move {
                     let _permit = limit.acquire_owned().await;
                     let shown = path.display().to_string();
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
                     let outcome =
                         tokio::task::spawn_blocking(move || crate::flac::compress(&path)).await;
+                    let done = matches!(outcome, Ok(Ok(Some(_))));
                     match outcome {
                         Ok(Ok(Some(_))) => {}
                         Ok(Ok(None)) => {
@@ -2048,13 +2061,29 @@ impl Jobs {
                             tracing::warn!(%id, file = shown, error = %e, "converting to FLAC panicked");
                         }
                     }
+                    (name, done)
                 })
             })
             .collect();
+        let (mut converted, mut kept) = (Vec::new(), Vec::new());
         for (t, size) in tasks.into_iter().zip(sizes) {
-            let _ = t.await;
+            match t.await {
+                Ok((name, true)) => converted.push(name),
+                Ok((name, false)) => kept.push(name),
+                Err(_) => {}
+            }
             done += size;
             self.set_stage(id, "converting to FLAC".into(), None, Some((done, total)));
+        }
+        // The analysis names files without their folder, so two discs' `01.wav`
+        // share a name; one renamed only when no file of that name was kept.
+        for t in tracks.iter_mut() {
+            if converted.contains(&t.file) && !kept.contains(&t.file) {
+                t.file = std::path::Path::new(&t.file)
+                    .with_extension("flac")
+                    .to_string_lossy()
+                    .into_owned();
+            }
         }
     }
 

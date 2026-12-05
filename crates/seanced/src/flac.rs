@@ -34,6 +34,19 @@ use symphonia::core::meta::MetadataOptions;
 /// The extensions converted: the formats that store samples uncompressed.
 pub(crate) const UNCOMPRESSED: &[&str] = &["wav", "aiff", "aif"];
 
+/// Whether an album with this spectral analysis may be converted. Integer
+/// PCM can still hold a decoded MP3, which no codec check sees; the spectral
+/// check does. An album any of whose tracks looks like a lossy source keeps
+/// its WAVs, even once a person approves it, so a transcode is never
+/// dressed up as FLAC. One with a damaged file is not filed at all, so is
+/// not converted either. An upsampled album is lossless samples, if
+/// pointless ones, and converts.
+pub(crate) fn may_convert(tracks: &[crate::analysis::TrackAnalysis]) -> bool {
+    !tracks
+        .iter()
+        .any(|t| t.damaged() || t.verdict == crate::analysis::Verdict::Lossy)
+}
+
 /// The files under `dir`, at any depth, that [`compress`] would convert.
 pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
@@ -551,6 +564,34 @@ mod tests {
         assert!(compress(&src).is_err());
         assert!(src.exists());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_lossy_looking_album_keeps_its_wavs() {
+        use crate::analysis::{TrackAnalysis, Verdict};
+        let track = |verdict| TrackAnalysis {
+            verdict,
+            decode_errors: 0,
+            error: None,
+            ..TrackAnalysis::unreadable("01.wav".into(), String::new())
+        };
+        for v in [
+            Verdict::Lossless,
+            Verdict::Upsampled,
+            Verdict::Uncertain,
+            Verdict::Unknown,
+        ] {
+            assert!(may_convert(&[track(Verdict::Lossless), track(v)]), "{v:?}");
+        }
+        // One track is enough, though the album verdict would let one pass.
+        assert!(!may_convert(&[
+            track(Verdict::Lossless),
+            track(Verdict::Lossy)
+        ]));
+        assert!(!may_convert(&[
+            track(Verdict::Lossless),
+            TrackAnalysis::unreadable("02.wav".into(), "bad".into()),
+        ]));
     }
 
     #[test]

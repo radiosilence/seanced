@@ -31,18 +31,20 @@ fails. The GraphQL operations named here are what the web UI's buttons call.
    and once the music has arrived whatever of it is still queued is dropped.
    A person can also untick files to skip on a downloading job, or mark it
    complete to import what has arrived (`skipJobFiles`, `finishDownload`).
-3. WAV and AIFF files are converted to FLAC: the same samples at about half
-   the size, with the tags and art carried across (a WAV's ID3v2 chunk, with
-   its RIFF INFO filling what that lacks). Each FLAC is decoded again and
-   checked against the MD5 of the samples it was made from before the
-   original is removed. Only integer PCM is converted: a WAV carrying a lossy
-   codec (μ-law, A-law, ADPCM) is never made a FLAC, and a file FLAC cannot
-   hold exactly (floating point, more than 24 bits) or one that does not
-   convert is kept as it came.
-   Then every lossless-labelled track is checked for a lossy or upsampled source
+3. Every lossless-labelled track is checked for a lossy or upsampled source
    (see [the transcode check](#the-transcode-check)). An album where a quarter
    of the tracks confidently fail is held as `suspect` with per-track
    spectrograms, for a person or assistant to import anyway or replace.
+   WAV and AIFF files are then converted to FLAC: the same samples at about
+   half the size, with the tags and art carried across (a WAV's ID3v2 chunk,
+   with its RIFF INFO filling what that lacks). Each FLAC is decoded again and
+   checked against the MD5 of the samples it was made from before the
+   original is removed. Only integer PCM is converted: a WAV carrying a lossy
+   codec (μ-law, A-law, ADPCM) is never made a FLAC. Nor is an album any of
+   whose tracks the check reads as a lossy source, even once approved, since
+   a decoded MP3 saved as PCM is integer PCM too; it is filed as WAV. A file
+   FLAC cannot hold exactly (floating point, more than 24 bits) or one that
+   does not convert is kept as it came.
 4. When every file has arrived, sift matches the folder against MusicBrainz.
    A complete match below the distance threshold is tagged, given cover art
    and moved into the library by the configured template. Anything less
@@ -61,7 +63,7 @@ waiting job can be cancelled, or filed by its tags (`importAsIs`) or a named
 release (`resolveJob`) without waiting the outage out.
 
 An import's card on the Downloads page says what it is doing and for how
-long: converting to FLAC and checking the audio (each with the bytes done),
+long: checking the audio and converting to FLAC (each with the bytes done),
 searching MusicBrainz, comparing candidates, a wait on MusicBrainz with its reason, fingerprinting,
 Discogs, cover art, writing tags and moving into the library, with the
 MusicBrainz requests it has made and the budget the service last reported.
