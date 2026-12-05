@@ -1,0 +1,1 @@
+- **Cargo dependencies updated.** `cargo update` moves 2 crate(s) to their newest releases: `rustc-hash`, `sift-music`.
