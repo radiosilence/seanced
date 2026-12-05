@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.3
+
+### Fixed
+
+- **Discogs' releases are offered while MusicBrainz is down.** With sift 0.16.4, an import Discogs matches only weakly during a MusicBrainz outage keeps those releases on its waiting card to pick from at once, and goes to review with them after four tries, instead of waiting through all 24 with nothing to choose. A purchase in the same position is filed by its own tags as before.
+
 ## 0.33.2
 
 ### Internal
