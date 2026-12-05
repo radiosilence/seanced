@@ -35,8 +35,10 @@ fails. The GraphQL operations named here are what the web UI's buttons call.
    the size, with the tags and art carried across (a WAV's ID3v2 chunk, with
    its RIFF INFO filling what that lacks). Each FLAC is decoded again and
    checked against the MD5 of the samples it was made from before the
-   original is removed. A file FLAC cannot hold exactly (floating point, more
-   than 24 bits) or one that does not convert is kept as it came.
+   original is removed. Only integer PCM is converted: a WAV carrying a lossy
+   codec (μ-law, A-law, ADPCM) is never made a FLAC, and a file FLAC cannot
+   hold exactly (floating point, more than 24 bits) or one that does not
+   convert is kept as it came.
    Then every lossless-labelled track is checked for a lossy or upsampled source
    (see [the transcode check](#the-transcode-check)). An album where a quarter
    of the tracks confidently fail is held as `suspect` with per-track

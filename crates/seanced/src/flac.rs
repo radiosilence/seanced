@@ -9,8 +9,10 @@
 //!
 //! The conversion is lossless and checked: each FLAC is decoded again and its
 //! samples' MD5 compared with the one taken from the WAV as it was read, and
-//! only then is the WAV removed. A file FLAC cannot hold exactly (floating
-//! point, more than 24 bits, more than eight channels) is left as it is.
+//! only then is the WAV removed. Only integer PCM is converted: a WAV can
+//! carry a lossy codec, which is never dressed up as FLAC, and a file FLAC
+//! cannot hold exactly (floating point, more than 24 bits, more than eight
+//! channels) is left as it is too.
 
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -21,8 +23,8 @@ use flacenc::error::Verify;
 use flacenc::source::{Context, Fill, FrameBuf};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::tag::{Tag, TagExt, TagType};
-use symphonia::core::audio::sample::SampleFormat;
-use symphonia::core::codecs::audio::AudioDecoderOptions;
+use symphonia::core::codecs::audio::well_known::*;
+use symphonia::core::codecs::audio::{AudioCodecId, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
@@ -91,6 +93,45 @@ pub(crate) fn compress(path: &Path) -> Result<Option<PathBuf>> {
     }
 }
 
+/// The codecs converted: integer PCM, whose samples a FLAC holds exactly.
+/// A WAV or AIFF is a container, and can carry lossy codecs (μ-law, A-law,
+/// ADPCM) whose decoded samples are a guess at a signal; filed as FLAC,
+/// they would claim a fidelity they never had. Floating point is lossless
+/// but has no FLAC form. Anything not named here is left as it came.
+const INTEGER_PCM: &[AudioCodecId] = &[
+    CODEC_ID_PCM_S8,
+    CODEC_ID_PCM_S8_PLANAR,
+    CODEC_ID_PCM_U8,
+    CODEC_ID_PCM_U8_PLANAR,
+    CODEC_ID_PCM_S16LE,
+    CODEC_ID_PCM_S16LE_PLANAR,
+    CODEC_ID_PCM_S16BE,
+    CODEC_ID_PCM_S16BE_PLANAR,
+    CODEC_ID_PCM_U16LE,
+    CODEC_ID_PCM_U16LE_PLANAR,
+    CODEC_ID_PCM_U16BE,
+    CODEC_ID_PCM_U16BE_PLANAR,
+    CODEC_ID_PCM_S24LE,
+    CODEC_ID_PCM_S24LE_PLANAR,
+    CODEC_ID_PCM_S24BE,
+    CODEC_ID_PCM_S24BE_PLANAR,
+    CODEC_ID_PCM_U24LE,
+    CODEC_ID_PCM_U24LE_PLANAR,
+    CODEC_ID_PCM_U24BE,
+    CODEC_ID_PCM_U24BE_PLANAR,
+    // 32-bit integer is lossless too, but past what the encoder takes; the
+    // bit-depth check turns it away, and it is named so that holds by one
+    // rule rather than two.
+    CODEC_ID_PCM_S32LE,
+    CODEC_ID_PCM_S32LE_PLANAR,
+    CODEC_ID_PCM_S32BE,
+    CODEC_ID_PCM_S32BE_PLANAR,
+    CODEC_ID_PCM_U32LE,
+    CODEC_ID_PCM_U32LE_PLANAR,
+    CODEC_ID_PCM_U32BE,
+    CODEC_ID_PCM_U32BE_PLANAR,
+];
+
 /// An audio file opened for decoding, with its track and parameters.
 struct Opened {
     format: Box<dyn FormatReader>,
@@ -138,10 +179,6 @@ fn encode(src: &Path, dst: &Path) -> Result<bool> {
         track,
         params,
     } = open(src)?;
-    let float = matches!(
-        params.sample_format,
-        Some(SampleFormat::F32 | SampleFormat::F64)
-    );
     let (Some(bits), Some(rate), Some(channels)) = (
         params.bits_per_sample,
         params.sample_rate,
@@ -150,7 +187,7 @@ fn encode(src: &Path, dst: &Path) -> Result<bool> {
         return Ok(false);
     };
     let bits = bits as usize;
-    if float
+    if !INTEGER_PCM.contains(&params.codec)
         || !(4..=flacenc::constant::MAX_BITS_PER_SAMPLE).contains(&bits)
         || !(1..=flacenc::constant::MAX_CHANNELS).contains(&channels)
     {
@@ -472,6 +509,38 @@ mod tests {
         assert_eq!(compress(&src).unwrap(), None);
         assert!(src.exists());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_lossy_codec_in_a_wav_is_never_made_a_flac() {
+        // A-law (6) and μ-law (7): eight bits a sample, companded.
+        for format in [6u16, 7] {
+            let dir = tmp();
+            let src = dir.join("telephone.wav");
+            let frames = 8000u32;
+            let mut b = Vec::new();
+            b.extend_from_slice(b"RIFF");
+            b.extend_from_slice(&(38 + 12 + frames).to_le_bytes());
+            b.extend_from_slice(b"WAVEfmt ");
+            b.extend_from_slice(&18u32.to_le_bytes());
+            b.extend_from_slice(&format.to_le_bytes());
+            b.extend_from_slice(&1u16.to_le_bytes());
+            b.extend_from_slice(&8000u32.to_le_bytes());
+            b.extend_from_slice(&8000u32.to_le_bytes());
+            b.extend_from_slice(&1u16.to_le_bytes());
+            b.extend_from_slice(&8u16.to_le_bytes());
+            b.extend_from_slice(&0u16.to_le_bytes());
+            b.extend_from_slice(b"fact");
+            b.extend_from_slice(&4u32.to_le_bytes());
+            b.extend_from_slice(&frames.to_le_bytes());
+            b.extend_from_slice(b"data");
+            b.extend_from_slice(&frames.to_le_bytes());
+            b.extend((0..frames).map(|i| (i % 251) as u8));
+            std::fs::write(&src, b).unwrap();
+            assert_eq!(compress(&src).unwrap(), None, "format {format}");
+            assert!(src.exists());
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        }
     }
 
     #[test]
