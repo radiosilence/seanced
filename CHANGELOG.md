@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.2
+
+### Internal
+
+- **Cargo dependencies updated.** `cargo update` moves 2 crate(s) to their newest releases: `rustc-hash`, `sift-music`.
+
 ## 0.33.1
 
 ### Internal
