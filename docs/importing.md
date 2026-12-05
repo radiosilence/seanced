@@ -35,6 +35,18 @@ fails. The GraphQL operations named here are what the web UI's buttons call.
    (see [the transcode check](#the-transcode-check)). An album where a quarter
    of the tracks confidently fail is held as `suspect` with per-track
    spectrograms, for a person or assistant to import anyway or replace.
+   WAV and AIFF files are then converted to FLAC: the same samples at about
+   half the size, with the tags and art carried across (a WAV's ID3v2 chunk,
+   with its RIFF INFO filling what that lacks). Each FLAC is decoded again and
+   checked against the MD5 of the samples it was made from before the
+   original is removed. Only integer PCM is converted: a WAV carrying a lossy
+   codec (μ-law, A-law, ADPCM) is never made a FLAC. A decoded MP3 saved as
+   PCM is integer PCM too, so an album with WAVs is held as `suspect` on even
+   one track the check reads as a lossy source, where other albums need a
+   quarter; a master with its own cutoff reads the same, so approving it
+   after looking at the spectrograms converts and imports it. A file
+   FLAC cannot hold exactly (floating point, more than 24 bits) or one that
+   does not convert is kept as it came.
 4. When every file has arrived, sift matches the folder against MusicBrainz.
    A complete match below the distance threshold is tagged, given cover art
    and moved into the library by the configured template. Anything less
@@ -58,8 +70,8 @@ to pick from at once. After four tries without MusicBrainz it goes to `review`
 with them rather than waiting longer.
 
 An import's card on the Downloads page says what it is doing and for how
-long: checking the audio (with the bytes checked), searching MusicBrainz,
-comparing candidates, a wait on MusicBrainz with its reason, fingerprinting,
+long: checking the audio and converting to FLAC (each with the bytes done),
+searching MusicBrainz, comparing candidates, a wait on MusicBrainz with its reason, fingerprinting,
 Discogs, cover art, writing tags and moving into the library, with the
 MusicBrainz requests it has made and the budget the service last reported.
 GraphQL gives the same on `Job` (`stage`, `stageSince`, `stageUntil`,

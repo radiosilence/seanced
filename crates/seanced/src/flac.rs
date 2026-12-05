@@ -1,0 +1,619 @@
+//! Uncompressed audio re-encoded as FLAC before an album is tagged and filed.
+//!
+//! WAV and AIFF hold the same samples a FLAC does at about twice the size,
+//! and their tags are whatever the seller's software wrote: RIFF INFO, an
+//! ID3v2 chunk, both or neither, which players read inconsistently. A
+//! purchase served as a zip of WAVs is the usual case, but a Soulseek copy
+//! in WAV is converted the same way, since nothing about where it came from
+//! makes WAV the better way to keep it.
+//!
+//! The conversion is lossless and checked: each FLAC is decoded again and its
+//! samples' MD5 compared with the one taken from the WAV as it was read, and
+//! only then is the WAV removed. Only integer PCM is converted: a WAV can
+//! carry a lossy codec, which is never dressed up as FLAC, and a file FLAC
+//! cannot hold exactly (floating point, more than 24 bits, more than eight
+//! channels) is left as it is too.
+
+use std::io::{Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, anyhow, bail};
+use flacenc::component::{BitRepr, Stream};
+use flacenc::error::Verify;
+use flacenc::source::{Context, Fill, FrameBuf};
+use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::tag::{Tag, TagExt, TagType};
+use symphonia::core::codecs::audio::well_known::*;
+use symphonia::core::codecs::audio::{AudioCodecId, AudioDecoderOptions};
+use symphonia::core::errors::Error as SymError;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::MetadataOptions;
+
+/// The extensions converted: the formats that store samples uncompressed.
+pub(crate) const UNCOMPRESSED: &[&str] = &["wav", "aiff", "aif"];
+
+/// Whether an album with this spectral analysis may be converted. Integer
+/// PCM can still hold a decoded MP3, which no codec check sees; the spectral
+/// check does, though a master with a cutoff of its own reads the same. So a
+/// track that looks like a lossy source stops the conversion until a person
+/// has looked at the spectrograms and `approved` the album; the import holds
+/// it as suspect to ask. A damaged file is never filed, so is not converted.
+/// An upsampled album is lossless samples, if pointless ones, and converts.
+pub(crate) fn may_convert(tracks: &[crate::analysis::TrackAnalysis], approved: bool) -> bool {
+    !tracks
+        .iter()
+        .any(|t| t.damaged() || (!approved && t.verdict == crate::analysis::Verdict::Lossy))
+}
+
+/// The files under `dir`, at any depth, that [`compress`] would convert.
+pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(p);
+            } else if p
+                .extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| UNCOMPRESSED.contains(&x.to_ascii_lowercase().as_str()))
+            {
+                found.push(p);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Replace the WAV or AIFF at `path` with a FLAC of the same samples and
+/// tags beside it, answering the FLAC's path, or None when FLAC cannot hold
+/// these samples exactly and the file is left alone. Blocking and CPU-bound.
+pub(crate) fn compress(path: &Path) -> Result<Option<PathBuf>> {
+    let out = path.with_extension("flac");
+    if out.exists() {
+        bail!("{} is already there", out.display());
+    }
+    // Hidden, so nothing listing the folder meanwhile takes it for a track,
+    // and named .flac, so lofty knows it by its name as well as its bytes.
+    let name = out.file_name().context("no file name")?.to_string_lossy();
+    let part = out.with_file_name(format!(".{name}.part.flac"));
+    let encoded = encode(path, &part).and_then(|done| {
+        if done {
+            verify(&part)?;
+            copy_tags(path, &part)?;
+        }
+        Ok(done)
+    });
+    match encoded {
+        Ok(true) => {
+            std::fs::rename(&part, &out)?;
+            std::fs::remove_file(path)
+                .with_context(|| format!("remove {} after converting it", path.display()))?;
+            Ok(Some(out))
+        }
+        Ok(false) => Ok(None),
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
+        }
+    }
+}
+
+/// The codecs converted: integer PCM, whose samples a FLAC holds exactly.
+/// A WAV or AIFF is a container, and can carry lossy codecs (μ-law, A-law,
+/// ADPCM) whose decoded samples are a guess at a signal; filed as FLAC,
+/// they would claim a fidelity they never had. Floating point is lossless
+/// but has no FLAC form. Anything not named here is left as it came.
+const INTEGER_PCM: &[AudioCodecId] = &[
+    CODEC_ID_PCM_S8,
+    CODEC_ID_PCM_S8_PLANAR,
+    CODEC_ID_PCM_U8,
+    CODEC_ID_PCM_U8_PLANAR,
+    CODEC_ID_PCM_S16LE,
+    CODEC_ID_PCM_S16LE_PLANAR,
+    CODEC_ID_PCM_S16BE,
+    CODEC_ID_PCM_S16BE_PLANAR,
+    CODEC_ID_PCM_U16LE,
+    CODEC_ID_PCM_U16LE_PLANAR,
+    CODEC_ID_PCM_U16BE,
+    CODEC_ID_PCM_U16BE_PLANAR,
+    CODEC_ID_PCM_S24LE,
+    CODEC_ID_PCM_S24LE_PLANAR,
+    CODEC_ID_PCM_S24BE,
+    CODEC_ID_PCM_S24BE_PLANAR,
+    CODEC_ID_PCM_U24LE,
+    CODEC_ID_PCM_U24LE_PLANAR,
+    CODEC_ID_PCM_U24BE,
+    CODEC_ID_PCM_U24BE_PLANAR,
+    // 32-bit integer is lossless too, but past what the encoder takes; the
+    // bit-depth check turns it away, and it is named so that holds by one
+    // rule rather than two.
+    CODEC_ID_PCM_S32LE,
+    CODEC_ID_PCM_S32LE_PLANAR,
+    CODEC_ID_PCM_S32BE,
+    CODEC_ID_PCM_S32BE_PLANAR,
+    CODEC_ID_PCM_U32LE,
+    CODEC_ID_PCM_U32LE_PLANAR,
+    CODEC_ID_PCM_U32BE,
+    CODEC_ID_PCM_U32BE_PLANAR,
+];
+
+/// An audio file opened for decoding, with its track and parameters.
+struct Opened {
+    format: Box<dyn FormatReader>,
+    track: u32,
+    params: symphonia::core::codecs::audio::AudioCodecParameters,
+}
+
+fn open(path: &Path) -> Result<Opened> {
+    let src = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mss = MediaSourceStream::new(Box::new(src), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+    let format = symphonia::default::get_probe()
+        .probe(
+            &hint,
+            mss,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .with_context(|| format!("{} is not audio this build reads", path.display()))?;
+    let track = format
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| anyhow!("no audio track"))?;
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|p| p.audio())
+        .ok_or_else(|| anyhow!("no audio parameters"))?
+        .clone();
+    Ok(Opened {
+        track: track.id,
+        format,
+        params,
+    })
+}
+
+/// Encode `src` into a FLAC at `dst`, a frame at a time, so a long hi-res
+/// track never sits whole in memory. False, writing nothing, when FLAC
+/// cannot hold the samples exactly.
+fn encode(src: &Path, dst: &Path) -> Result<bool> {
+    let Opened {
+        mut format,
+        track,
+        params,
+    } = open(src)?;
+    let (Some(bits), Some(rate), Some(channels)) = (
+        params.bits_per_sample,
+        params.sample_rate,
+        params.channels.as_ref().map(|c| c.count()),
+    ) else {
+        return Ok(false);
+    };
+    let bits = bits as usize;
+    if !INTEGER_PCM.contains(&params.codec)
+        || !(4..=flacenc::constant::MAX_BITS_PER_SAMPLE).contains(&bits)
+        || !(1..=flacenc::constant::MAX_CHANNELS).contains(&channels)
+    {
+        return Ok(false);
+    }
+    let mut decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(&params, &AudioDecoderOptions::default())
+        .context("no decoder for this file")?;
+
+    let config = flacenc::config::Encoder::default()
+        .into_verified()
+        .map_err(|(_, e)| anyhow!("encoder configuration: {e:?}"))?;
+    let block = config.block_size;
+    let mut stream = Stream::new(rate as usize, channels, bits).map_err(|e| anyhow!("{e:?}"))?;
+    stream
+        .stream_info_mut()
+        .set_block_sizes(block, block)
+        .map_err(|e| anyhow!("{e:?}"))?;
+    let mut fill = (
+        FrameBuf::with_size(channels, block).map_err(|e| anyhow!("{e:?}"))?,
+        Context::new(bits, channels),
+    );
+
+    let mut out = std::io::BufWriter::new(std::fs::File::create(dst)?);
+    // The header is written last, once the length and MD5 are known; it is
+    // the same size either way, so its room is kept now.
+    let header_len = header(&stream)?.len();
+    out.write_all(&vec![0; header_len])?;
+
+    // Symphonia hands every integer format over scaled to the full i32
+    // range; FLAC wants the samples at their own width.
+    let shift = 32 - bits as u32;
+    let low = (1i32 << shift).wrapping_sub(1);
+    let mut decoded: Vec<i32> = Vec::new();
+    let mut pending: Vec<i32> = Vec::with_capacity(block * channels * 2);
+    let mut sink = flacenc::bitsink::ByteSink::new();
+    let mut flush = |samples: &[i32], fill: &mut (FrameBuf, Context), stream: &mut Stream| {
+        fill.fill_interleaved(samples)
+            .map_err(|e| anyhow!("{e:?}"))?;
+        let number = fill.1.current_frame_number().unwrap_or(0);
+        let frame =
+            flacenc::encode_fixed_size_frame(&config, &fill.0, number, stream.stream_info())
+                .map_err(|e| anyhow!("{e:?}"))?;
+        stream.stream_info_mut().update_frame_info(&frame);
+        sink.clear();
+        frame.write(&mut sink).map_err(|e| anyhow!("{e:?}"))?;
+        out.write_all(sink.as_slice())?;
+        anyhow::Ok(())
+    };
+    loop {
+        let packet = match format.next_packet() {
+            Ok(Some(p)) => p,
+            Ok(None) => break,
+            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(e.into()),
+        };
+        if packet.track_id != track {
+            continue;
+        }
+        // A packet that does not decode would be a gap in the FLAC; the
+        // file stays as it came and the damage check says what is wrong.
+        let audio = decoder.decode(&packet)?;
+        audio.copy_to_vec_interleaved(&mut decoded);
+        for &s in &decoded {
+            if s & low != 0 {
+                bail!("samples wider than the {bits} bits the file declares");
+            }
+            pending.push(s >> shift);
+        }
+        let whole = pending.len() / (block * channels) * (block * channels);
+        for chunk in pending[..whole].chunks_exact(block * channels) {
+            flush(chunk, &mut fill, &mut stream)?;
+        }
+        pending.drain(..whole);
+    }
+    if !pending.is_empty() {
+        flush(&pending, &mut fill, &mut stream)?;
+    }
+    let (_, context) = fill;
+    // Counting frames lowers the minimum block size to the last, short
+    // frame's, which marks the stream as one of variable block size and
+    // misleads decoders about how its frames are numbered. The reference
+    // encoder states the fixed size, as here.
+    stream
+        .stream_info_mut()
+        .set_block_sizes(block, block)
+        .map_err(|e| anyhow!("{e:?}"))?;
+    stream
+        .stream_info_mut()
+        .set_md5_digest(&context.md5_digest());
+    stream
+        .stream_info_mut()
+        .set_total_samples(context.total_samples());
+
+    let mut file = out.into_inner().map_err(|e| e.into_error())?;
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(&header(&stream)?)?;
+    file.sync_all()?;
+    Ok(true)
+}
+
+/// The FLAC signature and STREAMINFO block for `stream`, without its frames.
+fn header(stream: &Stream) -> Result<Vec<u8>> {
+    let mut sink = flacenc::bitsink::ByteSink::new();
+    Stream::with_stream_info(stream.stream_info().clone())
+        .write(&mut sink)
+        .map_err(|e| anyhow!("{e:?}"))?;
+    Ok(sink.into_inner())
+}
+
+/// Decode the FLAC at `path` whole and check its samples against the MD5
+/// its header carries, which was taken from the source as it was read.
+fn verify(path: &Path) -> Result<()> {
+    let Opened {
+        mut format,
+        track,
+        params,
+    } = open(path)?;
+    let mut options = AudioDecoderOptions::default();
+    options.verify = true;
+    let mut decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &options)?;
+    loop {
+        match format.next_packet() {
+            Ok(Some(p)) if p.track_id == track => {
+                decoder.decode(&p)?;
+            }
+            Ok(Some(_)) => {}
+            Ok(None) => break,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    match decoder.finalize().verify_ok {
+        Some(true) => Ok(()),
+        Some(false) => bail!("the FLAC does not decode to the samples it was made from"),
+        None => bail!("the FLAC could not be checked"),
+    }
+}
+
+/// Carry the tags and pictures of `src` to the FLAC at `dst`. A WAV may
+/// hold both an ID3v2 chunk and RIFF INFO; the richer is taken, and the
+/// other fills what it lacks.
+fn copy_tags(src: &Path, dst: &Path) -> Result<()> {
+    let tagged = lofty::probe::Probe::open(src)?.guess_file_type()?.read()?;
+    let mut tags: Vec<&Tag> = tagged.tags().iter().collect();
+    tags.sort_by_key(|t| std::cmp::Reverse(t.len() + t.pictures().len()));
+    let Some((first, rest)) = tags.split_first() else {
+        return Ok(());
+    };
+    let mut tag = (*first).clone();
+    for other in rest {
+        for item in other.items() {
+            if tag.get(item.key()).is_none() {
+                tag.push(item.clone());
+            }
+        }
+        if tag.pictures().is_empty() {
+            for p in other.pictures() {
+                tag.push_picture(p.clone());
+            }
+        }
+    }
+    tag.re_map(TagType::VorbisComments);
+    let mut flac = lofty::probe::Probe::open(dst)?.read()?;
+    flac.insert_tag(tag);
+    flac.save_to_path(dst, lofty::config::WriteOptions::default())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lofty::tag::{Accessor, ItemKey};
+
+    fn tmp() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("seanced-flac-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A PCM WAV of `frames` frames of noise at `bits` (16 or 24), shaped
+    /// so neighbouring samples correlate as music does.
+    fn wav(path: &Path, bits: u16, channels: u16, frames: usize) -> Vec<i32> {
+        let bytes_per = usize::from(bits / 8);
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut last = vec![0i64; channels.into()];
+        let max = (1i64 << (bits - 1)) - 1;
+        let mut samples = Vec::new();
+        for _ in 0..frames {
+            for l in last.iter_mut() {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                let step = (state % 201) as i64 - 100;
+                *l = (*l + step * (max / 30_000).max(1)).clamp(-max, max);
+                samples.push(*l as i32);
+            }
+        }
+        let data_len = (samples.len() * bytes_per) as u32;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + data_len).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&channels.to_le_bytes());
+        b.extend_from_slice(&44_100u32.to_le_bytes());
+        b.extend_from_slice(&(44_100 * u32::from(channels) * u32::from(bits / 8)).to_le_bytes());
+        b.extend_from_slice(&(channels * bits / 8).to_le_bytes());
+        b.extend_from_slice(&bits.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&data_len.to_le_bytes());
+        for s in &samples {
+            b.extend_from_slice(&s.to_le_bytes()[..bytes_per]);
+        }
+        std::fs::write(path, b).unwrap();
+        samples
+    }
+
+    /// Every sample of `path`, at its own width.
+    fn samples(path: &Path) -> Vec<i32> {
+        let Opened {
+            mut format,
+            track,
+            params,
+        } = open(path).unwrap();
+        let shift = 32 - params.bits_per_sample.unwrap();
+        let mut decoder = symphonia::default::get_codecs()
+            .make_audio_decoder(&params, &AudioDecoderOptions::default())
+            .unwrap();
+        let (mut all, mut buf) = (Vec::new(), Vec::<i32>::new());
+        while let Ok(Some(p)) = format.next_packet() {
+            if p.track_id == track {
+                decoder
+                    .decode(&p)
+                    .unwrap()
+                    .copy_to_vec_interleaved(&mut buf);
+                all.extend(buf.iter().map(|s| s >> shift));
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn a_wav_becomes_a_flac_of_the_same_samples() {
+        for (bits, channels) in [(16, 2), (24, 2), (16, 1)] {
+            let dir = tmp();
+            let src = dir.join("01 Track.wav");
+            // Not a multiple of the block size, so the last frame is short.
+            let written = wav(&src, bits, channels, 44_100 + 777);
+            let out = compress(&src).unwrap().unwrap();
+            assert_eq!(out, dir.join("01 Track.flac"));
+            assert!(!src.exists(), "the WAV is removed");
+            assert_eq!(samples(&out), written, "{bits}-bit, {channels} channels");
+            let size = std::fs::metadata(&out).unwrap().len();
+            assert!(size < (written.len() * usize::from(bits / 8)) as u64);
+            assert_eq!(
+                std::fs::read_dir(&dir).unwrap().count(),
+                1,
+                "nothing else is left behind"
+            );
+        }
+    }
+
+    #[test]
+    fn tags_and_art_come_across() {
+        let dir = tmp();
+        let src = dir.join("a.wav");
+        wav(&src, 16, 2, 10_000);
+        let mut tagged = lofty::read_from_path(&src).unwrap();
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.set_artist("Burial".into());
+        tag.set_album("Untrue".into());
+        tag.set_title("Archangel".into());
+        tag.set_track(2);
+        tag.push_picture(lofty::picture::Picture::unchecked(vec![0xff, 0xd8, 0xff, 0xe0]).build());
+        tagged.insert_tag(tag);
+        let mut info = Tag::new(TagType::RiffInfo);
+        info.set_genre("Garage".into());
+        info.set_title("ignored, the ID3 title is kept".into());
+        tagged.insert_tag(info);
+        tagged
+            .save_to_path(&src, lofty::config::WriteOptions::default())
+            .unwrap();
+
+        let out = compress(&src).unwrap().unwrap();
+        let flac = lofty::read_from_path(&out).unwrap();
+        let tag = flac.primary_tag().unwrap();
+        assert_eq!(tag.tag_type(), TagType::VorbisComments);
+        assert_eq!(tag.artist().as_deref(), Some("Burial"));
+        assert_eq!(tag.album().as_deref(), Some("Untrue"));
+        assert_eq!(tag.title().as_deref(), Some("Archangel"));
+        assert_eq!(tag.track(), Some(2));
+        assert_eq!(tag.get_string(ItemKey::Genre), Some("Garage"));
+        assert_eq!(tag.pictures().len(), 1);
+    }
+
+    #[test]
+    fn a_float_wav_is_left_alone() {
+        let dir = tmp();
+        let src = dir.join("f.wav");
+        let frames = 1000u32;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + frames * 4).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&3u16.to_le_bytes()); // IEEE float
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&44_100u32.to_le_bytes());
+        b.extend_from_slice(&(44_100u32 * 4).to_le_bytes());
+        b.extend_from_slice(&4u16.to_le_bytes());
+        b.extend_from_slice(&32u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&(frames * 4).to_le_bytes());
+        for i in 0..frames {
+            b.extend_from_slice(&(i as f32 / frames as f32).to_le_bytes());
+        }
+        std::fs::write(&src, b).unwrap();
+        assert_eq!(compress(&src).unwrap(), None);
+        assert!(src.exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_lossy_codec_in_a_wav_is_never_made_a_flac() {
+        // A-law (6) and μ-law (7): eight bits a sample, companded.
+        for format in [6u16, 7] {
+            let dir = tmp();
+            let src = dir.join("telephone.wav");
+            let frames = 8000u32;
+            let mut b = Vec::new();
+            b.extend_from_slice(b"RIFF");
+            b.extend_from_slice(&(38 + 12 + frames).to_le_bytes());
+            b.extend_from_slice(b"WAVEfmt ");
+            b.extend_from_slice(&18u32.to_le_bytes());
+            b.extend_from_slice(&format.to_le_bytes());
+            b.extend_from_slice(&1u16.to_le_bytes());
+            b.extend_from_slice(&8000u32.to_le_bytes());
+            b.extend_from_slice(&8000u32.to_le_bytes());
+            b.extend_from_slice(&1u16.to_le_bytes());
+            b.extend_from_slice(&8u16.to_le_bytes());
+            b.extend_from_slice(&0u16.to_le_bytes());
+            b.extend_from_slice(b"fact");
+            b.extend_from_slice(&4u32.to_le_bytes());
+            b.extend_from_slice(&frames.to_le_bytes());
+            b.extend_from_slice(b"data");
+            b.extend_from_slice(&frames.to_le_bytes());
+            b.extend((0..frames).map(|i| (i % 251) as u8));
+            std::fs::write(&src, b).unwrap();
+            assert_eq!(compress(&src).unwrap(), None, "format {format}");
+            assert!(src.exists());
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn a_file_that_does_not_read_is_kept() {
+        let dir = tmp();
+        let src = dir.join("junk.wav");
+        std::fs::write(&src, b"not a wav at all").unwrap();
+        assert!(compress(&src).is_err());
+        assert!(src.exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_lossy_looking_album_converts_only_once_approved() {
+        use crate::analysis::{TrackAnalysis, Verdict};
+        let track = |verdict| TrackAnalysis {
+            verdict,
+            decode_errors: 0,
+            error: None,
+            ..TrackAnalysis::unreadable("01.wav".into(), String::new())
+        };
+        for v in [
+            Verdict::Lossless,
+            Verdict::Upsampled,
+            Verdict::Uncertain,
+            Verdict::Unknown,
+        ] {
+            assert!(
+                may_convert(&[track(Verdict::Lossless), track(v)], false),
+                "{v:?}"
+            );
+        }
+        // One track is enough, though the album verdict would let one pass.
+        let lossy = [track(Verdict::Lossless), track(Verdict::Lossy)];
+        assert!(!may_convert(&lossy, false));
+        assert!(
+            may_convert(&lossy, true),
+            "a person looked and said it is fine"
+        );
+        let damaged = [
+            track(Verdict::Lossless),
+            TrackAnalysis::unreadable("02.wav".into(), "bad".into()),
+        ];
+        assert!(!may_convert(&damaged, true));
+    }
+
+    #[test]
+    fn candidates_are_found_at_any_depth() {
+        let dir = tmp();
+        std::fs::create_dir_all(dir.join("CD2")).unwrap();
+        for f in ["01.WAV", "CD2/01.aiff", "cover.jpg", "02.flac"] {
+            std::fs::write(dir.join(f), b"").unwrap();
+        }
+        let found: Vec<_> = candidates(&dir)
+            .into_iter()
+            .map(|p| p.strip_prefix(&dir).unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            found,
+            [PathBuf::from("01.WAV"), PathBuf::from("CD2/01.aiff")]
+        );
+    }
+}

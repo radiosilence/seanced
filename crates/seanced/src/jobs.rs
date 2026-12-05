@@ -1708,10 +1708,16 @@ impl Jobs {
         id: Uuid,
         job: Job,
         dir: std::path::PathBuf,
-        tracks: Vec<crate::analysis::TrackAnalysis>,
+        mut tracks: Vec<crate::analysis::TrackAnalysis>,
         how: How,
     ) -> Result<()> {
         db::set_analysis(&self.db, id, &tracks).await?;
+        let uncompressed = {
+            let dir = dir.clone();
+            tokio::task::spawn_blocking(move || crate::flac::candidates(&dir))
+                .await
+                .unwrap_or_default()
+        };
         let damaged: Vec<_> = tracks.iter().filter(|t| t.damaged()).collect();
         if !damaged.is_empty() {
             let reason = format!(
@@ -1772,6 +1778,36 @@ impl Jobs {
                 self.event(&job, "suspect", Some(c), Some(&reason)).await;
                 return Ok(());
             }
+            // An album about to be converted to FLAC is held on a single
+            // track that looks lossy, where the album check lets one pass: a
+            // FLAC claims lossless, so a person looks before one is made.
+            // Masters with a cutoff of their own read this way too, which is
+            // why it asks rather than refuses.
+            let flagged: Vec<_> = tracks
+                .iter()
+                .filter(|t| t.verdict == crate::analysis::Verdict::Lossy)
+                .collect();
+            if !uncompressed.is_empty() && !flagged.is_empty() {
+                let example = flagged
+                    .iter()
+                    .find_map(|t| t.estimate.clone())
+                    .unwrap_or_default();
+                let reason = format!(
+                    "{} of {} tracks look like a lossy source: {example}. They are WAV or AIFF, which is converted to FLAC on import, and FLAC claims lossless. Check the spectrograms; approveJob converts and imports it.",
+                    flagged.len(),
+                    tracks.len(),
+                );
+                db::set_status(&self.db, id, "suspect", Some(&reason)).await?;
+                self.event(&job, "suspect", Some(cause::LOSSY_SOURCE), Some(&reason))
+                    .await;
+                return Ok(());
+            }
+        }
+        if self
+            .compress(id, uncompressed, &mut tracks, job.approved)
+            .await
+        {
+            db::set_analysis(&self.db, id, &tracks).await?;
         }
         tracing::info!(%id, title = %job.title, dir = %dir.display(), "import started");
         let mut outcome = self
@@ -2032,6 +2068,86 @@ impl Jobs {
             }
         }
         Ok(())
+    }
+
+    /// WAV and AIFF in `dir` replaced by FLAC of the same samples and tags
+    /// (see [`crate::flac`]), a few at a time, and `tracks` renamed to match:
+    /// the samples are the same, so the analysis and spectrograms still hold.
+    ///
+    /// After the spectral check, and only where [`crate::flac::may_convert`]
+    /// allows. A file that does not convert stays as it came. True when
+    /// `tracks` changed.
+    async fn compress(
+        &self,
+        id: Uuid,
+        files: Vec<std::path::PathBuf>,
+        tracks: &mut [crate::analysis::TrackAnalysis],
+        approved: bool,
+    ) -> bool {
+        if files.is_empty() || !crate::flac::may_convert(tracks, approved) {
+            return false;
+        }
+        let mut sizes = Vec::with_capacity(files.len());
+        for f in &files {
+            sizes.push(tokio::fs::metadata(f).await.map_or(0, |m| m.len()));
+        }
+        let total: u64 = sizes.iter().sum();
+        let mut done = 0;
+        self.set_stage(id, "converting to FLAC".into(), None, Some((0, total)));
+        let limit = Arc::new(tokio::sync::Semaphore::new(3));
+        let tasks: Vec<_> = files
+            .into_iter()
+            .map(|path| {
+                let limit = limit.clone();
+                tokio::spawn(async move {
+                    let _permit = limit.acquire_owned().await;
+                    let shown = path.display().to_string();
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let outcome =
+                        tokio::task::spawn_blocking(move || crate::flac::compress(&path)).await;
+                    let done = matches!(outcome, Ok(Ok(Some(_))));
+                    match outcome {
+                        Ok(Ok(Some(_))) => {}
+                        Ok(Ok(None)) => {
+                            tracing::info!(%id, file = shown, "kept as it is: FLAC cannot hold it exactly");
+                        }
+                        Ok(Err(e)) => {
+                            tracing::warn!(%id, file = shown, error = format!("{e:#}"), "could not convert to FLAC");
+                        }
+                        Err(e) => {
+                            tracing::warn!(%id, file = shown, error = %e, "converting to FLAC panicked");
+                        }
+                    }
+                    (name, done)
+                })
+            })
+            .collect();
+        let (mut converted, mut kept) = (Vec::new(), Vec::new());
+        for (t, size) in tasks.into_iter().zip(sizes) {
+            match t.await {
+                Ok((name, true)) => converted.push(name),
+                Ok((name, false)) => kept.push(name),
+                Err(_) => {}
+            }
+            done += size;
+            self.set_stage(id, "converting to FLAC".into(), None, Some((done, total)));
+        }
+        // The analysis names files without their folder, so two discs' `01.wav`
+        // share a name; one renamed only when no file of that name was kept.
+        let mut renamed = false;
+        for t in tracks.iter_mut() {
+            if converted.contains(&t.file) && !kept.contains(&t.file) {
+                t.file = std::path::Path::new(&t.file)
+                    .with_extension("flac")
+                    .to_string_lossy()
+                    .into_owned();
+                renamed = true;
+            }
+        }
+        renamed
     }
 
     /// Spectral analysis of every lossless file in `dir`, a few at a time:

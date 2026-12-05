@@ -19,12 +19,16 @@ bytes.workspace = true
 chacha20poly1305 = "0.11.0"
 chrono = { version = "0.4.45", features = ["serde"] }
 dashmap = "6.2.1"
+# WAV and AIFF re-encoded as FLAC on import (`flac.rs`); the image has no encoder to call.
+flacenc = { version = "0.5.1", default-features = false }
 futures-util = "0.3.34"
 http = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # The kōan web kit's components and the stylesheet they are drawn with; `just css` compiles the stylesheet from this
 # release's source.
 koan-kit-web = "0.11.4"
+# Carries a WAV's tags and art to the FLAC made from it; sift reads tags with the same version.
+lofty = "0.25.5"
 parking_lot = "0.13.0"
 percent-encoding = "2.3.2"
 png = "0.18.1"
