@@ -1665,6 +1665,7 @@ impl Jobs {
         } else {
             incoming
         };
+        self.compress(id, &dir).await;
         // A file that does not decode never goes in, whoever approved it: it
         // plays as noise, and no judgement about the release changes that.
         let tracks = self.analyse(id, &dir).await;
@@ -2000,6 +2001,61 @@ impl Jobs {
             }
         }
         Ok(())
+    }
+
+    /// WAV and AIFF in `dir` replaced by FLAC of the same samples and tags
+    /// (see [`crate::flac`]), a few at a time as the spectral check runs.
+    /// Before that check, so the spectrograms and everything after them are
+    /// of the files that will be filed. A file that does not convert stays
+    /// as it came: one that does not decode is the damage check's to report,
+    /// and anything else is filed as it would have been.
+    async fn compress(&self, id: Uuid, dir: &std::path::Path) {
+        let files = {
+            let dir = dir.to_owned();
+            tokio::task::spawn_blocking(move || crate::flac::candidates(&dir))
+                .await
+                .unwrap_or_default()
+        };
+        if files.is_empty() {
+            return;
+        }
+        let mut sizes = Vec::with_capacity(files.len());
+        for f in &files {
+            sizes.push(tokio::fs::metadata(f).await.map_or(0, |m| m.len()));
+        }
+        let total: u64 = sizes.iter().sum();
+        let mut done = 0;
+        self.set_stage(id, "converting to FLAC".into(), None, Some((0, total)));
+        let limit = Arc::new(tokio::sync::Semaphore::new(3));
+        let tasks: Vec<_> = files
+            .into_iter()
+            .map(|path| {
+                let limit = limit.clone();
+                tokio::spawn(async move {
+                    let _permit = limit.acquire_owned().await;
+                    let shown = path.display().to_string();
+                    let outcome =
+                        tokio::task::spawn_blocking(move || crate::flac::compress(&path)).await;
+                    match outcome {
+                        Ok(Ok(Some(_))) => {}
+                        Ok(Ok(None)) => {
+                            tracing::info!(%id, file = shown, "kept as it is: FLAC cannot hold it exactly");
+                        }
+                        Ok(Err(e)) => {
+                            tracing::warn!(%id, file = shown, error = format!("{e:#}"), "could not convert to FLAC");
+                        }
+                        Err(e) => {
+                            tracing::warn!(%id, file = shown, error = %e, "converting to FLAC panicked");
+                        }
+                    }
+                })
+            })
+            .collect();
+        for (t, size) in tasks.into_iter().zip(sizes) {
+            let _ = t.await;
+            done += size;
+            self.set_stage(id, "converting to FLAC".into(), None, Some((done, total)));
+        }
     }
 
     /// Spectral analysis of every lossless file in `dir`, a few at a time:

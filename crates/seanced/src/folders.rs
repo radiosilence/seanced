@@ -31,7 +31,6 @@ mod raw {
 }
 
 pub(crate) const LOSSLESS: &[&str] = &["flac", "wav", "aiff", "aif", "ape", "wv", "alac"];
-const UNCOMPRESSED: &[&str] = &["wav", "aiff", "aif"];
 pub(crate) const AUDIO: &[&str] = &[
     "flac", "wav", "aiff", "aif", "ape", "wv", "alac", "mp3", "m4a", "aac", "ogg", "opus", "wma",
 ];
@@ -427,7 +426,7 @@ fn score(f: &Folder) -> f64 {
         // sooner to arrive.
         if f.files
             .iter()
-            .any(|x| UNCOMPRESSED.contains(&x.extension.as_str()))
+            .any(|x| crate::flac::UNCOMPRESSED.contains(&x.extension.as_str()))
         {
             s -= 250.0;
         }

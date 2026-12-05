@@ -11,6 +11,7 @@ mod crypto;
 mod db;
 mod error;
 mod fallback;
+mod flac;
 mod folders;
 mod graphql;
 mod jobs;
