@@ -36,15 +36,15 @@ pub(crate) const UNCOMPRESSED: &[&str] = &["wav", "aiff", "aif"];
 
 /// Whether an album with this spectral analysis may be converted. Integer
 /// PCM can still hold a decoded MP3, which no codec check sees; the spectral
-/// check does. An album any of whose tracks looks like a lossy source keeps
-/// its WAVs, even once a person approves it, so a transcode is never
-/// dressed up as FLAC. One with a damaged file is not filed at all, so is
-/// not converted either. An upsampled album is lossless samples, if
-/// pointless ones, and converts.
-pub(crate) fn may_convert(tracks: &[crate::analysis::TrackAnalysis]) -> bool {
+/// check does, though a master with a cutoff of its own reads the same. So a
+/// track that looks like a lossy source stops the conversion until a person
+/// has looked at the spectrograms and `approved` the album; the import holds
+/// it as suspect to ask. A damaged file is never filed, so is not converted.
+/// An upsampled album is lossless samples, if pointless ones, and converts.
+pub(crate) fn may_convert(tracks: &[crate::analysis::TrackAnalysis], approved: bool) -> bool {
     !tracks
         .iter()
-        .any(|t| t.damaged() || t.verdict == crate::analysis::Verdict::Lossy)
+        .any(|t| t.damaged() || (!approved && t.verdict == crate::analysis::Verdict::Lossy))
 }
 
 /// The files under `dir`, at any depth, that [`compress`] would convert.
@@ -567,7 +567,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lossy_looking_album_keeps_its_wavs() {
+    fn a_lossy_looking_album_converts_only_once_approved() {
         use crate::analysis::{TrackAnalysis, Verdict};
         let track = |verdict| TrackAnalysis {
             verdict,
@@ -581,17 +581,23 @@ mod tests {
             Verdict::Uncertain,
             Verdict::Unknown,
         ] {
-            assert!(may_convert(&[track(Verdict::Lossless), track(v)]), "{v:?}");
+            assert!(
+                may_convert(&[track(Verdict::Lossless), track(v)], false),
+                "{v:?}"
+            );
         }
         // One track is enough, though the album verdict would let one pass.
-        assert!(!may_convert(&[
-            track(Verdict::Lossless),
-            track(Verdict::Lossy)
-        ]));
-        assert!(!may_convert(&[
+        let lossy = [track(Verdict::Lossless), track(Verdict::Lossy)];
+        assert!(!may_convert(&lossy, false));
+        assert!(
+            may_convert(&lossy, true),
+            "a person looked and said it is fine"
+        );
+        let damaged = [
             track(Verdict::Lossless),
             TrackAnalysis::unreadable("02.wav".into(), "bad".into()),
-        ]));
+        ];
+        assert!(!may_convert(&damaged, true));
     }
 
     #[test]
