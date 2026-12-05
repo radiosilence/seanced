@@ -4,7 +4,7 @@
  * exactly which build a pin gets. CI refuses a release where `Cargo.toml`,
  * `package.json` and this disagree.
  */
-export const APP_VERSION = "0.33.3";
+export const APP_VERSION = "0.34.0";
 
 export const VERSIONS = {
   seanced: `ghcr.io/radiosilence/seanced:v${APP_VERSION}`,
