@@ -15,6 +15,7 @@ use sift::library::{Album, Query, Value};
 use sift::manage::{self, Plan};
 use tokio::sync::Mutex;
 
+use crate::analysis::TrackAnalysis;
 use crate::art::{self, AlbumArt, ArtRemoved, ArtSet, CoverFile, FileArt, Image, Picture, Target};
 
 pub struct Library {
@@ -249,6 +250,34 @@ impl From<&sift::PlannedCredit> for CreditWrite {
             release: c.release.clone(),
         }
     }
+}
+
+/// What converting an album's WAV and AIFF files to FLAC did, or with
+/// `preview`, would do.
+#[derive(SimpleObject, Clone, Debug)]
+pub struct Conversion {
+    pub path: String,
+    /// The files FLAC holds exactly, in order, within the album.
+    pub files: Vec<ConvertFile>,
+    /// WAV and AIFF files FLAC cannot hold exactly (floating point, or a
+    /// lossy codec in the container), left as they are.
+    pub left: Vec<String>,
+}
+
+#[derive(SimpleObject, Clone, Debug)]
+pub struct ConvertFile {
+    /// Within the album.
+    pub file: String,
+    /// Converted, or with `preview`, would convert: not damaged, and not
+    /// looking like a lossy source unless approved.
+    pub converts: bool,
+    /// The spectrum looks like a lossy source's.
+    pub lossy: bool,
+    /// What the spectrum says; none when applying an approved conversion,
+    /// which does not read it again.
+    pub analysis: Option<TrackAnalysis>,
+    /// Why it was not converted, when converting it failed.
+    pub error: Option<String>,
 }
 
 fn file_name(p: &Path) -> String {
@@ -1419,6 +1448,150 @@ impl Library {
         Ok(out)
     }
 
+    /// Convert the WAV and AIFF files of the album at `dir` to FLAC, as
+    /// imports do: the same samples and tags, each checked before its WAV
+    /// goes. With `apply` false, says what would convert, with each file's
+    /// spectral analysis and, under `spectrograms`, its picture, numbered
+    /// as `files` lists them.
+    ///
+    /// A file whose spectrum looks like a lossy source is converted only
+    /// when `approve` says a person has looked: FLAC claims lossless. A
+    /// damaged file is never converted. Applying without `approve` reads
+    /// every file's spectrum first, seconds a track. The album keeps the
+    /// date it was first added.
+    pub async fn convert(
+        &self,
+        dir: &str,
+        apply: bool,
+        approve: bool,
+        spectrograms: Option<&Path>,
+    ) -> anyhow::Result<Conversion> {
+        let mut index = if apply {
+            Some(self.write(&[dir]).await?)
+        } else {
+            None
+        };
+        let album = self.album_at(dir).await?;
+        let added = album.items.iter().map(|i| i.added).min();
+        if apply {
+            let d = PathBuf::from(dir);
+            tokio::task::spawn_blocking(move || crate::flac::recover(&d)).await?;
+        }
+        let mut paths: Vec<PathBuf> = album
+            .items
+            .iter()
+            .map(|i| i.track.path.clone())
+            .filter(|p| crate::flac::uncompressed(p))
+            .collect();
+        paths.sort();
+        let mut out = Conversion {
+            path: dir.to_string(),
+            files: Vec::new(),
+            left: Vec::new(),
+        };
+        let mut convert = Vec::new();
+        for path in paths {
+            anyhow::ensure!(
+                art::inside(&self.cfg.directory, &path),
+                "{} links outside the library; nothing was changed",
+                path.display()
+            );
+            if tokio::task::block_in_place(|| crate::flac::convertible(&path)) {
+                if apply {
+                    writable(&path)?;
+                }
+                convert.push(path);
+            } else {
+                out.left.push(within(dir, &path));
+            }
+        }
+        // Read the spectra unless a person has already looked at them.
+        let analysed: Vec<Option<TrackAnalysis>> = if apply && approve {
+            vec![None; convert.len()]
+        } else {
+            let limit = Arc::new(tokio::sync::Semaphore::new(3));
+            let tasks: Vec<_> = convert
+                .iter()
+                .enumerate()
+                .map(|(i, path)| {
+                    let png = spectrograms.map(|d| d.join(format!("{i:02}.png")));
+                    let (limit, path) = (limit.clone(), path.clone());
+                    tokio::spawn(async move {
+                        let _permit = limit.acquire_owned().await;
+                        let name = file_name(&path);
+                        tokio::task::spawn_blocking(move || {
+                            if let Some(png) = &png
+                                && let Some(d) = png.parent()
+                            {
+                                let _ = std::fs::create_dir_all(d);
+                            }
+                            crate::analysis::analyse(&path, png.as_deref())
+                        })
+                        .await
+                        .map_err(anyhow::Error::from)
+                        .and_then(|r| r)
+                        .unwrap_or_else(|e| Some(TrackAnalysis::unreadable(name, format!("{e:#}"))))
+                    })
+                })
+                .collect();
+            let mut analysed = Vec::with_capacity(tasks.len());
+            for t in tasks {
+                analysed.push(t.await?);
+            }
+            analysed
+        };
+        for (path, analysis) in convert.iter().zip(analysed) {
+            let converts = crate::flac::may_convert(analysis.as_ref(), approve);
+            out.files.push(ConvertFile {
+                file: within(dir, path),
+                converts,
+                lossy: analysis
+                    .as_ref()
+                    .is_some_and(|a| a.verdict == crate::analysis::Verdict::Lossy),
+                analysis,
+                error: None,
+            });
+        }
+        let Some(index) = index.as_mut() else {
+            return Ok(out);
+        };
+        let limit = Arc::new(tokio::sync::Semaphore::new(3));
+        let tasks: Vec<_> = convert
+            .iter()
+            .zip(&out.files)
+            .map(|(path, f)| {
+                let (limit, path, converts) = (limit.clone(), path.clone(), f.converts);
+                tokio::spawn(async move {
+                    if !converts {
+                        return Ok(None);
+                    }
+                    let _permit = limit.acquire_owned().await;
+                    tokio::task::spawn_blocking(move || crate::flac::compress(&path)).await?
+                })
+            })
+            .collect();
+        let mut converted = 0;
+        for (t, f) in tasks.into_iter().zip(&mut out.files) {
+            match t.await.map_err(anyhow::Error::from).and_then(|r| r) {
+                Ok(Some(_)) => converted += 1,
+                Ok(None) => f.converts = false,
+                Err(e) => {
+                    f.converts = false;
+                    f.error = Some(format!("{e:#}"));
+                }
+            }
+        }
+        if converted > 0 {
+            self.refresh_in(index, &[dir])?;
+            if let Some(added) = added {
+                index.set_added(Path::new(dir), added)?;
+            }
+            self.bump();
+            tracing::info!(album = dir, files = converted, "converted to FLAC");
+        }
+        Ok(out)
+    }
+
     /// Make `image` the art of the album at `dir`: the only picture
     /// embedded in each file, a cover image beside them, or both, as
     /// `target` says. Cover images already there go to the bin when a new
@@ -1758,6 +1931,84 @@ mod tests {
                 f.display()
             );
         }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_album_converts_to_flac_and_keeps_its_date() {
+        use lofty::file::TaggedFileExt;
+        use lofty::tag::{Accessor, Tag, TagExt, TagType};
+        let tmp = std::env::temp_dir().join(format!("slsk-convert-{}", uuid::Uuid::new_v4()));
+        let root = tmp.join("music");
+        let dir = root.join("Burial").join("Untrue");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (n, title) in [(1, "Archangel"), (2, "Near Dark")] {
+            let wav = dir.join(format!("{n:02}.wav"));
+            crate::flac::tests::wav(&wav, 16, 2, 20_000);
+            let mut tag = Tag::new(TagType::Id3v2);
+            tag.set_artist("Burial".into());
+            tag.set_album("Untrue".into());
+            tag.set_title(title.into());
+            tag.set_track(n);
+            tag.save_to_path(&wav, lofty::config::WriteOptions::default())
+                .unwrap();
+        }
+        crate::flac::tests::float_wav(&dir.join("03.wav"));
+        let cfg = sift::Config {
+            directory: root.clone(),
+            ..Default::default()
+        };
+        let library = Library::open(
+            &tmp.join("library.db"),
+            Arc::new(sift::Importer::new(cfg)),
+            tmp.join("music-bin"),
+        )
+        .unwrap();
+        let path = dir.to_string_lossy().into_owned();
+        library
+            .write(&[])
+            .await
+            .unwrap()
+            .set_added(&dir, 1234)
+            .unwrap();
+
+        let pictures = tmp.join("spectrograms");
+        let preview = library
+            .convert(&path, false, true, Some(&pictures))
+            .await
+            .unwrap();
+        let files: Vec<&str> = preview.files.iter().map(|f| f.file.as_str()).collect();
+        assert_eq!(files, ["01.wav", "02.wav"]);
+        assert_eq!(preview.left, ["03.wav"], "FLAC cannot hold floats");
+        assert!(
+            preview
+                .files
+                .iter()
+                .all(|f| f.converts && f.analysis.is_some())
+        );
+        assert!(pictures.join("00.png").exists() && pictures.join("01.png").exists());
+        assert!(dir.join("01.wav").exists(), "a preview changes nothing");
+
+        let done = library.convert(&path, true, true, None).await.unwrap();
+        assert!(done.files.iter().all(|f| f.converts && f.error.is_none()));
+        for n in ["01", "02"] {
+            assert!(!dir.join(format!("{n}.wav")).exists());
+            let flac = lofty::read_from_path(dir.join(format!("{n}.flac"))).unwrap();
+            assert_eq!(
+                flac.primary_tag().unwrap().album().as_deref(),
+                Some("Untrue")
+            );
+        }
+        assert!(dir.join("03.wav").exists());
+        let album = library.album_at(&path).await.unwrap();
+        let mut indexed: Vec<String> = album
+            .items
+            .iter()
+            .map(|i| file_name(&i.track.path))
+            .collect();
+        indexed.sort();
+        assert_eq!(indexed, ["01.flac", "02.flac", "03.wav"]);
+        assert!(album.items.iter().all(|i| i.added == 1234), "kept its date");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

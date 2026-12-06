@@ -76,6 +76,12 @@
                   .sends("lib-sel")
                   .busy_key("lib")
           }}
+          {{
+              kit::Button::bordered("Convert to FLAC")
+                  .post("/library/preview/convert")
+                  .sends("lib-sel")
+                  .busy_key("lib")
+          }}
         {% endfilter %}
       {% endfilter %}
     {% endif %}

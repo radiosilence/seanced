@@ -116,12 +116,23 @@ pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
             !p.file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.starts_with('.'))
-                && p.extension()
-                    .and_then(|x| x.to_str())
-                    .is_some_and(|x| UNCOMPRESSED.contains(&x.to_ascii_lowercase().as_str()))
-                && open(p).is_ok_and(|o| holdable(&o.params))
+                && uncompressed(p)
+                && convertible(p)
         })
         .collect()
+}
+
+/// Whether `path` is named as a WAV or AIFF.
+pub(crate) fn uncompressed(path: &Path) -> bool {
+    path.extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(|x| UNCOMPRESSED.contains(&x.to_ascii_lowercase().as_str()))
+}
+
+/// Whether [`compress`] would convert the WAV or AIFF at `path`: its header
+/// names a codec FLAC holds exactly. Reads only the header.
+pub(crate) fn convertible(path: &Path) -> bool {
+    open(path).is_ok_and(|o| holdable(&o.params))
 }
 
 /// Replace the WAV or AIFF at `path` with a FLAC of the same samples and
@@ -454,7 +465,7 @@ fn copy_tags(src: &Path, dst: &Path) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use lofty::tag::{Accessor, ItemKey};
 
@@ -466,7 +477,7 @@ mod tests {
 
     /// A PCM WAV of `frames` frames of noise at `bits` (16 or 24), shaped
     /// so neighbouring samples correlate as music does.
-    fn wav(path: &Path, bits: u16, channels: u16, frames: usize) -> Vec<i32> {
+    pub(crate) fn wav(path: &Path, bits: u16, channels: u16, frames: usize) -> Vec<i32> {
         let bytes_per = usize::from(bits / 8);
         let mut state = 0x2545_f491_4f6c_dd1du64;
         let mut last = vec![0i64; channels.into()];
@@ -581,10 +592,8 @@ mod tests {
         assert_eq!(tag.pictures().len(), 1);
     }
 
-    #[test]
-    fn a_float_wav_is_left_alone() {
-        let dir = tmp();
-        let src = dir.join("f.wav");
+    /// A WAV of IEEE floating-point samples, which FLAC cannot hold.
+    pub(crate) fn float_wav(path: &Path) {
         let frames = 1000u32;
         let mut b = Vec::new();
         b.extend_from_slice(b"RIFF");
@@ -602,7 +611,14 @@ mod tests {
         for i in 0..frames {
             b.extend_from_slice(&(i as f32 / frames as f32).to_le_bytes());
         }
-        std::fs::write(&src, b).unwrap();
+        std::fs::write(path, b).unwrap();
+    }
+
+    #[test]
+    fn a_float_wav_is_left_alone() {
+        let dir = tmp();
+        let src = dir.join("f.wav");
+        float_wav(&src);
         assert!(
             candidates(&dir).is_empty(),
             "not held for a conversion that cannot happen"

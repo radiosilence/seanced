@@ -1973,6 +1973,48 @@ impl Mutation {
             .await?)
     }
 
+    /// Convert the WAV and AIFF files of the albums `query` matches (as for
+    /// `libraryAlbums`, 50 at most; `format:=WAV` finds them) to FLAC, as
+    /// imports do: the same samples and tags, each file checked before its
+    /// WAV goes, and the album keeps the date it was added. Files FLAC
+    /// cannot hold exactly (floating point, a lossy codec in the container)
+    /// are left. A file whose spectrum looks like a lossy source converts
+    /// only with `approve: true`, since FLAC claims lossless: tell the user
+    /// and let them decide. `preview: true` changes nothing and lists each
+    /// file with its spectral analysis: show the user that first. Reading
+    /// spectra takes seconds a track.
+    /// A call that times out still finishes; `libraryAlbums` shows the result.
+    async fn convert_to_flac(
+        &self,
+        ctx: &Context<'_>,
+        query: Vec<String>,
+        #[graphql(default)] preview: bool,
+        #[graphql(default)] approve: bool,
+    ) -> Result<Vec<crate::library::Conversion>> {
+        let library = &app(ctx).library;
+        let dirs: Vec<String> = matching_at_most(library, &query)
+            .await?
+            .into_iter()
+            .map(|a| a.path)
+            .collect();
+        if preview {
+            let mut out = Vec::with_capacity(dirs.len());
+            for dir in &dirs {
+                out.push(library.convert(dir, false, approve, None).await?);
+            }
+            return Ok(out);
+        }
+        Ok(library
+            .detached("convert to FLAC", move |l| async move {
+                let mut out = Vec::with_capacity(dirs.len());
+                for dir in &dirs {
+                    out.push(l.convert(dir, true, approve, None).await?);
+                }
+                Ok(out)
+            })
+            .await?)
+    }
+
     /// Replace the art of the album at `path` (as `libraryAlbums` gives it)
     /// with the image at `url`, http or https, a JPEG or PNG of at most
     /// 32 MiB. It is scaled down past the largest width imports embed, and

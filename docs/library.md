@@ -57,8 +57,19 @@ is written only when asked for, and the cover images it displaces go to the
 bin, because players such as Navidrome show a folder image before embedded
 art.
 
+WAV and AIFF albums filed before imports converted them can be converted
+afterwards: `convertToFlac` (or "Convert to FLAC" on the Library page) makes
+each a FLAC of the same samples and tags exactly as an import does, checked
+before the original goes, and the album keeps its import date. Files FLAC
+cannot hold exactly, floating point or a lossy codec in the container, stay.
+Each file's spectrum is read first, and a file that looks like a lossy source
+converts only once approved (`approve: true`, or ticking the album after its
+spectrograms in the preview): FLAC claims lossless, and the spectrum cannot
+tell a lossy source from a master with a cutoff of its own. A preview reads
+every track, seconds each, so the page works out at most 20 albums at a time.
+
 `binDuplicates`, `binAlbums`, `refile`, `creditArtists`, `enrichLibrary`,
-`reimportAlbums`, `removeAlbumArt` and `setAlbumArt` take `preview: true`,
+`reimportAlbums`, `removeAlbumArt`, `setAlbumArt` and `convertToFlac` take `preview: true`,
 which returns what they would write and changes nothing, so a client can show
 the change before making it. Applied, each runs in a task of its own that the
 request only waits on: an assistant's call that times out, or a dropped
@@ -69,7 +80,8 @@ is logged either way.
 
 The Library page lists every album, newest import first, narrowed by a search
 (beets' query terms), an import date (today, this week, this month, or since a
-date, from local midnight) or what needs attention: albums held more than
+date, from local midnight), a format (an album's is its first track's, as
+`format:=WAV` finds it) or what needs attention: albums held more than
 once, and albums not where the current naming rules file them. Each row says
 when it was imported and carries those marks, with the reason a copy is spare
 and where the rules would put it. The list is not paged.

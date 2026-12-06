@@ -101,6 +101,18 @@ impl TrackAnalysis {
     pub fn damaged(&self) -> bool {
         self.decode_errors > 0 || self.error.is_some()
     }
+
+    /// The reading in a word, as the pages show it.
+    pub fn label(&self) -> &'static str {
+        match self.verdict {
+            _ if self.damaged() => "damaged",
+            Verdict::Lossless => "lossless",
+            Verdict::Lossy => "lossy",
+            Verdict::Upsampled => "upsampled",
+            Verdict::Uncertain => "uncertain",
+            Verdict::Unknown => "unknown",
+        }
+    }
 }
 
 /// Analyse one file, writing its spectrogram to `spectrogram` if given.

@@ -133,7 +133,16 @@ pub(in crate::web) struct Filter {
     /// Empty for every album, `dups`, `formats` or `moves`.
     #[serde(deserialize_with = "trimmed")]
     pub(in crate::web) show: String,
+    /// Empty for every format, else one of [`FORMATS`].
+    #[serde(deserialize_with = "trimmed")]
+    pub(in crate::web) format: String,
 }
+
+/// The formats the list can be narrowed to, as sift names them: an album's
+/// format is its first track's.
+pub(in crate::web) const FORMATS: &[&str] = &[
+    "FLAC", "WAV", "AIFF", "ALAC", "WavPack", "APE", "MP3", "AAC", "OGG", "Opus",
+];
 
 /// The albums open in detail, by path, as the address lists them: each
 /// opens in its own row, so several can be worked on at once.
@@ -224,6 +233,9 @@ impl Filter {
         if let Some(t) = self.since_secs(chrono::Local::now()) {
             terms.push(format!("added:{t}.."));
         }
+        if let Some(f) = FORMATS.iter().find(|f| **f == self.format) {
+            terms.push(format!("format:={f}"));
+        }
         terms.extend(["added-", "albumartist+", "album+"].map(String::from));
         terms
     }
@@ -247,6 +259,7 @@ impl Filter {
             ("since", &self.since),
             ("from", from),
             ("show", &self.show),
+            ("format", &self.format),
         ]
     }
 }
@@ -400,6 +413,21 @@ impl LibraryPage {
             input.attr("hidden", "")
         }
     }
+
+    /// The formats the list can be narrowed to.
+    fn formats(&self) -> kit::Select<'static> {
+        FORMATS
+            .iter()
+            .fold(
+                kit::Select::new("format")
+                    .label("Format")
+                    .option("", "any format"),
+                |select, f| select.option(*f, *f),
+            )
+            .bind("_libformat")
+            .submits()
+            .class("flex-auto")
+    }
 }
 
 impl Page for Library {
@@ -427,6 +455,7 @@ impl Page for Library {
         .signal("_libsince", filter.since.clone())
         .signal("_libfrom", filter.from.clone())
         .signal("_libshow", filter.show.clone())
+        .signal("_libformat", filter.format.clone())
         // The slot of the album whose art form is open, if any.
         .signal("_artform", "")
         // The page has no list yet: the stream draws it.
@@ -972,6 +1001,35 @@ pub(in crate::web) async fn pending_art(
     match stashed(&s.art, &token) {
         Some(image) => image_response(image.bytes.clone(), true),
         None => http::StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// A track's spectrogram from a conversion's preview, by the album's key
+/// and the file's place in it. Behind the session layer like everything
+/// else: a spectrogram is a picture of someone's music.
+pub(in crate::web) async fn spectrogram(
+    State(s): State<UiState>,
+    Path((album, n)): Path<(String, u32)>,
+) -> Response {
+    // The key is the page's own hash, so nothing else reaches the disk.
+    if album.len() != 16 || !album.chars().all(|c| c.is_ascii_hexdigit()) {
+        return http::StatusCode::NOT_FOUND.into_response();
+    }
+    let png = s
+        .app
+        .jobs
+        .library_spectrograms(&album)
+        .join(format!("{n:02}.png"));
+    match tokio::fs::read(png).await {
+        Ok(png) => (
+            [
+                (http::header::CONTENT_TYPE, "image/png"),
+                (http::header::CACHE_CONTROL, "private, no-cache"),
+            ],
+            png,
+        )
+            .into_response(),
+        Err(_) => http::StatusCode::NOT_FOUND.into_response(),
     }
 }
 

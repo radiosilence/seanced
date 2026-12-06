@@ -135,7 +135,7 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
     let job_url = format!("/jobs/{}", job.id);
     let search_url = format!("/search?tab={tab}");
-    let library_url = format!("/library?q={}", enc(HOSTILE));
+    let library_url = format!("/library?q={0}&format={0}", enc(HOSTILE));
     let browse_url = format!("/browse?username={}", enc(PEER));
     let chat_url = format!("/chat?kind=pm&name={}", enc(PEER));
     let profile_url = format!("/profile?username={}", enc(PEER));

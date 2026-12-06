@@ -19,6 +19,7 @@
       {% when Body::Edit with { files, into } %}{{ self.changed(files) }} of {{ files.len() }} files change{% if let Some(d) = into %} · → {{ d }}{% endif %}
       {% when Body::Bin with { to, keep, reason } %}→ {{ to }}
       {% when Body::RemoveArt with (r) %}from {{ r.files.len() }} file{% if r.files.len() != 1 %}s{% endif %}
+      {% when Body::Convert with (c) %}{{ c.files.len() }} file{% if c.files.len() != 1 %}s{% endif %}{% let lossy = self.lossy(c) %}{% if lossy > 0 %} · {{ lossy }} look lossy{% endif %}{% if !c.left.is_empty() %} · {{ c.left.len() }} left{% endif %}
       {% when Body::SetArt with { set, token } %}{{ set.width }}×{{ set.height }}{% if !set.embedded.is_empty() %} · into {{ set.embedded.len() }} file{% if set.embedded.len() != 1 %}s{% endif %}{% endif %}{% if let Some(f) = set.cover_file %} · {{ f }}{% endif %}
       {% endmatch %}
       </span>
@@ -67,6 +68,20 @@
     {% include "library/changes.html" %}
     {% when Body::RemoveArt with (r) %}
     {% if !r.files.is_empty() %}<p class="text-meta text-muted">Pictures taken out of:</p>{{ kit::List::new(r.files.iter()).class("text-meta text-muted") }}{% endif %}
+    {% when Body::Convert with (c) %}
+    {% if !c.files.is_empty() %}
+    <ul class="mt-1.5 grid gap-1">
+    {% for f in c.files %}
+      <li class="flex flex-wrap items-baseline gap-2">
+        {% if let Some(a) = f.analysis %}{% let v = a.label() %}{% if v == "lossless" %}{{ kit::Status::ok(v) }}{% else if v == "lossy" || v == "upsampled" || v == "damaged" %}{{ kit::Status::bad(v) }}{% else %}{{ kit::Status::neutral(v) }}{% endif %}{% endif %}
+        <span class="wrap-anywhere">{{ f.file }}</span>
+        {% if let Some(a) = f.analysis %}<span class="text-meta text-muted wrap-anywhere">{% if let Some(c) = a.cutoff_hz %}ends at {{ c / 1000.0 }} kHz{% endif %}{% if let Some(e) = a.estimate %} · {{ e }}{% endif %}</span>
+        {% if a.spectrogram.is_some() %}<a href="/library/spectrogram/{{ p.key }}/{{ loop.index0 }}" target="_blank" rel="noopener">spectrogram</a>{% endif %}{% endif %}
+      </li>
+    {% endfor %}
+    </ul>
+    {% endif %}
+    {% if !c.left.is_empty() %}<p class="my-0.5 text-meta text-muted">FLAC cannot hold these exactly, so they stay:</p>{{ kit::List::new(c.left.iter()).class("text-meta text-muted") }}{% endif %}
     {% when Body::SetArt with { set, token } %}
     <img src="/library/art/pending/{{ token }}" alt="The new art" class="my-1.5 size-32 border border-rule object-cover">
     <p class="text-meta text-muted wrap-anywhere">{{ set.mime }}, {{ set.width }}×{{ set.height }}, {{ set.bytes }} bytes{% if set.resized %}, scaled down to the width imports embed{% endif %}</p>
