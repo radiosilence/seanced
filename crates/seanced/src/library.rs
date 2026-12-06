@@ -6,6 +6,7 @@
 //! shares see what is in it, and on the same drive, so binning is a rename.
 //! Nothing here deletes a file.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -262,6 +263,20 @@ pub struct Conversion {
     /// WAV and AIFF files FLAC cannot hold exactly (floating point, or a
     /// lossy codec in the container), left as they are.
     pub left: Vec<String>,
+    /// Why the album could not be converted at all, when it could not.
+    pub error: Option<String>,
+}
+
+impl Conversion {
+    /// An album that could not be converted, and why.
+    pub fn failed(path: &str, e: &anyhow::Error) -> Self {
+        Self {
+            path: path.to_string(),
+            files: Vec::new(),
+            left: Vec::new(),
+            error: Some(format!("{e:#}")),
+        }
+    }
 }
 
 #[derive(SimpleObject, Clone, Debug)]
@@ -1541,11 +1556,12 @@ impl Library {
             Some(_) if apply => None,
             _ => {
                 let album = self.album_at(dir).await?;
-                let (convertible, left) = self.convertible(dir, &album, false)?;
+                let (convertible, left) = self.convertible(dir, &album)?;
                 Some(Conversion {
                     path: dir.to_string(),
                     files: judge(dir, &convertible, approve, spectrograms).await,
                     left,
+                    error: None,
                 })
             }
         };
@@ -1560,7 +1576,7 @@ impl Library {
         self.refresh_in(&mut index, &[dir])?;
         let album = self.album_at(dir).await?;
         let added = album.items.iter().map(|i| i.added).min();
-        let (convert, left) = self.convertible(dir, &album, true)?;
+        let (convert, left) = self.convertible(dir, &album)?;
         let mut out = Conversion {
             path: dir.to_string(),
             files: convert
@@ -1585,23 +1601,36 @@ impl Library {
                 })
                 .collect(),
             left,
+            error: None,
         };
+        for (path, f) in convert.iter().zip(&out.files) {
+            if f.converts {
+                writable(path)?;
+            }
+        }
         let mut tasks = tokio::task::JoinSet::new();
+        let mut place = HashMap::new();
         let limit = Arc::new(tokio::sync::Semaphore::new(3));
         for (i, (path, f)) in convert.iter().zip(&out.files).enumerate() {
             if !f.converts {
                 continue;
             }
             let (limit, path) = (limit.clone(), path.clone());
-            tasks.spawn(async move {
+            let task = tasks.spawn(async move {
                 let _permit = limit.acquire_owned().await;
                 let r = tokio::task::spawn_blocking(move || crate::flac::compress(&path)).await;
-                (i, r.map_err(anyhow::Error::from).and_then(|r| r))
+                r.map_err(anyhow::Error::from).and_then(|r| r)
             });
+            place.insert(task.id(), i);
         }
+        // Every file is waited for, whatever becomes of the others, so the
+        // index and the album's date are put right after any that changed.
         let mut converted = 0;
-        while let Some(done) = tasks.join_next().await {
-            let (i, r) = done?;
+        while let Some(done) = tasks.join_next_with_id().await {
+            let (i, r) = match done {
+                Ok((id, r)) => (place[&id], r),
+                Err(e) => (place[&e.id()], Err(anyhow::Error::from(e))),
+            };
             let f = &mut out.files[i];
             match r {
                 Ok(Some(_)) => converted += 1,
@@ -1624,14 +1653,8 @@ impl Library {
     }
 
     /// The album's WAV and AIFF files still on disk, split into those FLAC
-    /// holds exactly, in order, and the rest, named within the album. With
-    /// `writing`, each to convert is checked writable.
-    fn convertible(
-        &self,
-        dir: &str,
-        album: &Album,
-        writing: bool,
-    ) -> anyhow::Result<(Vec<PathBuf>, Vec<String>)> {
+    /// holds exactly, in order, and the rest, named within the album.
+    fn convertible(&self, dir: &str, album: &Album) -> anyhow::Result<(Vec<PathBuf>, Vec<String>)> {
         let mut paths: Vec<PathBuf> = album
             .items
             .iter()
@@ -1651,9 +1674,6 @@ impl Library {
                 continue;
             }
             if tokio::task::block_in_place(|| crate::flac::convertible(&path)) {
-                if writing {
-                    writable(&path)?;
-                }
                 convert.push(path);
             } else {
                 left.push(within(dir, &path));

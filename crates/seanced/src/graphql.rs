@@ -1974,7 +1974,7 @@ impl Mutation {
     }
 
     /// Convert the WAV and AIFF files of the albums `query` matches (as for
-    /// `libraryAlbums`, 50 at most; `format:=WAV` finds them) to FLAC, as
+    /// `libraryAlbums`, 50 at most, 20 for a preview) to FLAC, as
     /// imports do: the same samples and tags, each file checked before its
     /// WAV goes, and the album keeps the date it was added. Files FLAC
     /// cannot hold exactly (floating point, a lossy codec in the container)
@@ -1984,8 +1984,10 @@ impl Mutation {
     /// and let them decide. `preview: true` changes nothing and lists each
     /// file with its spectral analysis: show the user that first. An
     /// album's format is its first track's, so `format:=WAV` misses one
-    /// whose WAV tracks come later.
-    /// A call that times out still finishes; `libraryAlbums` shows the result.
+    /// whose WAV tracks come later. An album that cannot be converted
+    /// says why in `error`, and the others go on.
+    /// An applied call that times out still finishes; `libraryAlbums`
+    /// shows the result.
     async fn convert_to_flac(
         &self,
         ctx: &Context<'_>,
@@ -1999,21 +2001,30 @@ impl Mutation {
             .into_iter()
             .map(|a| a.path)
             .collect();
-        if preview {
+        // Reading spectra takes seconds a track, and a preview is not
+        // detached, so it stops where the page's does.
+        const PREVIEW_MOST: usize = 20;
+        if preview && dirs.len() > PREVIEW_MOST {
+            return Err(Error::new(format!(
+                "a preview reads every track's spectrum; narrow the query to {PREVIEW_MOST} albums or fewer"
+            )));
+        }
+        let convert = |l: Arc<crate::library::Library>, dirs: Vec<String>| async move {
             let mut out = Vec::with_capacity(dirs.len());
             for dir in &dirs {
-                out.push(library.convert(dir, false, approve, None, None).await?);
+                out.push(
+                    l.convert(dir, !preview, approve, None, None)
+                        .await
+                        .unwrap_or_else(|e| crate::library::Conversion::failed(dir, &e)),
+                );
             }
-            return Ok(out);
+            Ok(out)
+        };
+        if preview {
+            return Ok(convert(library.clone(), dirs).await?);
         }
         Ok(library
-            .detached("convert to FLAC", move |l| async move {
-                let mut out = Vec::with_capacity(dirs.len());
-                for dir in &dirs {
-                    out.push(l.convert(dir, true, approve, None, None).await?);
-                }
-                Ok(out)
-            })
+            .detached("convert to FLAC", move |l| convert(l, dirs))
             .await?)
     }
 

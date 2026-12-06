@@ -667,6 +667,16 @@ async fn plan_one(
                     ))
                 } else if !p.applicable {
                     Some("Every file is damaged, so none convert.".into())
+                } else if fit.len() < c.files.len() {
+                    let damaged = c.files.len() - fit.len();
+                    Some(if damaged == 1 {
+                        format!("1 of {} files is damaged and stays as it is.", c.files.len())
+                    } else {
+                        format!(
+                            "{damaged} of {} files are damaged and stay as they are.",
+                            c.files.len()
+                        )
+                    })
                 } else {
                     None
                 };
