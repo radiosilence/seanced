@@ -2370,6 +2370,12 @@ impl Jobs {
         Ok(())
     }
 
+    /// Where a library conversion's preview draws the spectrograms of the
+    /// album `key` names, as the library page keys albums.
+    pub fn library_spectrograms(&self, key: &str) -> PathBuf {
+        self.spectrograms.join("library").join(key)
+    }
+
     pub fn spectrogram(&self, id: Uuid, n: u32) -> PathBuf {
         self.spectrograms
             .join(id.to_string())

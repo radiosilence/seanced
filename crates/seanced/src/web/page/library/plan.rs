@@ -13,7 +13,9 @@ use koan_kit_web as kit;
 
 use super::{AlbumQuery, Dup, Filter, Row, key, rel, selection, slot_in, slot_of, stashed};
 use crate::art::{ArtRemoved, ArtSet, Image, Target};
-use crate::library::{CreditWrite, LibraryAlbum, Preview, TagEdits, by_path, release_id};
+use crate::library::{
+    Conversion, CreditWrite, LibraryAlbum, Preview, TagEdits, by_path, release_id,
+};
 use crate::web::{Draw, UiState, failed, field, fields, insert};
 
 /// What can be done to the albums ticked in the list.
@@ -31,6 +33,8 @@ pub(in crate::web) enum Action {
     RemoveArt,
     /// An image chosen for one album, as its art.
     SetArt,
+    /// WAV and AIFF files converted to FLAC.
+    Convert,
 }
 
 impl Action {
@@ -44,6 +48,7 @@ impl Action {
             "edit" => Self::Edit,
             "remove-art" => Self::RemoveArt,
             "set-art" => Self::SetArt,
+            "convert" => Self::Convert,
             _ => return None,
         })
     }
@@ -58,6 +63,7 @@ impl Action {
             Self::Edit => "edit",
             Self::RemoveArt => "remove-art",
             Self::SetArt => "set-art",
+            Self::Convert => "convert",
         }
     }
 
@@ -71,6 +77,7 @@ impl Action {
             Self::Edit => "Edit tags",
             Self::RemoveArt => "Remove art",
             Self::SetArt => "Set art",
+            Self::Convert => "Convert to FLAC",
         }
     }
 
@@ -84,6 +91,7 @@ impl Action {
             Self::Edit => "Editing",
             Self::RemoveArt => "Removing art from",
             Self::SetArt => "Setting art on",
+            Self::Convert => "Converting",
         }
     }
 
@@ -97,6 +105,7 @@ impl Action {
             Self::Edit => "Edited",
             Self::RemoveArt => "Removed art from",
             Self::SetArt => "Set art on",
+            Self::Convert => "Converted",
         }
     }
 
@@ -124,6 +133,9 @@ impl Action {
             Self::SetArt => {
                 "The image becomes the only picture embedded in each file, as an import embeds art, scaled down past the largest width imports embed. A cover file is written beside them when asked for, and cover images already there move to the bin."
             }
+            Self::Convert => {
+                "Each WAV and AIFF file becomes a FLAC of the same samples and tags, checked before the original goes, as imports convert them. Files FLAC cannot hold exactly (floating point, or a lossy codec in the container) stay as they are. Albums with a track whose spectrum looks like a lossy source are left unticked: FLAC claims lossless, so look at the spectrograms first."
+            }
             Self::Bin => {
                 "Each album moves to the bin beside the library, out of sight of the shares and the player. Nothing is deleted. Spare copies are ticked; kept and only copies are left for you to tick."
             }
@@ -137,6 +149,8 @@ impl Action {
         match self {
             Self::Refile | Self::Bin | Self::Edit | Self::SetArt => None,
             Self::Credit | Self::Enrich | Self::Reimport | Self::RemoveArt => Some(50),
+            // Reading a track's spectrum takes seconds.
+            Self::Convert => Some(20),
         }
     }
 }
@@ -232,6 +246,7 @@ enum Body {
         reason: String,
     },
     RemoveArt(ArtRemoved),
+    Convert(Conversion),
     SetArt {
         set: ArtSet,
         token: String,
@@ -357,6 +372,10 @@ impl PlannedView<'_> {
     /// Files whose tags change.
     fn changed(&self, files: &[FileChanges]) -> usize {
         files.iter().filter(|f| !f.changes.is_empty()).count()
+    }
+    /// Files whose spectrum looks like a lossy source's.
+    fn lossy(&self, c: &Conversion) -> usize {
+        c.files.iter().filter(|f| f.lossy).count()
     }
     fn moving(&self, files: &[FileChanges]) -> bool {
         files.iter().any(|f| f.to.is_some())
@@ -616,6 +635,53 @@ async fn plan_one(
                     None
                 };
                 p.body = Body::RemoveArt(r);
+            }
+            Action::Convert => {
+                let pictures = s.app.jobs.library_spectrograms(&p.key);
+                let _ = tokio::fs::remove_dir_all(&pictures).await;
+                let c = library
+                    .convert(&path, false, false, Some(&pictures), None)
+                    .await?;
+                let lossy = c.files.iter().filter(|f| f.lossy).count();
+                // What ticking the album approves: every file but the
+                // damaged, and nothing that appears after this was shown.
+                let fit: Vec<&str> = c
+                    .files
+                    .iter()
+                    .filter(|f| f.analysis.as_ref().is_none_or(|a| !a.damaged()))
+                    .map(|f| f.file.as_str())
+                    .collect();
+                p.applicable = !fit.is_empty();
+                p.with = serde_json::to_string(&fit).ok();
+                p.ticked = p.applicable && lossy == 0;
+                p.note = if c.files.is_empty() {
+                    Some(if c.left.is_empty() {
+                        "No WAV or AIFF files.".into()
+                    } else {
+                        "FLAC cannot hold these files exactly, so they stay.".into()
+                    })
+                } else if lossy > 0 {
+                    Some(format!(
+                        "{lossy} of {} look like a lossy source, and FLAC claims lossless. Check the spectrograms, and tick the album if they are fine.",
+                        c.files.len()
+                    ))
+                } else if !p.applicable {
+                    Some("Every file is damaged, so none convert.".into())
+                } else if fit.len() < c.files.len() {
+                    let damaged = c.files.len() - fit.len();
+                    Some(if damaged == 1 {
+                        format!("1 of {} files is damaged and stays as it is.", c.files.len())
+                    } else {
+                        format!(
+                            "{damaged} of {} files are damaged and stay as they are.",
+                            c.files.len()
+                        )
+                    })
+                } else {
+                    None
+                };
+                // Ticked after the spectrograms were shown: approved.
+                p.body = Body::Convert(c);
             }
             Action::SetArt => {
                 let Some((choice, image)) = &ask.art else {

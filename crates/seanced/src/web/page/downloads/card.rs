@@ -79,14 +79,7 @@ impl Card {
     }
 
     fn verdict(&self, t: &crate::analysis::TrackAnalysis) -> &'static str {
-        use crate::analysis::Verdict as V;
-        match t.verdict {
-            V::Lossless => "lossless",
-            V::Lossy => "lossy",
-            V::Upsampled => "upsampled",
-            V::Uncertain => "uncertain",
-            V::Unknown => "unknown",
-        }
+        t.label()
     }
 
     /// What the transfer does not say: why a download is not moving

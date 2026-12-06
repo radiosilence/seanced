@@ -131,11 +131,24 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     // The peer comes by: a browse of our shares, for the Activity page.
     let _ = tokio::time::timeout(Duration::from_secs(10), peer.browse("listener")).await;
 
+    // A WAV album filed under a name with markup, for a conversion's
+    // preview to list.
+    let album = if cfg!(windows) {
+        "an album".to_string()
+    } else {
+        HOSTILE.replace('/', "-")
+    };
+    let album_dir = app.library.root().join(&album);
+    std::fs::create_dir_all(&album_dir).unwrap();
+    crate::flac::tests::wav(&album_dir.join(format!("01 {album}.wav")), 16, 2, 20_000);
+    crate::flac::tests::float_wav(&album_dir.join(format!("02 {album}.wav")));
+    app.library.rescan().await.unwrap();
+
     let router = super::routes(UiState::new(app.clone()));
     let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
     let job_url = format!("/jobs/{}", job.id);
     let search_url = format!("/search?tab={tab}");
-    let library_url = format!("/library?q={}", enc(HOSTILE));
+    let library_url = format!("/library?q={0}&format={0}", enc(HOSTILE));
     let browse_url = format!("/browse?username={}", enc(PEER));
     let chat_url = format!("/chat?kind=pm&name={}", enc(PEER));
     let profile_url = format!("/profile?username={}", enc(PEER));
@@ -198,6 +211,20 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     ] {
         let (status, text) = get(&router, &fragment, true, Duration::from_secs(5)).await;
         check(&fragment, status, &text);
+    }
+    let form = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("path", &album_dir.to_string_lossy())
+        .finish();
+    let request = axum::http::Request::post("/library/preview/convert")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header("datastar-request", "true")
+        .body(axum::body::Body::from(form))
+        .unwrap();
+    let (status, text) =
+        askama_datastar::escaping::send(&router, request, Duration::from_secs(15)).await;
+    check("the conversion's preview", status, &text);
+    if !cfg!(windows) && !text.contains(&escaped(&format!("02 {album}.wav"))) {
+        missing.push("the conversion's preview: the file left is missing".into());
     }
     // A peer's own words arrive through the streams that draw them.
     for (what, text) in [("the peer's name", PEER), ("their words", HOSTILE)] {

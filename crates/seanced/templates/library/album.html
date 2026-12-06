@@ -59,6 +59,12 @@
               .busy_key(slot)
       }}
       {{
+          kit::Button::bordered("Convert to FLAC")
+              .post("/library/preview/convert")
+              .sends(one)
+              .busy_key(slot)
+      }}
+      {{
           kit::Button::bordered("Set art")
               .data("slot", slot)
               .datastar(

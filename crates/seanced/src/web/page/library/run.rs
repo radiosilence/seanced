@@ -636,6 +636,31 @@ async fn run_albums(
                         None,
                     )
                 }
+                Action::Convert => {
+                    let chosen: Vec<String> =
+                        attached
+                            .and_then(|c| serde_json::from_str(c).ok())
+                            .ok_or_else(|| anyhow::anyhow!("no files chosen; preview it again"))?;
+                    let c = library.convert(path, true, true, None, Some(&chosen)).await;
+                    // The pictures were for deciding, which is done.
+                    let _ =
+                        tokio::fs::remove_dir_all(app.jobs.library_spectrograms(&key(path))).await;
+                    let c = c?;
+                    let done = c.files.iter().filter(|f| f.converts).count();
+                    let problems: Vec<String> = c
+                        .files
+                        .iter()
+                        .filter_map(|f| f.error.as_ref().map(|e| format!("{}: {e}", f.file)))
+                        .collect();
+                    if done == 0 && !problems.is_empty() {
+                        anyhow::bail!("nothing converted: {}", problems.join("; "));
+                    }
+                    let mut detail = format!("{done} of {} files", c.files.len());
+                    if !c.left.is_empty() {
+                        detail.push_str(&format!(", {} left as they are", c.left.len()));
+                    }
+                    (detail, problems, None)
+                }
                 Action::SetArt => {
                     let choice: ArtChoice = attached
                         .and_then(|c| serde_json::from_str(c).ok())

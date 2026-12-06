@@ -231,12 +231,27 @@ mod library {
     }
 
     #[test]
+    fn a_format_narrows_the_list_and_nothing_else_reaches_the_query() {
+        let wav = Filter {
+            format: "WAV".into(),
+            ..Default::default()
+        };
+        assert!(wav.terms().contains(&"format:=WAV".to_string()));
+        let other = Filter {
+            format: "WAV year:2000".into(),
+            ..Default::default()
+        };
+        assert!(!other.terms().iter().any(|t| t.starts_with("format:")));
+    }
+
+    #[test]
     fn the_address_round_trips_the_filter() {
         let f = Filter {
             q: "burial".into(),
             since: "date".into(),
             from: "2026-09-01".into(),
             show: "dups".into(),
+            format: "WAV".into(),
         };
         let url = f.url_with(&[]);
         let Query(back) = Query::<Filter>::try_from_uri(&url.parse().unwrap()).unwrap();
