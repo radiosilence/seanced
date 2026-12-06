@@ -639,9 +639,20 @@ async fn plan_one(
             Action::Convert => {
                 let pictures = s.app.jobs.library_spectrograms(&p.key);
                 let _ = tokio::fs::remove_dir_all(&pictures).await;
-                let c = library.convert(&path, false, false, Some(&pictures)).await?;
+                let c = library
+                    .convert(&path, false, false, Some(&pictures), None)
+                    .await?;
                 let lossy = c.files.iter().filter(|f| f.lossy).count();
-                p.applicable = c.files.iter().any(|f| f.converts || f.lossy);
+                // What ticking the album approves: every file but the
+                // damaged, and nothing that appears after this was shown.
+                let fit: Vec<&str> = c
+                    .files
+                    .iter()
+                    .filter(|f| f.analysis.as_ref().is_none_or(|a| !a.damaged()))
+                    .map(|f| f.file.as_str())
+                    .collect();
+                p.applicable = !fit.is_empty();
+                p.with = serde_json::to_string(&fit).ok();
                 p.ticked = p.applicable && lossy == 0;
                 p.note = if c.files.is_empty() {
                     Some(if c.left.is_empty() {

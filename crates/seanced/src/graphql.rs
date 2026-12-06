@@ -1978,11 +1978,13 @@ impl Mutation {
     /// imports do: the same samples and tags, each file checked before its
     /// WAV goes, and the album keeps the date it was added. Files FLAC
     /// cannot hold exactly (floating point, a lossy codec in the container)
-    /// are left. A file whose spectrum looks like a lossy source converts
+    /// are left. Each file's spectrum is read first, seconds a track: a
+    /// damaged file never converts, and one that looks like a lossy source
     /// only with `approve: true`, since FLAC claims lossless: tell the user
     /// and let them decide. `preview: true` changes nothing and lists each
-    /// file with its spectral analysis: show the user that first. Reading
-    /// spectra takes seconds a track.
+    /// file with its spectral analysis: show the user that first. An
+    /// album's format is its first track's, so `format:=WAV` misses one
+    /// whose WAV tracks come later.
     /// A call that times out still finishes; `libraryAlbums` shows the result.
     async fn convert_to_flac(
         &self,
@@ -2000,7 +2002,7 @@ impl Mutation {
         if preview {
             let mut out = Vec::with_capacity(dirs.len());
             for dir in &dirs {
-                out.push(library.convert(dir, false, approve, None).await?);
+                out.push(library.convert(dir, false, approve, None, None).await?);
             }
             return Ok(out);
         }
@@ -2008,7 +2010,7 @@ impl Mutation {
             .detached("convert to FLAC", move |l| async move {
                 let mut out = Vec::with_capacity(dirs.len());
                 for dir in &dirs {
-                    out.push(l.convert(dir, true, approve, None).await?);
+                    out.push(l.convert(dir, true, approve, None, None).await?);
                 }
                 Ok(out)
             })

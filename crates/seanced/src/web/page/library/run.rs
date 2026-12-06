@@ -637,7 +637,16 @@ async fn run_albums(
                     )
                 }
                 Action::Convert => {
-                    let c = library.convert(path, true, true, None).await?;
+                    let chosen: Vec<String> =
+                        attached
+                            .and_then(|c| serde_json::from_str(c).ok())
+                            .ok_or_else(|| anyhow::anyhow!("no files chosen; preview it again"))?;
+                    let c = library
+                        .convert(path, true, true, None, Some(&chosen))
+                        .await?;
+                    // The pictures were for deciding; the files are FLAC now.
+                    let _ =
+                        tokio::fs::remove_dir_all(app.jobs.library_spectrograms(&key(path))).await;
                     let done = c.files.iter().filter(|f| f.converts).count();
                     let problems: Vec<String> = c
                         .files
