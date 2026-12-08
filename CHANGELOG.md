@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.36.0
+
+### Added
+
+- **Ban by pattern.** Regular expressions matched against usernames, case ignored, ban every user whose name matches, for bots whose names follow a scheme. They are saved per account from the Bans page or the `banPattern` mutation, and the deployment can set more in `BAN_PATTERNS` (the Pulumi package's `banPatterns`).
+- **Filter by name.** Browse narrows a user's shares to the folders and files whose path holds every word typed, and the Downloads page's finished jobs and the Uploads history take the same filter, reaching past the rows shown. Those two ignore case for ASCII letters only.
+
+### Fixed
+
+- **Bonus discs ripped on their own match their release.** Files numbered from 1 that belong to a later disc are paired by title rather than with the first disc's tracks (sift 0.16.6).
+
 ## 0.35.1
 
 ### Internal
