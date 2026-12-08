@@ -79,6 +79,7 @@ The third argument is checked against `SeancedConfSchema`:
 | `uploadSlots`, `uploadLimit`, `downloadLimit` | `500`, `0`, `0` | As `UPLOAD_SLOTS`, `UPLOAD_LIMIT` and `DOWNLOAD_LIMIT`; limits in bytes per second, 0 unlimited. |
 | `beetsConfig` | none | A beets `config.yaml`, mounted for the importer; the pod restarts when it changes. |
 | `description` | the service's default | The user info peers see. |
+| `banPatterns` | none | As `BAN_PATTERNS`, one pattern per entry. |
 | `limits`, `requests` | `2` CPU, `1Gi` | Container resources. |
 
 The fourth argument carries what is secret or belongs to the cluster:

@@ -189,6 +189,17 @@ async fn set(s: &UiState, username: &str, banned: bool) -> Response {
     if let Err(e) = crate::graphql::set_ban(&s.app, username, banned).await {
         return failed(&anyhow::anyhow!("{}", e.message));
     }
+    if !banned
+        && let Some(pattern) = s
+            .app
+            .session
+            .engine()
+            .and_then(|e| e.ban_pattern_for(username))
+    {
+        return failed(&anyhow::anyhow!(
+            "{username} is still banned by the pattern {pattern}; remove it on the Bans page"
+        ));
+    }
     let said = if banned {
         format!("Banned {username}")
     } else {

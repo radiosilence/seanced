@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use slsk_engine::{Engine, EngineConfig, Profile, Status};
+use slsk_engine::{Bans, Engine, EngineConfig, Profile, Status};
 use tokio::sync::{Mutex, OnceCell};
 
 use crate::config::Config;
@@ -39,11 +39,61 @@ impl Session {
         })
     }
 
-    /// Push `account`'s bans as the database holds them into the engine.
+    /// Push `account`'s bans as the database holds them, and the
+    /// configured patterns, into the engine.
     pub async fn apply_bans(&self, engine: &Engine, account: &str) -> Result<()> {
         let _held = self.bans.lock().await;
-        engine.set_banned(db::bans(&self.db, account).await?);
+        self.apply_bans_held(engine, account).await
+    }
+
+    async fn apply_bans_held(&self, engine: &Engine, account: &str) -> Result<()> {
+        let names = db::bans(&self.db, account).await?;
+        let patterns = self.ban_patterns(account).await?;
+        // A set that will not build must not lift the deployment's patterns
+        // or the bans by name with it.
+        let bans = Bans::new(names.clone(), &patterns).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "saved ban patterns could not be applied; using the configured ones");
+            Bans::new(names.clone(), &self.cfg.ban_patterns).unwrap_or_else(|_| Bans::names(names))
+        });
+        engine.set_banned(bans);
         Ok(())
+    }
+
+    /// Save `pattern` for `account` and apply it, refused if the patterns
+    /// would no longer build together. Checked and saved under one lock, so
+    /// two patterns saved at once cannot each pass alone.
+    pub async fn save_ban_pattern(
+        &self,
+        engine: &Engine,
+        account: &str,
+        pattern: &str,
+    ) -> Result<()> {
+        let _held = self.bans.lock().await;
+        let mut patterns = self.ban_patterns(account).await?;
+        patterns.push(pattern.to_string());
+        Bans::new([], &patterns)
+            .map_err(|e| anyhow::anyhow!("it cannot be used alongside the other patterns: {e}"))?;
+        db::set_ban_pattern(&self.db, account, pattern, true).await?;
+        self.apply_bans_held(engine, account).await
+    }
+
+    /// The configured patterns, then those saved for `account` that are
+    /// still fit to ban by.
+    pub async fn ban_patterns(&self, account: &str) -> Result<Vec<String>> {
+        let mut patterns = self.cfg.ban_patterns.clone();
+        for p in db::ban_patterns(&self.db, account).await? {
+            match Bans::check_pattern(&p) {
+                Ok(()) => patterns.push(p),
+                Err(e) => tracing::warn!(pattern = %p, error = %e, "skipping a saved ban pattern"),
+            }
+        }
+        Ok(patterns)
+    }
+
+    /// Patterns from the deployment's settings, which the web UI cannot
+    /// remove.
+    pub fn configured_ban_patterns(&self) -> &[String] {
+        &self.cfg.ban_patterns
     }
 
     pub fn engine(&self) -> Option<&Engine> {

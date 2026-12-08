@@ -226,6 +226,8 @@ fn routes(state: UiState) -> Router {
         // Bans
         .route("/bans/add", post(bans::ban))
         .route("/bans/remove", post(bans::unban))
+        .route("/bans/patterns/add", post(bans::ban_pattern))
+        .route("/bans/patterns/remove", post(bans::unban_pattern))
         // Settings
         .route("/settings/slots", post(settings::slots))
         .route("/settings/limits", post(settings::limits))

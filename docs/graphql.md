@@ -28,14 +28,15 @@ fields' descriptions are the reference; this page covers the shape.
   `browse`, `userInfo`), jobs (`jobs`, `job`, `jobTracks`, `compareRelease`,
   `triage`), the library (`libraryAlbums`, `libraryTracks`, `albumArt`,
   `duplicates`, `refilePlan`), activity on the shares (`shareActivity`,
-  `shareLog`, `shareTrends`), transfers, chat, the wishlist and bans.
+  `shareLog`, `shareTrends`), transfers, chat, the wishlist, bans and
+  `banPatterns`.
 - **Mutations** fetch (`grab`, `importUrl`, `downloadFolder`,
   `downloadFiles`), settle jobs (`resolveJob`, `importAsIs`, `approveJob`,
   `nextSource`, `retryJob`, `skipJobFiles`, `finishDownload`, `markScam`),
   correct the library (`reimportAlbums`, `modifyAlbums`, `editTracks`,
   `refile`, `creditArtists`, `enrichLibrary`, `binDuplicates`, `binAlbums`,
   `setAlbumArt`, `removeAlbumArt`), and act on the network (messages, rooms,
-  buddies, bans, wishes, upload slots and limits).
+  buddies, bans and ban patterns, wishes, upload slots and limits).
 
 ## Fetching an album
 

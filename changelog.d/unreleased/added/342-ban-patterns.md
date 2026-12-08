@@ -1,0 +1,1 @@
+- **Ban by pattern.** Regular expressions matched against usernames, case ignored, ban every user whose name matches, for bots whose names follow a scheme. They are saved per account from the Bans page or the `banPattern` mutation, and the deployment can set more in `BAN_PATTERNS` (the Pulumi package's `banPatterns`).

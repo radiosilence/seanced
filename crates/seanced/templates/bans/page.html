@@ -20,5 +20,20 @@
             .detail("They will get nothing more from you.")
     }}
   </form>
+  {% let pattern = kit::Form::post("/bans/patterns/add") %}
+  <form {{ pattern.attrs() }} class="flex flex-wrap items-center gap-2">
+    {{
+        kit::Input::text("pattern")
+            .label("Pattern to ban")
+            .placeholder("^bot\\d+$")
+            .autocomplete("off")
+            .attr("autocapitalize", "off")
+            .attr("spellcheck", "false")
+            .required()
+            .bind("_banpattern")
+            .class("flex-[1_1_12em]")
+    }}
+    {{ pattern.submit(kit::Button::bordered("Ban matching names")) }}
+  </form>
   {{ list }}
 </div>

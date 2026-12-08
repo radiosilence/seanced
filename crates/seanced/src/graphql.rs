@@ -49,6 +49,16 @@ enum SessionState {
     Disconnected,
 }
 
+/// A pattern banning every user whose name it matches, case ignored and
+/// anywhere in the name unless anchored with `^` and `$`.
+#[derive(SimpleObject)]
+pub(crate) struct BanPattern {
+    pub pattern: String,
+    /// Set by the deployment (`BAN_PATTERNS`), so `unbanPattern` cannot
+    /// remove it.
+    pub configured: bool,
+}
+
 #[derive(SimpleObject)]
 struct SessionStatus {
     state: SessionState,
@@ -1175,6 +1185,10 @@ impl Query {
         let engine = app.session.require()?;
         Ok(db::bans(&app.db, &engine.username()).await?)
     }
+
+    async fn ban_patterns(&self, ctx: &Context<'_>) -> Result<Vec<BanPattern>> {
+        Ok(ban_patterns(app(ctx)).await?)
+    }
 }
 
 /// Why albums did not land cleanly over the last `days`, by cause, most
@@ -2297,6 +2311,20 @@ impl Mutation {
         set_ban(app(ctx), &username, false).await
     }
 
+    /// Ban every user whose name matches a regular expression, as `ban`
+    /// bans one: for bots whose names follow a scheme. Matched case ignored
+    /// and anywhere in the name, so anchor it (`^bot\d+$`) to match whole
+    /// names. Kept per account, beside the deployment's `BAN_PATTERNS`.
+    async fn ban_pattern(&self, ctx: &Context<'_>, pattern: String) -> Result<bool> {
+        set_ban_pattern(app(ctx), &pattern, true).await
+    }
+
+    /// Remove a pattern saved for this account. One set in the deployment's
+    /// `BAN_PATTERNS` is removed there; this refuses a pattern not saved.
+    async fn unban_pattern(&self, ctx: &Context<'_>, pattern: String) -> Result<bool> {
+        set_ban_pattern(app(ctx), &pattern, false).await
+    }
+
     /// Mark a job's download as a scam: its peer listed an album and sent
     /// something else. This bans the peer, as `ban` does; stops every job
     /// holding or fetching files from that peer, this one included, and
@@ -2508,6 +2536,56 @@ pub(crate) async fn mark_scam(app: &App, id: Uuid) -> Result<Scam> {
         }
     }
     Ok(Scam { peer, jobs })
+}
+
+/// The deployment's patterns, then those saved for this account.
+pub(crate) async fn ban_patterns(app: &App) -> anyhow::Result<Vec<BanPattern>> {
+    let engine = app.session.require()?;
+    let configured = app.session.configured_ban_patterns();
+    let saved = db::ban_patterns(&app.db, &engine.username()).await?;
+    Ok(configured
+        .iter()
+        .map(|p| BanPattern {
+            pattern: p.clone(),
+            configured: true,
+        })
+        .chain(saved.into_iter().map(|pattern| BanPattern {
+            pattern,
+            configured: false,
+        }))
+        .collect())
+}
+
+pub(crate) async fn set_ban_pattern(app: &App, pattern: &str, banned: bool) -> Result<bool> {
+    let pattern = pattern.trim();
+    if pattern.is_empty() {
+        return Err(Error::new("the pattern is empty"));
+    }
+    let engine = app.session.require()?;
+    let account = engine.username();
+    if !banned {
+        if !db::set_ban_pattern(&app.db, &account, pattern, false).await? {
+            return Err(Error::new("no such pattern is saved"));
+        }
+        app.session.apply_bans(engine, &account).await?;
+        return Ok(true);
+    }
+    if app
+        .session
+        .configured_ban_patterns()
+        .iter()
+        .any(|p| p == pattern)
+    {
+        return Err(Error::new(
+            "that pattern is already set by the deployment's BAN_PATTERNS",
+        ));
+    }
+    slsk_engine::Bans::check_pattern(pattern).map_err(Error::new)?;
+    app.session
+        .save_ban_pattern(engine, &account, pattern)
+        .await
+        .map_err(|e| Error::new(format!("{e:#}")))?;
+    Ok(true)
 }
 
 pub(crate) async fn set_ban(app: &App, username: &str, banned: bool) -> Result<bool> {

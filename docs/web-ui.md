@@ -120,3 +120,13 @@ kept as a JPEG, since it travels whole in every answer to a peer who asks.
 A peer can be banned from the Bans page or wherever it is shown: its profile,
 its shares, a job's page and a search result. A banned peer is not served,
 and is never taken as a source.
+
+Bots on the network often take names from a scheme, a word and a run of
+digits, faster than they can be banned one at a time. The Bans page also
+bans by pattern: a regular expression matched against every name, case
+ignored, so `^bot\d+$` bans `bot123` and `BOT9` but not `robot123x`. Patterns
+saved here are kept per account; those the deployment sets in `BAN_PATTERNS`
+are listed beside them and removed there. A pattern that would match every name,
+such as `.`, `\w` or `bot|` with its alternative left empty, is refused. A
+peer banned by a pattern shows as banned wherever it is named; Unban there
+says which pattern holds it, since only removing the pattern lifts it.

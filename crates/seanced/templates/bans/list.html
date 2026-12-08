@@ -7,5 +7,13 @@
           <li><a class="min-w-0 flex-[1_1_60%] truncate" href="{{ crate::web::profile_href(b) }}">{{ b }}</a>{{ kit::Button::bordered("Unban").post(crate::web::row_url("/bans/remove", "username", b)) }}</li>
         {% endfor %}
       </ul>
+      <h3>Patterns</h3>
+      <p class="text-meta text-muted">Bans everyone whose name matches a regular expression, case ignored. A pattern matches anywhere in a name unless anchored, as in <code>^bot\d+$</code>.</p>
+      {% if patterns.is_empty() %}{{ kit::Empty::new("No patterns.") }}{% endif %}
+      <ul class="rows">
+        {% for p in patterns %}
+          <li><code class="min-w-0 flex-[1_1_60%] truncate">{{ p.pattern }}</code>{% if p.configured %}<span class="text-meta text-muted">set in BAN_PATTERNS</span>{% else %}{{ kit::Button::bordered("Remove").post(crate::web::row_url("/bans/patterns/remove", "pattern", p.pattern)) }}{% endif %}</li>
+        {% endfor %}
+      </ul>
   {% endmatch %}
 </div>
