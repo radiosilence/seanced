@@ -26,6 +26,9 @@ permissions:
   contents: read
 
 env:
+  # A task runs with the tools its job installed, never installing the rest
+  # of mise.toml on the way.
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
   CARGO_TERM_COLOR: always
   IMAGE: ghcr.io/${{ github.repository }}
 
@@ -34,7 +37,7 @@ env:
 # group of its own and is never cancelled, and nor is a manual run, which is
 # how a failed release is retried. The group is chosen before any job runs, so
 # it cannot ask `changes`: a push may release when its head commit is titled
-# `release: ` (as `just release` names its pull request) or changes the
+# `release: ` (as `mise run release` names its pull request) or changes the
 # seanced crate's manifest, where the version lives.
 concurrency:
   group: "ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id) || (startsWith(github.event.head_commit.message, 'release: ') || contains(github.event.head_commit.modified, 'crates/seanced/Cargo.toml')) && format('release-{0}', github.sha) || 'main' }}"
@@ -145,10 +148,10 @@ jobs:
             # The compiled stylesheet: its sources, everything Tailwind reads
             # class names from, the output itself, the recipe and tool pin
             # that build it, and Cargo.lock, which names the koan-kit-web
-            # release whose stylesheet it imports. The justfile and mise.toml
+            # release whose stylesheet it imports. The mise-tasks/ and mise.toml
             # reach no other job: the Rust and Node jobs install their
             # toolchains themselves.
-            touches '^crates/seanced/(styles|templates|src|assets)/|^justfile$|^mise\.toml$|^Cargo\.lock$|^\.github/' || web=false
+            touches '^crates/seanced/(styles|templates|src|assets)/|^mise-tasks/|^mise\.toml$|^Cargo\.lock$|^\.github/' || web=false
             touches '^deploy/pulumi/|^\.github/' || package=false
             # The static binaries and the image that copies them in. The Rust
             # jobs already check the code, so a pull request builds these
@@ -354,7 +357,7 @@ jobs:
       - run: npm run check
       - run: npm run build
 
-  # CHANGELOG.md is generated from changelog.d/ (scripts/changelog.py). A pull
+  # CHANGELOG.md is generated from changelog.d/ (mise-tasks/changelog/_default). A pull
   # request adds fragments without regenerating it, so only its fragments and
   # the released versions are checked; one that writes CHANGELOG.md, as a
   # release does, must write exactly what the fragments make. Every change
@@ -367,14 +370,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      - run: python3 -m unittest scripts/test_changelog.py
+      - run: mise-tasks/changelog/test
       - env:
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" = "pull_request" ] && git diff --name-only HEAD^1 HEAD | grep -x CHANGELOG.md >/dev/null; then
-            python3 scripts/changelog.py --check
+            mise-tasks/changelog/_default --check
           else
-            python3 scripts/changelog.py --lint
+            mise-tasks/changelog/_default --lint
           fi
 
   # The web UI's stylesheet is compiled by Tailwind and committed, since the
@@ -393,8 +396,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: just node rust github:tailwindlabs/tailwindcss
-      - run: just css
+          install_args: node rust github:tailwindlabs/tailwindcss
+      - run: mise run web:css
       - name: Compiled stylesheet matches its sources
         run: git diff --exit-code crates/seanced/assets/app.css
 
@@ -411,8 +414,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: just node
-      - run: just versions
+          install_args: node
+      - run: mise run versions
 
   # The static binary, in release, once per architecture: the image copies
   # it in and a release attaches the same tarball, for hosts without

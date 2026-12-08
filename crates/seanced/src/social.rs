@@ -111,7 +111,6 @@ const FILLER: &[&str] = &[
     "exactly",
     "this",
     "only",
-    "just",
     "chat",
 ];
 /// What follows an unquoted answer for it to count: `type download in this chat`.

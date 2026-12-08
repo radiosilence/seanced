@@ -10,7 +10,7 @@ are no comparative figures here.
 - **Build:** séanced 0.30.8, `cargo build --release`.
 - **Library:** 210,000 files in 15,000 album folders under 3,000 artists
   (195,000 FLAC tracks and 15,000 covers), written by
-  `scripts/bench-library.py ROOT 3000 5 13`. The files are sparse and hold no
+  `mise run bench-library ROOT 3000 5 13`. The files are sparse and hold no
   audio: their sizes are realistic, but nothing can read their headers or
   tags. The share scan's walk and index are therefore measured, while reading
   audio headers and tags is not, since it fails at once on these files.
@@ -63,7 +63,7 @@ this machine, the same way on two runs
 ```sh
 cargo build --release -p seanced --bin seanced --example dev_network --example bench_peer
 mkdir -p /tmp/bench/empty
-scripts/bench-library.py /tmp/bench/music 3000 5 13 > /tmp/bench/queries.txt
+mise run bench-library /tmp/bench/music 3000 5 13 > /tmp/bench/queries.txt
 target/release/examples/dev_network 127.0.0.1:22431 /tmp/bench/empty /tmp/bench/network &
 # séanced as in the README, with SLSK_SERVER=127.0.0.1:22431, SLSK_USERNAME=bench-sharer, SLSK_PASSWORD=bench,
 # LIBRARY_DIR=/tmp/bench/music and STATE_DIR=/tmp/bench/state

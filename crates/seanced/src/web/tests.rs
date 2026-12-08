@@ -1119,7 +1119,7 @@ mod profile {
 }
 
 /// The committed stylesheet asks for the font beside it by the hash of the
-/// one koan-kit-web serves there, so a kit bump without `just css` fails.
+/// one koan-kit-web serves there, so a kit bump without `mise run web:css` fails.
 #[test]
 fn the_stylesheet_names_the_font_the_kit_serves() {
     assert!(include_str!("../../assets/app.css").contains(&kit::font::url("app.css")));

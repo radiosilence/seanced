@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Format the Rust and the templates"
+#
+# Format the Rust and the templates. The template directory is named because the gitignored kit link under styles/
+# holds the kit's own templates.
+set -euo pipefail
+cargo fmt --all
+askama-analyzer fmt crates/seanced/templates
