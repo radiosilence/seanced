@@ -1942,13 +1942,12 @@ pub fn in_formats(albums: &[Album]) -> HashSet<String> {
         Value::Text(s) => Some(s),
         Value::Number(n) => Some(format!("{n:.0}")),
     };
-    let mut groups: HashMap<(String, String), Vec<(&Album, String, HashSet<String>)>> =
-        HashMap::new();
+    let mut groups = HashMap::<_, Vec<_>>::new();
     for a in albums {
         let (Some(artist), Some(title)) = (text(a, "albumartist"), text(a, "album")) else {
             continue;
         };
-        let titles = a
+        let titles: HashSet<String> = a
             .items
             .iter()
             .filter_map(|i| i.track.title.as_deref())
