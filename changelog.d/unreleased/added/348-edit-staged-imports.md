@@ -1,0 +1,1 @@
+- **A job in review can be corrected and matched again.** `editJobTracks` fixes the tags of its files before matching, and `skipJobFiles` deletes files that do not belong once the download is over, so a misnumbered bonus disc or a folder holding the album twice no longer has to be fetched again or filed by its own tags.
