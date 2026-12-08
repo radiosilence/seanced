@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+#MISE description="What CI checks, short of the audit and the release builds"
+#
+# What CI checks, short of the audit and the release builds: format (Rust and
+# templates), lint with warnings as errors, tests, the Pulumi package, the
+# compiled stylesheet, the changelog fragments and the one version number.
+set -euo pipefail
+actionlint
+git diff --quiet Cargo.lock || { echo 'Cargo.lock has uncommitted changes'; exit 1; }
+cargo fmt --all -- --check
+askama-analyzer fmt --check crates/seanced/templates
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+(cd deploy/pulumi && npm run -s check && npm run -s build)
+mise run css:fresh
+mise-tasks/changelog/test
+mise-tasks/changelog/_default --lint
+mise run versions

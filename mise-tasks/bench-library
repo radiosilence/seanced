@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+#MISE description="Write a synthetic music library for docs/benchmarks.md"
+#MISE hide=true
 """Write a synthetic music library for docs/benchmarks.md.
 
 ROOT gets ARTISTS artist folders, each holding ALBUMS album folders of TRACKS
@@ -7,7 +9,7 @@ The files are sparse, with sizes typical of FLAC tracks and covers, so the
 library takes almost no disk; they carry no audio, so nothing can read their
 tags or headers. Prints a few "artist album" queries that name one album each.
 
-    scripts/bench-library.py ROOT ARTISTS ALBUMS TRACKS
+    mise-tasks/bench-library ROOT ARTISTS ALBUMS TRACKS
 """
 
 import os

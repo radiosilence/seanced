@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Compile the web UI's stylesheet from crates/seanced/styles/ and the kit's source"
+#MISE depends=["kit:check"]
+#
+# Compile the web UI's stylesheet from crates/seanced/styles/ and the kit's source. Committed because the server
+# embeds it; the server serves the kit's typeface from the crate. CI fails a build where the stylesheet is stale.
+set -euo pipefail
+tailwindcss --optimize --input crates/seanced/styles/app.css --output crates/seanced/assets/app.css

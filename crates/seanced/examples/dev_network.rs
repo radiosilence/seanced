@@ -1,6 +1,6 @@
 //! A Soulseek network on this machine for working on the web UI: the test
 //! server on a fixed address and one peer sharing a folder, so searches
-//! answer and downloads run. `just dev` starts it beside the service.
+//! answer and downloads run. `mise run dev` starts it beside the service.
 //!
 //! cargo run -p seanced --example dev_network -- <address> <share dir> <state dir>
 

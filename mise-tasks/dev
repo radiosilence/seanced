@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+#MISE description="Run the service on http://127.0.0.1:8090"
 # Run the service against a Soulseek network on this machine, with dummy
 # albums in the library and on one sharing peer, and rebuild it when its
 # sources change. Everything lives under .dev/; delete it to start afresh.

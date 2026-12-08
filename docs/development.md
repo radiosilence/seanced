@@ -21,8 +21,8 @@ The Pulumi package that deploys it is in `deploy/pulumi` and documented in
 
 ```sh
 cargo test --workspace
-just check   # what CI checks bar the audit and release builds
-just fast    # what the pre-push hook runs
+mise run check   # what CI checks bar the audit and release builds
+mise run fast    # what the pre-push hook runs
 ```
 
 The network tests run real engines against `slsk-testserver` over loopback,
@@ -30,7 +30,7 @@ so nothing outside cargo is needed.
 
 ## Running it locally
 
-`just dev` runs the service on http://127.0.0.1:8090 (`DEV_PORT` moves it, and
+`mise run dev` runs the service on http://127.0.0.1:8090 (`DEV_PORT` moves it, and
 `DEV_NETWORK` its Soulseek network, so two checkouts can run side by side)
 against the same test server, with no sign-in, so the web UI can be worked on
 without a Soulseek account. It writes a few short FLACs of noise with ffmpeg
@@ -38,7 +38,7 @@ into a library and onto one sharing peer, `dev-sharer`, so the library has
 albums and a search for "fetch me" or "debut" finds something to download.
 watchexec rebuilds and restarts the service when anything under
 `crates/seanced` changes; a template whose classes changed still needs
-`just css`. Everything lives in `.dev/`, which can be deleted to start again.
+`mise run web:css`. Everything lives in `.dev/`, which can be deleted to start again.
 
 ## The web UI's markup and stylesheet
 
@@ -65,8 +65,8 @@ all.
 
 Layout is Tailwind v4 utilities in the templates, and `crates/seanced/styles/`
 holds only what is séanced's own. The kit removes Tailwind's palette, radii,
-shadows and type sizes, so such a class compiles to nothing; `just kit-check`
-reports any in the templates or `src/`, and CI fails on one. `just css` finds
+shadows and type sizes, so such a class compiles to nothing; `mise run kit:check`
+reports any in the templates or `src/`, and CI fails on one. `mise run web:css` finds
 the kit crate's source through `cargo metadata`, so the stylesheet comes from
 the same kit release as the markup, links it as `styles/kit`, runs kit-check,
 and compiles the sources with the tailwindcss CLI pinned in `mise.toml` into

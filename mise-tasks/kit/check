@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#MISE description="Fail on markup outside the kōan web kit"
+#MISE depends=["kit"]
+#
+# Fail on markup outside the kōan web kit: rounded corners, shadows, Tailwind's palette and type sizes, inline styles.
+# Most compile to nothing, so a leftover silently loses its look. A deliberate exception carries `kit: raw` and why.
+set -euo pipefail
+node crates/seanced/styles/kit/kit-check.mjs crates/seanced/templates crates/seanced/src

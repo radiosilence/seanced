@@ -2,6 +2,6 @@
 .env
 /node_modules
 /.npmrc.auth
-# The link `just kit` makes to koan-kit-web's source.
+# The link `mise run kit` makes to koan-kit-web's source.
 /crates/seanced/styles/kit
 /.dev
