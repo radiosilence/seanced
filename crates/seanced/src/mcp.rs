@@ -127,7 +127,11 @@ impl ServerHandler for SeancedMcp {
                  whose titles and lengths line up and differs only in how the artist is credited is right: \
                  `resolveJob`. Missing tracks or lossy tracks mean a bad copy: `nextSource` while `alternates` > 0. \
                  A release MusicBrainz lacks, with sensible tags, is `importAsIs`; pass `edits` to correct a wrong \
-                 album name, artist, title or track number first (file names as `jobTracks` gives them). Decide the \
+                 album name, artist, title or track number first (file names as `jobTracks` gives them). When the \
+                 right release is a candidate but `compareRelease` pairs files with the wrong tracks because their \
+                 numbers mislead (a bonus disc tagged as disc 1), `editJobTracks(id, edits)` corrects the tags and \
+                 matches again. A finished folder holding extra files (the album twice, an unrelated track) is \
+                 trimmed with `skipJobFiles(id, paths)`, which deletes them and matches the rest again. Decide the \
                  clear cases yourself, ask about the rest, and tell the user what you did and why.\n\n\
                  A job in `suspect` downloaded fine but its spectrum says the \"lossless\" files came from a lossy \
                  source, or were upsampled; `error` says why and `analysis` has the per-track evidence. Tell the \

@@ -32,7 +32,8 @@ fields' descriptions are the reference; this page covers the shape.
   `banPatterns`.
 - **Mutations** fetch (`grab`, `importUrl`, `downloadFolder`,
   `downloadFiles`), settle jobs (`resolveJob`, `importAsIs`, `approveJob`,
-  `nextSource`, `retryJob`, `skipJobFiles`, `finishDownload`, `markScam`),
+  `nextSource`, `retryJob`, `skipJobFiles`, `editJobTracks`, `finishDownload`,
+  `markScam`),
   correct the library (`reimportAlbums`, `modifyAlbums`, `editTracks`,
   `refile`, `creditArtists`, `enrichLibrary`, `binDuplicates`, `binAlbums`,
   `setAlbumArt`, `removeAlbumArt`), and act on the network (messages, rooms,
