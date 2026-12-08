@@ -42,9 +42,14 @@ impl Bans {
         }
     }
 
-    /// Whether `pattern` is one [`Bans::new`] accepts, and if not, why.
-    pub fn check_pattern(pattern: &str) -> Result<(), regex::Error> {
-        Self::new([], &[pattern.to_string()]).map(drop)
+    /// Whether `pattern` is fit to ban by, and if not, why. A pattern that
+    /// matches the empty string matches every name, and is refused.
+    pub fn check_pattern(pattern: &str) -> Result<(), String> {
+        let bans = Self::new([], &[pattern.to_string()]).map_err(|e| e.to_string())?;
+        if bans.patterns.is_match("") {
+            return Err("it matches every name".into());
+        }
+        Ok(())
     }
 
     pub fn contains(&self, username: &str) -> bool {
@@ -69,5 +74,12 @@ mod tests {
     fn refuses_a_malformed_pattern() {
         assert!(Bans::check_pattern("bot[").is_err());
         assert!(Bans::check_pattern("^bot").is_ok());
+    }
+
+    #[test]
+    fn refuses_a_pattern_matching_every_name() {
+        assert!(Bans::check_pattern("^bot\\d+|").is_err());
+        assert!(Bans::check_pattern("x?").is_err());
+        assert!(Bans::check_pattern(".*").is_err());
     }
 }

@@ -43,12 +43,28 @@ impl Session {
     /// configured patterns, into the engine.
     pub async fn apply_bans(&self, engine: &Engine, account: &str) -> Result<()> {
         let _held = self.bans.lock().await;
-        let mut patterns = self.cfg.ban_patterns.clone();
-        patterns.extend(db::ban_patterns(&self.db, account).await?);
-        let bans = Bans::new(db::bans(&self.db, account).await?, &patterns)
-            .context("a saved ban pattern is not valid")?;
+        let names = db::bans(&self.db, account).await?;
+        let patterns = self.ban_patterns(account).await?;
+        // A set that will not build must not lift the bans by name with it.
+        let bans = Bans::new(names.clone(), &patterns).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "ban patterns could not be applied; banning by name only");
+            Bans::names(names)
+        });
         engine.set_banned(bans);
         Ok(())
+    }
+
+    /// The configured patterns, then those saved for `account` that are
+    /// still fit to ban by.
+    pub async fn ban_patterns(&self, account: &str) -> Result<Vec<String>> {
+        let mut patterns = self.cfg.ban_patterns.clone();
+        for p in db::ban_patterns(&self.db, account).await? {
+            match Bans::check_pattern(&p) {
+                Ok(()) => patterns.push(p),
+                Err(e) => tracing::warn!(pattern = %p, error = %e, "skipping a saved ban pattern"),
+            }
+        }
+        Ok(patterns)
     }
 
     /// Patterns from the deployment's settings, which the web UI cannot

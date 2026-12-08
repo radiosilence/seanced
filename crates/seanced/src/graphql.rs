@@ -2559,21 +2559,33 @@ pub(crate) async fn set_ban_pattern(app: &App, pattern: &str, banned: bool) -> R
     if pattern.is_empty() {
         return Err(Error::new("the pattern is empty"));
     }
-    if banned {
-        slsk_engine::Bans::check_pattern(pattern).map_err(|e| Error::new(e.to_string()))?;
-    } else if app
+    if app
         .session
         .configured_ban_patterns()
         .iter()
         .any(|p| p == pattern)
     {
         return Err(Error::new(
-            "that pattern is set by the deployment's BAN_PATTERNS, so it is removed there",
+            "that pattern is set by the deployment's BAN_PATTERNS, and is changed there",
         ));
     }
     let engine = app.session.require()?;
     let account = engine.username();
-    db::set_ban_pattern(&app.db, &account, pattern, banned).await?;
+    if banned {
+        slsk_engine::Bans::check_pattern(pattern).map_err(Error::new)?;
+        // Built with the others before it is saved: a set that will not
+        // build would otherwise be saved and fail every login after.
+        let mut patterns = app.session.ban_patterns(&account).await?;
+        patterns.push(pattern.to_string());
+        slsk_engine::Bans::new([], &patterns).map_err(|e| {
+            Error::new(format!(
+                "it cannot be used alongside the other patterns: {e}"
+            ))
+        })?;
+    }
+    if !db::set_ban_pattern(&app.db, &account, pattern, banned).await? && !banned {
+        return Err(Error::new("no such pattern is saved"));
+    }
     app.session.apply_bans(engine, &account).await?;
     Ok(true)
 }

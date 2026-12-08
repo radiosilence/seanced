@@ -928,18 +928,16 @@ pub async fn ban_patterns(db: &Db, account: &str) -> Result<Vec<String>> {
     .await
 }
 
-pub async fn set_ban_pattern(db: &Db, account: &str, pattern: &str, banned: bool) -> Result<()> {
+/// Whether a row was added or removed.
+pub async fn set_ban_pattern(db: &Db, account: &str, pattern: &str, banned: bool) -> Result<bool> {
     let q = if banned {
         "INSERT INTO ban_patterns (account, pattern) VALUES (?1, ?2) ON CONFLICT DO NOTHING"
     } else {
         "DELETE FROM ban_patterns WHERE account = ?1 AND pattern = ?2"
     };
     let (account, pattern) = (account.to_string(), pattern.to_string());
-    db.run(move |c| {
-        c.execute(q, params![account, pattern])?;
-        Ok(())
-    })
-    .await
+    db.run(move |c| Ok(c.execute(q, params![account, pattern])? > 0))
+        .await
 }
 
 /// A search open as a tab on the Search page.

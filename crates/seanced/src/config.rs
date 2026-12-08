@@ -218,7 +218,7 @@ impl Config {
                 .map(|p| {
                     slsk_engine::Bans::check_pattern(p)
                         .map(|()| p.to_string())
-                        .with_context(|| format!("BAN_PATTERNS: {p:?} is not a valid pattern"))
+                        .map_err(|e| anyhow::anyhow!("BAN_PATTERNS: {p:?} is refused: {e}"))
                 })
                 .collect::<Result<_>>()?,
             description: v.or(
@@ -261,5 +261,6 @@ mod tests {
     fn a_malformed_ban_pattern_fails_startup() {
         let e = with_patterns("^bot\nbot[").err().unwrap();
         assert!(format!("{e:#}").contains("bot["), "{e:#}");
+        assert!(with_patterns("^bot\\d+|").is_err());
     }
 }
