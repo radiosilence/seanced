@@ -23,9 +23,12 @@ use card::{Card, Lazy};
 
 pub(in crate::web) struct Downloads;
 
-/// The Downloads address once drew searches, at `/?q=…`.
+/// The Downloads address: the words narrowing the jobs done with. It once
+/// drew searches too, at `/?q=…`.
 #[derive(serde::Deserialize, Default)]
 pub(in crate::web) struct DownloadsQuery {
+    #[serde(default)]
+    pub(in crate::web) filter: String,
     #[serde(default)]
     q: String,
     #[serde(default)]
@@ -37,6 +40,8 @@ pub(in crate::web) struct DownloadsQuery {
 struct DownloadsPage {
     live: Html,
     settled: Html,
+    any_settled: bool,
+    filter: String,
 }
 
 impl Page for Downloads {
@@ -51,11 +56,13 @@ impl Page for Downloads {
                 &[("q", &q.q), ("lossless", &q.lossless)],
             )));
         }
-        let settled = Settled::newest(&s.app, crate::web::PAGE).await;
-        let live = Live::of(&s.app, crate::web::PAGE, "", !settled.jobs.is_empty()).await;
+        let settled = Settled::newest(&s.app, crate::web::PAGE, &q.filter).await;
+        let live = Live::of(&s.app, crate::web::PAGE, "", settled.any()).await;
         Ok(Body::of(&DownloadsPage {
             live: live.draw(),
             settled: settled.draw(),
+            any_settled: settled.any(),
+            filter: q.filter.trim().to_string(),
         }))
     }
 }
@@ -107,23 +114,41 @@ pub(in crate::web) struct Settled {
     more: bool,
     /// The database did not answer, so this is not the list as it stands.
     pub(in crate::web) failed: bool,
+    /// The words the list is narrowed to.
+    filter: String,
+    /// Some job is done with, whether or not the filter shows it.
+    exists: bool,
 }
 
 impl Settled {
-    pub(in crate::web) async fn newest(app: &App, shown: i64) -> Self {
+    pub(in crate::web) async fn newest(app: &App, shown: i64, filter: &str) -> Self {
         let shown = shown.clamp(1, MOST);
-        let read = crate::db::settled_jobs(&app.db, shown + 1)
+        let filter = filter.trim();
+        let read = crate::db::settled_jobs(&app.db, shown + 1, filter)
             .await
             .inspect_err(|e| tracing::warn!(error = %e, "could not list settled jobs"));
         let failed = read.is_err();
         let mut jobs = read.unwrap_or_default();
         let more = shown < MOST && jobs.len() as i64 > shown;
         jobs.truncate(shown as usize);
+        let exists = !jobs.is_empty()
+            || (!filter.is_empty()
+                && crate::db::settled_jobs(&app.db, 1, "")
+                    .await
+                    .is_ok_and(|j| !j.is_empty()));
         Self {
             jobs: jobs.into_iter().map(Done::from).collect(),
             more,
             failed,
+            filter: filter.to_string(),
+            exists,
         }
+    }
+
+    /// Some job is done with, for the line an empty page shows and the
+    /// filter's box: one the filter hides counts too.
+    pub(in crate::web) fn any(&self) -> bool {
+        self.exists
     }
 
     fn page(&self) -> i64 {

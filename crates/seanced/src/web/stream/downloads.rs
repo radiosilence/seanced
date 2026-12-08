@@ -15,7 +15,7 @@ use tokio::time::Instant;
 use super::{Changed, Live, Shown};
 use crate::live::Topic;
 use crate::web::page::Tab;
-use crate::web::page::downloads::{Live as Jobs, Settled};
+use crate::web::page::downloads::{DownloadsQuery, Live as Jobs, Settled};
 use crate::web::{Draw, UiState};
 use askama_datastar::Last;
 
@@ -25,6 +25,8 @@ const CARD_EVERY: Duration = Duration::from_secs(1);
 
 pub(in crate::web) struct Downloads {
     shown: Shown,
+    /// The words the jobs done with are narrowed to.
+    filter: String,
     settled: Option<Settled>,
     /// The list's shape as last sent, and the list itself.
     shape: String,
@@ -42,6 +44,7 @@ impl Live for Downloads {
 
     async fn open(_: &crate::web::UiState, shown: Shown) -> Self {
         Self {
+            filter: shown.view::<DownloadsQuery>().filter,
             shown,
             settled: None,
             shape: String::new(),
@@ -57,7 +60,7 @@ impl Live for Downloads {
         self.failed = false;
         let jobs = c.topic(Topic::Jobs);
         if jobs {
-            let settled = Settled::newest(&s.app, self.shown.jobs).await;
+            let settled = Settled::newest(&s.app, self.shown.jobs, &self.filter).await;
             self.failed |= settled.failed;
             if self.settled.as_ref() != Some(&settled) {
                 events.push(settled.draw().patch().into());
@@ -73,9 +76,9 @@ impl Live for Downloads {
             Some(settled) => settled,
             None => self
                 .settled
-                .insert(Settled::newest(&s.app, self.shown.jobs).await),
+                .insert(Settled::newest(&s.app, self.shown.jobs, &self.filter).await),
         };
-        let any_settled = !settled.jobs.is_empty();
+        let any_settled = settled.any();
         let live = Jobs::of(&s.app, self.shown.jobs, &self.shown.files, any_settled).await;
         self.failed |= live.failed;
         let now = Instant::now();

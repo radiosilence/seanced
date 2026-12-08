@@ -7,7 +7,7 @@ use axum::response::Response;
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::RawStr;
 
-use super::{Body, Page, Tab};
+use super::{Body, Page, Tab, View};
 use crate::App;
 use crate::graphql::Transfer;
 use crate::web::{Draw, MOST, UiState, place_url};
@@ -19,17 +19,28 @@ pub(in crate::web) struct Uploads;
 struct UploadsPage {
     peers: Html,
     history: Html,
+    filter: String,
+}
+
+/// The Uploads address: the words narrowing the history.
+#[derive(serde::Deserialize, Default)]
+pub(in crate::web) struct UploadsQuery {
+    #[serde(default)]
+    pub(in crate::web) filter: String,
 }
 
 impl Page for Uploads {
     const TAB: Tab = Tab::Uploads;
     const STREAM: &'static str = "/stream/uploads";
-    type Args = ();
+    type Args = View<UploadsQuery>;
 
-    async fn body(s: &UiState, (): ()) -> anyhow::Result<Body> {
+    async fn body(s: &UiState, View(q): View<UploadsQuery>) -> anyhow::Result<Body> {
         Ok(Body::of(&UploadsPage {
             peers: Peers::now(&s.app).draw(),
-            history: History::newest(&s.app, crate::web::PAGE).await.draw(),
+            history: History::newest(&s.app, crate::web::PAGE, &q.filter)
+                .await
+                .draw(),
+            filter: q.filter.trim().to_string(),
         }))
     }
 }
@@ -134,11 +145,15 @@ pub(in crate::web) struct History {
     /// Completed uploads today and this week: (files, bytes).
     today: (i64, i64),
     week: (i64, i64),
+    /// The words the history is narrowed to.
+    filter: String,
 }
 
 impl History {
-    /// The newest `shown` uploads finished.
-    pub(in crate::web) async fn newest(app: &App, shown: i64) -> Self {
+    /// The newest `shown` uploads finished whose peer or file holds every
+    /// word of `filter`.
+    pub(in crate::web) async fn newest(app: &App, shown: i64, filter: &str) -> Self {
+        let filter = filter.trim();
         let now = chrono::Utc::now();
         let midnight = now
             .date_naive()
@@ -146,7 +161,7 @@ impl History {
             .map(|t| t.and_utc())
             .unwrap_or(now);
         let shown = shown.clamp(1, MOST);
-        let mut history = crate::db::recent_uploads(&app.db, shown + 1)
+        let mut history = crate::db::recent_uploads(&app.db, shown + 1, filter)
             .await
             .inspect_err(|e| tracing::warn!(error = %e, "could not read upload history"))
             .unwrap_or_default();
@@ -161,6 +176,7 @@ impl History {
             more,
             today,
             week,
+            filter: filter.to_string(),
         }
     }
 

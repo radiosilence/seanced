@@ -904,7 +904,40 @@ mod browse {
             username: "u".into(),
             at: at.as_bytes().to_vec(),
             open: open.iter().map(|o| o.as_bytes().to_vec()).collect(),
+            filter: String::new(),
         }
+    }
+
+    #[test]
+    fn a_filter_finds_the_shallowest_folder_or_the_file_holding_every_word() {
+        let dirs = vec![
+            dir("@@music\\Aphex Twin\\Drukqs\\CD1", 2),
+            dir("@@music\\Aphex Twin\\Drukqs\\CD2", 2),
+            dir("@@music\\Aphex Twin\\Selected", 3),
+            dir("@@music\\Autechre", 4),
+        ];
+        let names = |p: &Place| {
+            let (hits, total) = found(p, &dirs);
+            let names: Vec<String> = hits
+                .iter()
+                .map(|h| match h {
+                    Hit::Folder(f) => format!("dir {}", f.name),
+                    Hit::File(f) => format!("file {}", f.name),
+                })
+                .collect();
+            (names, total)
+        };
+        let mut p = place("@@music", &[]);
+        p.filter = "aphex DRUKQS".into();
+        assert_eq!(names(&p), (vec!["dir Aphex Twin / Drukqs".into()], 1));
+        p.filter = "autechre 3.flac".into();
+        assert_eq!(names(&p), (vec!["file 3.flac".into()], 1));
+        // The open folder's own name is not matched, only what is under it.
+        p.filter = "music".into();
+        assert_eq!(names(&p).1, 0);
+        // Going to a folder drops the filter.
+        assert!(reread(&p.go(b"@@music\\Autechre")).filter.is_empty());
+        assert_eq!(reread(&p.href()).filter, "music");
     }
 
     fn query(href: &str) -> BrowseQuery {
