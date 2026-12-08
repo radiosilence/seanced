@@ -3048,7 +3048,7 @@ pub(crate) fn common_folder<S: AsRef<str>>(paths: impl IntoIterator<Item = S>) -
 /// already read as edited are left out. A disc moved past the disc total
 /// the file carries clears that total, which would otherwise contradict it.
 fn staged_changes(
-    dir: &Path,
+    dir: &std::path::Path,
     tracks: &[sift::meta::Track],
     edits: &sift::Edits,
 ) -> Result<Vec<(PathBuf, Vec<sift::meta::Change>)>> {

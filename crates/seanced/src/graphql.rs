@@ -2275,7 +2275,11 @@ impl Mutation {
     /// it against MusicBrainz again: for files whose disc or track numbers
     /// or titles lead the tagger to the wrong tracks, such as a bonus disc
     /// ripped as disc 1. Fields as for `importAsIs`, each `file` as
-    /// `jobTracks` names it; an empty string clears a field. Unlike
+    /// `jobTracks` names it, or by its path in the job (`CD2/01.flac`)
+    /// when two files share a name, which is refused, listing the paths;
+    /// an empty string clears a field. A disc moved past the file's disc
+    /// total clears the total. Every file is checked writable before any
+    /// is edited. Unlike
     /// `importAsIs`, the files are then matched, not filed as tagged.
     /// Answers at once with the job `importing`; poll `job(id)` for the
     /// outcome.
