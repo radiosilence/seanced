@@ -1,0 +1,1 @@
+- **Bonus discs ripped on their own match their release.** Files numbered from 1 that belong to a later disc are paired by title rather than with the first disc's tracks (sift 0.16.6).
