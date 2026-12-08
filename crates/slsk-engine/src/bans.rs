@@ -43,10 +43,22 @@ impl Bans {
     }
 
     /// Whether `pattern` is fit to ban by, and if not, why. A pattern that
-    /// matches the empty string matches every name, and is refused.
+    /// matches every one of a spread of ordinary names (`.`, `\w`, or one
+    /// matching the empty string, as a stray `|` does) would ban the whole
+    /// network, and is refused.
     pub fn check_pattern(pattern: &str) -> Result<(), String> {
+        const ORDINARY: [&str; 8] = [
+            "alice",
+            "Bob_42",
+            "dj-shadow",
+            "music lover",
+            "x",
+            "ZZZ",
+            "fan1987",
+            "beat.junkie",
+        ];
         let bans = Self::new([], &[pattern.to_string()]).map_err(|e| e.to_string())?;
-        if bans.patterns.is_match("") {
+        if bans.patterns.is_match("") || ORDINARY.iter().all(|n| bans.patterns.is_match(n)) {
             return Err("it matches every name".into());
         }
         Ok(())
@@ -54,6 +66,12 @@ impl Bans {
 
     pub fn contains(&self, username: &str) -> bool {
         self.names.contains(&username.to_lowercase()) || self.patterns.is_match(username)
+    }
+
+    /// The first pattern `username` matches, if any.
+    pub fn pattern_for(&self, username: &str) -> Option<&str> {
+        let i = self.patterns.matches(username).into_iter().next()?;
+        Some(&self.patterns.patterns()[i])
     }
 }
 
@@ -81,5 +99,17 @@ mod tests {
         assert!(Bans::check_pattern("^bot\\d+|").is_err());
         assert!(Bans::check_pattern("x?").is_err());
         assert!(Bans::check_pattern(".*").is_err());
+        assert!(Bans::check_pattern(".").is_err());
+        assert!(Bans::check_pattern(r"\w").is_err());
+        assert!(Bans::check_pattern("[a-z0-9]").is_err());
+        assert!(Bans::check_pattern(r"\S").is_err());
+        assert!(Bans::check_pattern(r"\d{4}$").is_ok());
+    }
+
+    #[test]
+    fn names_the_pattern_a_user_matches() {
+        let bans = Bans::new([], &["^spam".into(), r"^bot\d+$".into()]).unwrap();
+        assert_eq!(bans.pattern_for("BOT7"), Some(r"^bot\d+$"));
+        assert_eq!(bans.pattern_for("alice"), None);
     }
 }

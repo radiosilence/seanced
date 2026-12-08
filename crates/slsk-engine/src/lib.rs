@@ -502,6 +502,15 @@ impl Engine {
         self.0.is_banned(username)
     }
 
+    /// The pattern `username` is banned by, if a pattern bans them.
+    pub fn ban_pattern_for(&self, username: &str) -> Option<String> {
+        self.0
+            .banned
+            .read()
+            .pattern_for(username)
+            .map(str::to_string)
+    }
+
     pub fn set_upload_slots(&self, slots: usize) {
         self.0.uploads.set_slots(slots);
     }

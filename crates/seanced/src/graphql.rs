@@ -2319,6 +2319,8 @@ impl Mutation {
         set_ban_pattern(app(ctx), &pattern, true).await
     }
 
+    /// Remove a pattern saved for this account. One set in the deployment's
+    /// `BAN_PATTERNS` is removed there; this refuses a pattern not saved.
     async fn unban_pattern(&self, ctx: &Context<'_>, pattern: String) -> Result<bool> {
         set_ban_pattern(app(ctx), &pattern, false).await
     }
@@ -2559,6 +2561,15 @@ pub(crate) async fn set_ban_pattern(app: &App, pattern: &str, banned: bool) -> R
     if pattern.is_empty() {
         return Err(Error::new("the pattern is empty"));
     }
+    let engine = app.session.require()?;
+    let account = engine.username();
+    if !banned {
+        if !db::set_ban_pattern(&app.db, &account, pattern, false).await? {
+            return Err(Error::new("no such pattern is saved"));
+        }
+        app.session.apply_bans(engine, &account).await?;
+        return Ok(true);
+    }
     if app
         .session
         .configured_ban_patterns()
@@ -2566,27 +2577,14 @@ pub(crate) async fn set_ban_pattern(app: &App, pattern: &str, banned: bool) -> R
         .any(|p| p == pattern)
     {
         return Err(Error::new(
-            "that pattern is set by the deployment's BAN_PATTERNS, and is changed there",
+            "that pattern is already set by the deployment's BAN_PATTERNS",
         ));
     }
-    let engine = app.session.require()?;
-    let account = engine.username();
-    if banned {
-        slsk_engine::Bans::check_pattern(pattern).map_err(Error::new)?;
-        // Built with the others before it is saved: a set that will not
-        // build would otherwise be saved and fail every login after.
-        let mut patterns = app.session.ban_patterns(&account).await?;
-        patterns.push(pattern.to_string());
-        slsk_engine::Bans::new([], &patterns).map_err(|e| {
-            Error::new(format!(
-                "it cannot be used alongside the other patterns: {e}"
-            ))
-        })?;
-    }
-    if !db::set_ban_pattern(&app.db, &account, pattern, banned).await? && !banned {
-        return Err(Error::new("no such pattern is saved"));
-    }
-    app.session.apply_bans(engine, &account).await?;
+    slsk_engine::Bans::check_pattern(pattern).map_err(Error::new)?;
+    app.session
+        .save_ban_pattern(engine, &account, pattern)
+        .await
+        .map_err(|e| Error::new(format!("{e:#}")))?;
     Ok(true)
 }
 

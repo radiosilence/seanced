@@ -126,5 +126,7 @@ digits, faster than they can be banned one at a time. The Bans page also
 bans by pattern: a regular expression matched against every name, case
 ignored, so `^bot\d+$` bans `bot123` and `BOT9` but not `robot123x`. Patterns
 saved here are kept per account; those the deployment sets in `BAN_PATTERNS`
-are listed beside them and removed there. A pattern that matches every name, such
-as `bot|` with its alternative left empty, is refused.
+are listed beside them and removed there. A pattern that would match every name,
+such as `.`, `\w` or `bot|` with its alternative left empty, is refused. A
+peer banned by a pattern shows as banned wherever it is named; Unban there
+says which pattern holds it, since only removing the pattern lifts it.
