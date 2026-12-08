@@ -13,6 +13,5 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 (cd deploy/pulumi && npm run -s check && npm run -s build)
 mise run css:fresh
-mise-tasks/changelog/test
-mise-tasks/changelog/_default --lint
+mise run changelog --lint
 mise run versions
