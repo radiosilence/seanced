@@ -17,4 +17,21 @@
   </form>
 </section>
 {{ live }}
+{% if any_settled %}
+  <section class="mt-5 min-w-0">
+    <h2>In your library</h2>
+    {#- Outside the region the stream sends again, so a redraw never undoes what is being typed. -#}
+    {% let narrow = kit::Form::get("/").live() %}
+    <form {{ narrow.attrs() }} class="mt-2 flex">
+      {{
+          kit::Input::search("filter")
+              .value(filter)
+              .label("Filter by name")
+              .placeholder("Filter by name")
+              .autocomplete("off")
+              .class("flex-auto")
+      }}
+    </form>
+  </section>
+{% endif %}
 {{ settled }}

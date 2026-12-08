@@ -1,17 +1,5 @@
 <div id="uploads-history">
-  <h3>History</h3>
   <p class="text-meta text-muted">Today {{ self.files(today.0) }} · {{ self.bytes(today.1) }} · this week {{ self.files(week.0) }} · {{ self.bytes(week.1) }}</p>
-  {% let narrow = kit::Form::get("/uploads").live() %}
-  <form {{ narrow.attrs() }} class="mt-2 flex">
-    {{
-        kit::Input::search("filter")
-            .value(filter)
-            .label("Filter by file or peer")
-            .placeholder("Filter by file or peer")
-            .autocomplete("off")
-            .class("flex-auto")
-    }}
-  </form>
   {% if history.is_empty() %}{% if filter.is_empty() %}{{ kit::Empty::new("Nothing uploaded yet.").compact() }}{% else %}{{ kit::Empty::new("Nothing uploaded by that name.").compact() }}{% endif %}{% endif %}
   <ul class="mt-2">
     {% for h in history %}

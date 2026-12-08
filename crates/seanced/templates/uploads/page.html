@@ -1,4 +1,19 @@
 <div class="grid min-w-0 gap-6 *:min-w-0">
   {{ peers }}
-  {{ history }}
+  <section class="min-w-0">
+    <h3>History</h3>
+    {#- Outside the region the stream sends again, so a redraw never undoes what is being typed. -#}
+    {% let narrow = kit::Form::get("/uploads").live() %}
+    <form {{ narrow.attrs() }} class="mt-2 flex">
+      {{
+          kit::Input::search("filter")
+              .value(filter)
+              .label("Filter by file or peer")
+              .placeholder("Filter by file or peer")
+              .autocomplete("off")
+              .class("flex-auto")
+      }}
+    </form>
+    {{ history }}
+  </section>
 </div>

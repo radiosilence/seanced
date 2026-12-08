@@ -19,6 +19,7 @@ pub(in crate::web) struct Uploads;
 struct UploadsPage {
     peers: Html,
     history: Html,
+    filter: String,
 }
 
 /// The Uploads address: the words narrowing the history.
@@ -39,6 +40,7 @@ impl Page for Uploads {
             history: History::newest(&s.app, crate::web::PAGE, &q.filter)
                 .await
                 .draw(),
+            filter: q.filter.trim().to_string(),
         }))
     }
 }

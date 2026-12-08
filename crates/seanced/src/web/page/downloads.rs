@@ -40,6 +40,8 @@ pub(in crate::web) struct DownloadsQuery {
 struct DownloadsPage {
     live: Html,
     settled: Html,
+    any_settled: bool,
+    filter: String,
 }
 
 impl Page for Downloads {
@@ -59,6 +61,8 @@ impl Page for Downloads {
         Ok(Body::of(&DownloadsPage {
             live: live.draw(),
             settled: settled.draw(),
+            any_settled: settled.any(),
+            filter: q.filter.trim().to_string(),
         }))
     }
 }
@@ -112,6 +116,8 @@ pub(in crate::web) struct Settled {
     pub(in crate::web) failed: bool,
     /// The words the list is narrowed to.
     filter: String,
+    /// Some job is done with, whether or not the filter shows it.
+    exists: bool,
 }
 
 impl Settled {
@@ -125,18 +131,24 @@ impl Settled {
         let mut jobs = read.unwrap_or_default();
         let more = shown < MOST && jobs.len() as i64 > shown;
         jobs.truncate(shown as usize);
+        let exists = !jobs.is_empty()
+            || (!filter.is_empty()
+                && crate::db::settled_jobs(&app.db, 1, "")
+                    .await
+                    .is_ok_and(|j| !j.is_empty()));
         Self {
             jobs: jobs.into_iter().map(Done::from).collect(),
             more,
             failed,
             filter: filter.to_string(),
+            exists,
         }
     }
 
-    /// Some job is done with, for the line an empty page shows: one a
-    /// filter hides counts too.
+    /// Some job is done with, for the line an empty page shows and the
+    /// filter's box: one the filter hides counts too.
     pub(in crate::web) fn any(&self) -> bool {
-        !self.jobs.is_empty() || !self.filter.is_empty()
+        self.exists
     }
 
     fn page(&self) -> i64 {

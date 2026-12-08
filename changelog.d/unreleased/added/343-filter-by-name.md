@@ -1,1 +1,1 @@
-- **Filter by name.** Browse narrows a user's shares to the folders and files whose path holds every word typed, and the Downloads page's finished jobs and the Uploads history take the same filter, reaching past the rows shown.
+- **Filter by name.** Browse narrows a user's shares to the folders and files whose path holds every word typed, and the Downloads page's finished jobs and the Uploads history take the same filter, reaching past the rows shown. Those two ignore case for ASCII letters only.

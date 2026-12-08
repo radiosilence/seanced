@@ -636,7 +636,8 @@ pub struct SettledJob {
 
 /// The newest `limit` jobs that landed or were cancelled.
 /// The newest `limit` jobs imported or cancelled whose title or library
-/// path holds every one of `words`, ignoring ASCII case.
+/// path holds every one of `words`, ignoring ASCII case. A substring has
+/// no index, so a filter matching few jobs reads them all.
 pub async fn settled_jobs(db: &Db, limit: i64, words: &str) -> Result<Vec<SettledJob>> {
     let words = filter_words(words);
     db.run(move |c| {
@@ -1614,7 +1615,8 @@ pub async fn record_upload(
 }
 
 /// The newest `limit` uploads whose peer or file holds every one of `words`,
-/// ignoring ASCII case.
+/// ignoring ASCII case. A substring has no index, so a filter matching few
+/// uploads reads the whole history, which pruning keeps to weeks.
 pub async fn recent_uploads(db: &Db, limit: i64, words: &str) -> Result<Vec<UploadRow>> {
     let words = filter_words(words);
     db.run(move |c| {

@@ -49,6 +49,6 @@
           </form>{% endif %}
         </div>
       {% endif %}
-      {% match rows %}{% when Some with (r) %}{% if r.trim().is_empty() %}{{ kit::Empty::new("This folder is empty.") }}{% else %}<ul data-kit-in-place>{{ r }}</ul>{% endif %}{% when None %}{% endmatch %}
+      {% match rows %}{% when Some with (r) %}{% if !filter.is_empty() %}{{ r }}{% else if r.trim().is_empty() %}{{ kit::Empty::new("This folder is empty.") }}{% else %}<ul data-kit-in-place>{{ r }}</ul>{% endif %}{% when None %}{% endmatch %}
   {% endmatch %}
 </div>
