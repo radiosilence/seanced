@@ -6,7 +6,7 @@
 //! shares see what is in it, and on the same drive, so binning is a rename.
 //! Nothing here deletes a file.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -749,6 +749,12 @@ impl Library {
         let all = Arc::new(self.read(&[]).await?);
         *cached = Some((generation, all.clone()));
         Ok(all)
+    }
+
+    /// The paths of albums held in more than one format: see [`in_formats`].
+    pub async fn in_formats(&self) -> anyhow::Result<HashSet<String>> {
+        let all = self.all().await?;
+        Ok(tokio::task::block_in_place(|| in_formats(&all)))
     }
 
     /// Albums matching `query`, from the albums as last read. Changes made
@@ -1924,9 +1930,118 @@ fn sorted<'a>(albums: Vec<&'a Album>, query: &Query) -> Vec<&'a Album> {
     keyed.into_iter().map(|(_, a)| a).collect()
 }
 
+/// The paths of albums whose artist and title (ignoring edition suffixes)
+/// match an album in another format that shares at least one of their
+/// tracks: a lossy copy left behind by a lossless upgrade, which
+/// `duplicates` misses when the track lists differ. The shared track keeps
+/// apart what only shares a name, such as a year's mixes or a remix single
+/// beside its album.
+pub fn in_formats(albums: &[Album]) -> HashSet<String> {
+    use sift::matching::{base_title, normalise};
+    let text = |a: &Album, f: &str| match a.field(f)? {
+        Value::Text(s) => Some(s),
+        Value::Number(n) => Some(format!("{n:.0}")),
+    };
+    let mut groups: HashMap<(String, String), Vec<(&Album, String, HashSet<String>)>> =
+        HashMap::new();
+    for a in albums {
+        let (Some(artist), Some(title)) = (text(a, "albumartist"), text(a, "album")) else {
+            continue;
+        };
+        let titles = a
+            .items
+            .iter()
+            .filter_map(|i| i.track.title.as_deref())
+            .map(normalise)
+            .filter(|t| !t.is_empty())
+            .collect();
+        groups
+            .entry((normalise(&artist), normalise(&base_title(&title))))
+            .or_default()
+            .push((a, text(a, "format").unwrap_or_default(), titles));
+    }
+    let mut out = HashSet::new();
+    for group in groups.values() {
+        for (a, format, titles) in group {
+            if group
+                .iter()
+                .any(|(_, f, t)| f != format && !titles.is_disjoint(t))
+            {
+                out.insert(a.dir.to_string_lossy().into_owned());
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn copy(dir: &str, artist: &str, title: &str, format: &str, tracks: &[&str]) -> Album {
+        Album {
+            dir: PathBuf::from(dir),
+            items: tracks
+                .iter()
+                .enumerate()
+                .map(|(n, t)| sift::library::Item {
+                    track: sift::meta::Track {
+                        path: PathBuf::from(format!("{dir}/{n:02}")),
+                        title: Some((*t).into()),
+                        album: Some(title.into()),
+                        album_artist: Some(artist.into()),
+                        format: format.into(),
+                        ..Default::default()
+                    },
+                    size: 0,
+                    mtime: 0,
+                    added: 0,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn albums_in_more_than_one_format_share_a_track() {
+        let found = in_formats(&[
+            copy(
+                "/a",
+                "The Dø",
+                "Both Ways Open Jaws",
+                "MP3",
+                &["Dust It Off", "Leo Leo"],
+            ),
+            copy(
+                "/b",
+                "the dø",
+                "Both Ways Open Jaws (Deluxe Edition)",
+                "FLAC",
+                &["Dust It Off", "Leo Leo", "Open C"],
+            ),
+            copy(
+                "/c",
+                "The Dø",
+                "Both Ways Open Jaws Extended: Live Sessions",
+                "FLAC",
+                &["Dust It Off"],
+            ),
+            copy("/d", "Burial", "Untrue", "FLAC", &["Archangel"]),
+            copy("/e", "Burial", "Untrue", "FLAC", &["Archangel"]),
+            copy("/f", "Anetha", "SoundCloud Mixes", "MP3", &["Mix 2016"]),
+            copy("/g", "Anetha", "SoundCloud Mixes", "Opus", &["Mix 2023"]),
+            copy("/h", "EPROM", "Oksana", "MP3", &["Oksana"]),
+            copy(
+                "/i",
+                "EPROM",
+                "Oksana (Ivy Lab remix)",
+                "FLAC",
+                &["Oksana (Ivy Lab remix)"],
+            ),
+        ]);
+        let mut found: Vec<_> = found.into_iter().collect();
+        found.sort();
+        assert_eq!(found, ["/a", "/b"]);
+    }
 
     fn album(dir: &str, artist: Option<&str>, title: &str, added: i64) -> Album {
         Album {

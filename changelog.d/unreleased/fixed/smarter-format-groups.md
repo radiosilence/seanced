@@ -1,0 +1,1 @@
+- **The "in more than one format" filter lists only copies of the same music.** Two albums by one artist under one title count only when they share a track, so a year's mixes, a remix single beside its album or two editions with nothing in common no longer appear as format duplicates.

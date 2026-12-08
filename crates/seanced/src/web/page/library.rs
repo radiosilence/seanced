@@ -329,7 +329,7 @@ impl Row {
 /// The albums the filter admits, newest import first, with their marks.
 async fn listing(s: &UiState, filter: &Filter) -> anyhow::Result<Vec<Row>> {
     let formats = match filter.show.as_str() {
-        "formats" => in_formats(&s.app.library.albums(&[]).await?),
+        "formats" => s.app.library.in_formats().await?,
         _ => HashSet::new(),
     };
     Ok(rows(s, &filter.terms())
@@ -342,29 +342,6 @@ async fn listing(s: &UiState, filter: &Filter) -> anyhow::Result<Vec<Row>> {
             _ => true,
         })
         .collect())
-}
-
-/// The paths of albums whose artist and title (ignoring edition suffixes)
-/// the library holds in more than one format: a lossy copy left behind by a
-/// lossless upgrade, which `duplicates` misses when the track lists differ.
-pub(in crate::web) fn in_formats(albums: &[LibraryAlbum]) -> HashSet<String> {
-    use sift::matching::{base_title, normalise};
-    let mut groups: HashMap<(String, String), Vec<&LibraryAlbum>> = HashMap::new();
-    for a in albums {
-        let (Some(artist), Some(title)) = (&a.album_artist, &a.album) else {
-            continue;
-        };
-        groups
-            .entry((normalise(artist), normalise(&base_title(title))))
-            .or_default()
-            .push(a);
-    }
-    groups
-        .into_values()
-        .filter(|g| g.iter().map(|a| &a.format).collect::<HashSet<_>>().len() > 1)
-        .flatten()
-        .map(|a| a.path.clone())
-        .collect()
 }
 
 /// The albums `terms` matches, with their marks.
