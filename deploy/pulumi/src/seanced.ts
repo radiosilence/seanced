@@ -367,6 +367,9 @@ export function createSeanced(
                   { name: "OIDC_CLIENT_ID", value: opts.oidc.clientId },
                   { name: "OIDC_CLIENT_SECRET", ...secretRef("oidc-client-secret") },
                   { name: "DESCRIPTION", value: conf.description },
+                  ...(conf.banPatterns.length
+                    ? [{ name: "BAN_PATTERNS", value: conf.banPatterns.join("\n") }]
+                    : []),
                   ...(beets ? [{ name: "BEETS_CONFIG", value: "/etc/slsk/beets/config.yaml" }] : []),
                   ...(opts.account
                     ? [

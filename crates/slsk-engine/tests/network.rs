@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use slsk_engine::slsk_proto::RawStr;
-use slsk_engine::{Engine, EngineConfig, Status};
+use slsk_engine::{Bans, Engine, EngineConfig, Status};
 use slsk_testserver::TestServer;
 
 fn free_port() -> u16 {
@@ -133,14 +133,14 @@ async fn a_banned_peers_search_results_are_dropped() {
     let alice = engine(&server, "alice", vec![music.clone()], tmp.path()).await;
     wait_for_shares(&alice, 2).await;
     let bob = engine(&server, "bob", vec![], tmp.path()).await;
-    bob.set_banned(["Alice".to_string()]);
+    bob.set_banned(Bans::names(["Alice".to_string()]));
     assert!(bob.is_banned("alice"));
 
     let mut results = bob.search("geogaddi ready").unwrap();
     let heard = tokio::time::timeout(Duration::from_secs(3), results.recv()).await;
     assert!(heard.is_err(), "a banned peer's result arrived: {heard:?}");
 
-    bob.set_banned([]);
+    bob.set_banned(Bans::default());
     let mut results = bob.search("geogaddi music").unwrap();
     let response = tokio::time::timeout(Duration::from_secs(10), results.recv())
         .await

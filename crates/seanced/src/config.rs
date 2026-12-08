@@ -62,6 +62,9 @@ pub struct Config {
     /// Extensions of files a download asks for but does not wait on.
     pub optional_extensions: Vec<String>,
     pub peer_limits: PeerLimits,
+    /// Patterns banning every user whose name matches, beside those saved
+    /// from the web UI.
+    pub ban_patterns: Vec<String>,
 }
 
 /// How much is asked of one peer at a time. Sharers cap each user's queue
@@ -206,6 +209,18 @@ impl Config {
                     bytes: v.num("PEER_MAX_MEGABYTES", d.bytes >> 20)?.max(1) << 20,
                 }
             },
+            ban_patterns: v
+                .opt("BAN_PATTERNS")
+                .unwrap_or_default()
+                .lines()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .map(|p| {
+                    slsk_engine::Bans::check_pattern(p)
+                        .map(|()| p.to_string())
+                        .with_context(|| format!("BAN_PATTERNS: {p:?} is not a valid pattern"))
+                })
+                .collect::<Result<_>>()?,
             description: v.or(
                 "DESCRIPTION",
                 concat!(
@@ -219,5 +234,32 @@ impl Config {
 
     pub fn redirect_uri(&self) -> String {
         format!("{}/auth/callback", self.public_url)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+
+    fn with_patterns(patterns: &str) -> anyhow::Result<Config> {
+        Config::from_vars(|k| match k {
+            "SEAL_KEY" => Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into()),
+            "UI_INSECURE_NO_AUTH" => Some("1".into()),
+            "UI_ADDR" => Some("127.0.0.1:0".into()),
+            "BAN_PATTERNS" => Some(patterns.into()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn ban_patterns_are_one_per_line() {
+        let cfg = with_patterns("^bot\\d+$\n\n  ^spam  \n").unwrap();
+        assert_eq!(cfg.ban_patterns, ["^bot\\d+$", "^spam"]);
+    }
+
+    #[test]
+    fn a_malformed_ban_pattern_fails_startup() {
+        let e = with_patterns("^bot\nbot[").err().unwrap();
+        assert!(format!("{e:#}").contains("bot["), "{e:#}");
     }
 }

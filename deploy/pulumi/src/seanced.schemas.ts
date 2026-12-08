@@ -47,6 +47,11 @@ export const SeancedConfSchema = z.strictObject({
   beetsConfig: z.string().optional(),
   /** Shown to peers who ask for our user info. */
   description: z.string().default(""),
+  /**
+   * Regular expressions banning every user whose name matches, case ignored,
+   * beside the patterns saved from the web UI.
+   */
+  banPatterns: z.array(z.string()).default([]),
   limits: ResourcesSchema.default({ cpu: "2", memory: "1Gi" }),
   requests: ResourcesSchema.optional(),
 });

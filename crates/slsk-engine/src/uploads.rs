@@ -311,13 +311,13 @@ impl Uploads {
         false
     }
 
-    pub fn drop_users(&self, users: &HashSet<String>) {
+    pub fn drop_users(&self, banned: impl Fn(&str) -> bool) {
         let mut q = self.queue.lock();
-        q.by_user.retain(|u, _| !users.contains(&u.to_lowercase()));
+        q.by_user.retain(|u, _| !banned(u));
         q.waiting = q.by_user.values().map(VecDeque::len).sum();
-        q.order.retain(|u| !users.contains(&u.to_lowercase()));
+        q.order.retain(|u| !banned(u));
         for u in q.active.values() {
-            if users.contains(&u.username.to_lowercase()) {
+            if banned(&u.username) {
                 u.cancel();
             }
         }
@@ -696,7 +696,7 @@ mod tests {
             .active
             .insert(("a".into(), u.filename.0.clone()), u.clone());
         assert!(!uploads.cancel("a", &"1".into()));
-        uploads.drop_users(&HashSet::from(["a".to_string()]));
+        uploads.drop_users(|u| u == "a");
         assert_eq!(u.state(), UploadState::Completed);
     }
 

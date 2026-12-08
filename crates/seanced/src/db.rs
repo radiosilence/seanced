@@ -122,6 +122,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010_share_activity.sql"),
     include_str!("../migrations/0011_activity_rollups.sql"),
     include_str!("../migrations/0012_library_queue.sql"),
+    include_str!("../migrations/0013_ban_patterns.sql"),
 ];
 
 /// How many idle connections to keep. More than the concurrency the service
@@ -912,6 +913,30 @@ pub async fn set_ban(db: &Db, account: &str, username: &str, banned: bool) -> Re
     let (account, username) = (account.to_string(), username.to_string());
     db.run(move |c| {
         c.execute(q, params![account, username])?;
+        Ok(())
+    })
+    .await
+}
+
+pub async fn ban_patterns(db: &Db, account: &str) -> Result<Vec<String>> {
+    let account = account.to_string();
+    db.run(move |c| {
+        c.prepare_cached("SELECT pattern FROM ban_patterns WHERE account = ?1 ORDER BY pattern")?
+            .query_map(params![account], |r| r.get(0))?
+            .collect()
+    })
+    .await
+}
+
+pub async fn set_ban_pattern(db: &Db, account: &str, pattern: &str, banned: bool) -> Result<()> {
+    let q = if banned {
+        "INSERT INTO ban_patterns (account, pattern) VALUES (?1, ?2) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM ban_patterns WHERE account = ?1 AND pattern = ?2"
+    };
+    let (account, pattern) = (account.to_string(), pattern.to_string());
+    db.run(move |c| {
+        c.execute(q, params![account, pattern])?;
         Ok(())
     })
     .await

@@ -91,6 +91,7 @@ fn config(server: &TestServer, root: &Path, peer_limits: PeerLimits) -> Config {
         description: String::new(),
         optional_extensions: Vec::new(),
         peer_limits,
+        ban_patterns: Vec::new(),
     }
 }
 

@@ -1,8 +1,8 @@
 //! Every page, in place and whole, every page's stream and the regions the
 //! card disclosures read, drawn with markup-shaped text in every field a
-//! person or a peer controls: a search, a job's title, a wish, a ban, an
-//! interest, a buddy's note, a message, a profile, a peer's name and their
-//! shared folders. Each answer must carry that text escaped exactly once,
+//! person or a peer controls: a search, a job's title, a wish, a ban, a ban
+//! pattern, an interest, a buddy's note, a message, a profile, a peer's name
+//! and their shared folders. Each answer must carry that text escaped exactly once,
 //! and no markup of the templates' own may come out escaped: that is a
 //! fragment spliced in as text, which shows a page of raw HTML.
 
@@ -116,6 +116,9 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         .unwrap();
     app.social.add_wish(HOSTILE, true, false).await.unwrap();
     crate::graphql::set_ban(&app, HOSTILE, true).await.unwrap();
+    crate::graphql::set_ban_pattern(&app, HOSTILE, true)
+        .await
+        .unwrap();
     app.social.set_interest(HOSTILE, Some(true)).await.unwrap();
     app.social.add_buddy(PEER, HOSTILE).await.unwrap();
     let token = app.social.preview("pm", PEER, HOSTILE);

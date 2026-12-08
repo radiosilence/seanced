@@ -7,6 +7,7 @@
 //! forward to distributed children — do not allocate per child and do not
 //! take a global lock.
 
+mod bans;
 mod distributed;
 mod downloads;
 mod limit;
@@ -33,6 +34,7 @@ use slsk_proto::peer::{Directory, PeerMessage, SearchResponse, UserInfo};
 use slsk_proto::server::{FromServer, ToServer};
 use tokio::sync::{Notify, Semaphore, broadcast, mpsc, oneshot, watch};
 
+pub use bans::Bans;
 pub use downloads::DownloadState;
 pub use metrics::Metrics;
 pub use slsk_proto;
@@ -246,7 +248,7 @@ pub(crate) struct Inner {
     reconnect: Notify,
     shares: shares::Shares,
     excluded: RwLock<Vec<String>>,
-    banned: RwLock<HashSet<String>>,
+    banned: RwLock<Bans>,
     privileged: RwLock<HashSet<String>>,
     token: AtomicU32,
     peers: peers::Peers,
@@ -340,7 +342,7 @@ impl Inner {
     }
 
     fn is_banned(&self, username: &str) -> bool {
-        self.banned.read().contains(&username.to_lowercase())
+        self.banned.read().contains(username)
     }
 
     /// Tell subscribers what someone did with our shares. Nobody listening
@@ -385,7 +387,7 @@ impl Engine {
             reconnect: Notify::new(),
             shares: Arc::new(arc_swap::ArcSwap::from_pointee(shares::ShareIndex::empty())),
             excluded: RwLock::new(Vec::new()),
-            banned: RwLock::new(HashSet::new()),
+            banned: RwLock::new(Bans::default()),
             privileged: RwLock::new(HashSet::new()),
             token: AtomicU32::new(rand::random::<u32>() >> 1),
             peers: peers::Peers::default(),
@@ -488,10 +490,10 @@ impl Engine {
         self.0.send_server(msg)
     }
 
-    pub fn set_banned(&self, users: impl IntoIterator<Item = String>) {
-        let set: HashSet<String> = users.into_iter().map(|u| u.to_lowercase()).collect();
-        self.0.uploads.drop_users(&set);
-        *self.0.banned.write() = set;
+    /// Replace who is banned, dropping what the newly banned have queued.
+    pub fn set_banned(&self, bans: Bans) {
+        self.0.uploads.drop_users(|u| bans.contains(u));
+        *self.0.banned.write() = bans;
     }
 
     /// Whether `username` is banned: refused our shares, and never taken as

@@ -3400,6 +3400,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "rand",
  "rayon",
+ "regex",
  "slsk-proto",
  "slsk-testserver",
  "socket2",

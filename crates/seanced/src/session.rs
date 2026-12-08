@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use slsk_engine::{Engine, EngineConfig, Profile, Status};
+use slsk_engine::{Bans, Engine, EngineConfig, Profile, Status};
 use tokio::sync::{Mutex, OnceCell};
 
 use crate::config::Config;
@@ -39,11 +39,22 @@ impl Session {
         })
     }
 
-    /// Push `account`'s bans as the database holds them into the engine.
+    /// Push `account`'s bans as the database holds them, and the
+    /// configured patterns, into the engine.
     pub async fn apply_bans(&self, engine: &Engine, account: &str) -> Result<()> {
         let _held = self.bans.lock().await;
-        engine.set_banned(db::bans(&self.db, account).await?);
+        let mut patterns = self.cfg.ban_patterns.clone();
+        patterns.extend(db::ban_patterns(&self.db, account).await?);
+        let bans = Bans::new(db::bans(&self.db, account).await?, &patterns)
+            .context("a saved ban pattern is not valid")?;
+        engine.set_banned(bans);
         Ok(())
+    }
+
+    /// Patterns from the deployment's settings, which the web UI cannot
+    /// remove.
+    pub fn configured_ban_patterns(&self) -> &[String] {
+        &self.cfg.ban_patterns
     }
 
     pub fn engine(&self) -> Option<&Engine> {
