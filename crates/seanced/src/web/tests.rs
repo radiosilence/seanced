@@ -921,8 +921,8 @@ mod browse {
             let names: Vec<String> = hits
                 .iter()
                 .map(|h| match h {
-                    Hit::Folder(f) => format!("dir {}", f.name()),
-                    Hit::File(f) => format!("file {}", f.name()),
+                    Hit::Folder(f) => format!("dir {}", f.name),
+                    Hit::File(f) => format!("file {}", f.name),
                 })
                 .collect();
             (names, total)

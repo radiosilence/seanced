@@ -358,7 +358,7 @@ const FOUND: usize = 500;
 
 pub(in crate::web) struct FolderHit {
     /// Its path from the open folder.
-    name: String,
+    pub(in crate::web) name: String,
     key: String,
     /// Files in it and every folder under it.
     files: usize,
@@ -366,24 +366,12 @@ pub(in crate::web) struct FolderHit {
 }
 
 pub(in crate::web) struct FileHit {
-    name: String,
+    pub(in crate::web) name: String,
     /// The folder it is in, from the open folder; empty for the open one.
     folder: String,
     key: String,
     size: u64,
     quality: String,
-}
-
-impl FolderHit {
-    pub(in crate::web) fn name(&self) -> &str {
-        &self.name
-    }
-}
-
-impl FileHit {
-    pub(in crate::web) fn name(&self) -> &str {
-        &self.name
-    }
 }
 
 pub(in crate::web) enum Hit {
