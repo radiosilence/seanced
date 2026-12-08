@@ -1,0 +1,8 @@
+<p class="text-meta text-muted">{% if total == 0 %}Nothing here by that name.{% else if total > hits.len() %}The first {{ hits.len() }} of {{ total }}; more words narrow it.{% else if total == 1 %}1 found{% else %}{{ total }} found{% endif %}</p>
+{% if !hits.is_empty() %}<ul data-kit-in-place>
+  {% for h in hits %}{% match h %}{% when crate::web::page::browse::Hit::Folder with (r) %}
+    <li class="min-w-0"><div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5">{{ kit::Link::new(r.name, r.go).class("min-w-0 flex-[1_1_50%] wrap-anywhere") }}<span class="text-meta text-muted wrap-anywhere">{{ r.files }} files</span>{% if !mine %}{{ crate::web::page::browse::tree_download(kit::Button::quiet("Download").class("flex-none"), username, r.key, r.files) }}{% endif %}</div></li>
+  {% when crate::web::page::browse::Hit::File with (f) %}
+    <li class="min-w-0"><div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5"><span class="min-w-0 flex-[1_1_50%] wrap-anywhere">{{ f.name }}</span><span class="text-meta text-muted wrap-anywhere">{% if !f.folder.is_empty() %}{{ f.folder }} · {% endif %}{{ f.quality }} · {{ self.size(f.size) }}</span>{% if !mine %}{{ kit::Button::quiet("Download").class("flex-none").post(crate::web::page::browse::file_download(username, f.key)) }}{% endif %}</div></li>
+  {% endmatch %}{% endfor %}
+</ul>{% endif %}

@@ -23,9 +23,12 @@ use card::{Card, Lazy};
 
 pub(in crate::web) struct Downloads;
 
-/// The Downloads address once drew searches, at `/?q=…`.
+/// The Downloads address: the words narrowing the jobs done with. It once
+/// drew searches too, at `/?q=…`.
 #[derive(serde::Deserialize, Default)]
 pub(in crate::web) struct DownloadsQuery {
+    #[serde(default)]
+    pub(in crate::web) filter: String,
     #[serde(default)]
     q: String,
     #[serde(default)]
@@ -51,8 +54,8 @@ impl Page for Downloads {
                 &[("q", &q.q), ("lossless", &q.lossless)],
             )));
         }
-        let settled = Settled::newest(&s.app, crate::web::PAGE).await;
-        let live = Live::of(&s.app, crate::web::PAGE, "", !settled.jobs.is_empty()).await;
+        let settled = Settled::newest(&s.app, crate::web::PAGE, &q.filter).await;
+        let live = Live::of(&s.app, crate::web::PAGE, "", settled.any()).await;
         Ok(Body::of(&DownloadsPage {
             live: live.draw(),
             settled: settled.draw(),
@@ -107,12 +110,15 @@ pub(in crate::web) struct Settled {
     more: bool,
     /// The database did not answer, so this is not the list as it stands.
     pub(in crate::web) failed: bool,
+    /// The words the list is narrowed to.
+    filter: String,
 }
 
 impl Settled {
-    pub(in crate::web) async fn newest(app: &App, shown: i64) -> Self {
+    pub(in crate::web) async fn newest(app: &App, shown: i64, filter: &str) -> Self {
         let shown = shown.clamp(1, MOST);
-        let read = crate::db::settled_jobs(&app.db, shown + 1)
+        let filter = filter.trim();
+        let read = crate::db::settled_jobs(&app.db, shown + 1, filter)
             .await
             .inspect_err(|e| tracing::warn!(error = %e, "could not list settled jobs"));
         let failed = read.is_err();
@@ -123,7 +129,14 @@ impl Settled {
             jobs: jobs.into_iter().map(Done::from).collect(),
             more,
             failed,
+            filter: filter.to_string(),
         }
+    }
+
+    /// Some job is done with, for the line an empty page shows: one a
+    /// filter hides counts too.
+    pub(in crate::web) fn any(&self) -> bool {
+        !self.jobs.is_empty() || !self.filter.is_empty()
     }
 
     fn page(&self) -> i64 {

@@ -38,6 +38,8 @@ pub(crate) const UPLOAD_TOTALS: &str = "SELECT COUNT(*), COALESCE(SUM(bytes), 0)
 
 /// The latest finished uploads.
 pub(crate) const RECENT_UPLOADS: &str = "SELECT username, filename, size, bytes, state, seconds, finished_at FROM uploads \
+         WHERE NOT EXISTS (SELECT 1 FROM json_each(?2) w \
+           WHERE instr(lower(username || ' ' || filename), w.value) = 0) \
          ORDER BY finished_at DESC LIMIT ?1";
 
 /// Peers that stalled a download since a time.
@@ -98,7 +100,19 @@ pub(crate) const ACTIVE_JOBS: &str = "SELECT * FROM jobs WHERE status NOT IN ('i
 /// Only what their one line shows: the list is read every second while it
 /// is open, and the JSON columns of a few hundred jobs are most of a row.
 pub(crate) const SETTLED_JOBS: &str = "SELECT id, title, status, library_path FROM jobs \
-         WHERE status IN ('imported', 'cancelled') ORDER BY created_at DESC LIMIT ?1";
+         WHERE status IN ('imported', 'cancelled') AND NOT EXISTS (SELECT 1 FROM json_each(?2) w \
+           WHERE instr(lower(title || ' ' || coalesce(library_path, '')), w.value) = 0) \
+         ORDER BY created_at DESC LIMIT ?1";
+
+/// A filter's words as the JSON array the list queries match against.
+/// SQLite's `lower` folds ASCII alone, so the words are folded the same way.
+fn filter_words(words: &str) -> String {
+    let words: Vec<String> = words
+        .split_whitespace()
+        .map(|w| w.to_ascii_lowercase())
+        .collect();
+    serde_json::to_string(&words).unwrap_or_else(|_| "[]".into())
+}
 
 /// The current time as the schema stores it, for use inside SQL.
 macro_rules! now {
@@ -621,10 +635,13 @@ pub struct SettledJob {
 }
 
 /// The newest `limit` jobs that landed or were cancelled.
-pub async fn settled_jobs(db: &Db, limit: i64) -> Result<Vec<SettledJob>> {
+/// The newest `limit` jobs imported or cancelled whose title or library
+/// path holds every one of `words`, ignoring ASCII case.
+pub async fn settled_jobs(db: &Db, limit: i64, words: &str) -> Result<Vec<SettledJob>> {
+    let words = filter_words(words);
     db.run(move |c| {
         c.prepare_cached(SETTLED_JOBS)?
-            .query_map(params![limit], |r| {
+            .query_map(params![limit, words], |r| {
                 Ok(SettledJob {
                     id: r.get("id")?,
                     title: r.get("title")?,
@@ -1596,10 +1613,13 @@ pub async fn record_upload(
     .await
 }
 
-pub async fn recent_uploads(db: &Db, limit: i64) -> Result<Vec<UploadRow>> {
+/// The newest `limit` uploads whose peer or file holds every one of `words`,
+/// ignoring ASCII case.
+pub async fn recent_uploads(db: &Db, limit: i64, words: &str) -> Result<Vec<UploadRow>> {
+    let words = filter_words(words);
     db.run(move |c| {
         c.prepare_cached(RECENT_UPLOADS)?
-            .query_map(params![limit], UploadRow::from_row)?
+            .query_map(params![limit, words], UploadRow::from_row)?
             .collect()
     })
     .await

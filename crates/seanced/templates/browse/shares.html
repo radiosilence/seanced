@@ -17,7 +17,22 @@
         }}{% endif %}
         {% for c in crumbs %}{% if !loop.first %}<span class="text-meta text-muted">/</span>{% endif %}{{ kit::Link::new(c.name, c.href).current(loop.last).class("wrap-anywhere") }}{% endfor %}
       </nav>
-      {% if !mine && tree_files > 0 %}
+      {% let narrow = kit::Form::get("/browse").live() %}
+      <form {{ narrow.attrs() }} class="mt-2.5 flex flex-wrap items-center gap-2">
+        {{ kit::Input::hidden("username", username) }}
+        {{ kit::Input::hidden("key", here_key) }}
+        {% for o in opens %}{{ kit::Input::hidden("open", o) }}{% endfor %}
+        {{
+            kit::Input::search("filter")
+                .value(filter)
+                .label("Filter this folder by name")
+                .placeholder("Filter by name")
+                .autocomplete("off")
+                .class("flex-auto")
+        }}
+        {% if !filter.is_empty() %}{{ kit::Button::quiet("Clear").href(unfiltered).in_place() }}{% endif %}
+      </form>
+      {% if !mine && tree_files > 0 && filter.is_empty() %}
         <div class="mt-2.5 flex flex-wrap items-center gap-2">
           {{
               crate::web::page::browse::tree_download(

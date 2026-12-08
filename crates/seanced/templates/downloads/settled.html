@@ -1,7 +1,19 @@
 <div id="jobs-settled">
-  {% if !jobs.is_empty() %}
+  {% if self.any() %}
     <section class="mt-5 min-w-0">
       <h2>In your library</h2>
+      {% let narrow = kit::Form::get("/").live() %}
+      <form {{ narrow.attrs() }} class="mt-2 flex">
+        {{
+            kit::Input::search("filter")
+                .value(filter)
+                .label("Filter by name")
+                .placeholder("Filter by name")
+                .autocomplete("off")
+                .class("flex-auto")
+        }}
+      </form>
+      {% if jobs.is_empty() %}{{ kit::Empty::new("Nothing here by that name.").compact() }}{% endif %}
       <ul>
         {% for j in jobs %}
           <li class="flex min-w-0 items-center gap-2.5 py-2">

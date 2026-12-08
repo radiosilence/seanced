@@ -155,6 +155,8 @@ pub(in crate::web) struct Place {
     pub(in crate::web) username: String,
     pub(in crate::web) at: Vec<u8>,
     pub(in crate::web) open: BTreeSet<Vec<u8>>,
+    /// Words that narrow the open folder to what is named by all of them.
+    pub(in crate::web) filter: String,
 }
 
 /// `path` lies below `dir`, at any depth.
@@ -180,7 +182,12 @@ impl Place {
             .decode(&q.key)
             .map_err(|_| anyhow::anyhow!("not a folder key"))?;
         let open = q.open.iter().map(|r| join(&at, r)).collect();
-        Ok(Self { username, at, open })
+        Ok(Self {
+            username,
+            at,
+            open,
+            filter: q.filter.trim().to_string(),
+        })
     }
 
     fn rel(&self, path: &[u8]) -> String {
@@ -203,6 +210,9 @@ impl Place {
         let key = key(&self.at);
         let mut params = vec![("username", self.username.clone()), ("key", key)];
         params.extend(self.open.iter().map(|p| ("open", self.rel(p))));
+        if !self.filter.is_empty() {
+            params.push(("filter", self.filter.clone()));
+        }
         let params: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
         crate::web::place_url("/browse", &params)
     }
@@ -219,9 +229,9 @@ impl Place {
         p.href()
     }
 
-    /// `target` as the open folder. What was expanded below it stays
-    /// expanded, and going up leaves the way back down expanded, as Finder
-    /// does.
+    /// `target` as the open folder, unfiltered. What was expanded below it
+    /// stays expanded, and going up leaves the way back down expanded, as
+    /// Finder does.
     pub(in crate::web) fn go(&self, target: &[u8]) -> String {
         let mut open: BTreeSet<Vec<u8>> = self.open.clone();
         if under(&self.at, target) {
@@ -239,6 +249,7 @@ impl Place {
             username: self.username.clone(),
             at: target.to_vec(),
             open,
+            filter: String::new(),
         }
         .href()
     }
@@ -342,6 +353,140 @@ pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool)
     .draw()
 }
 
+/// Most rows a filter draws; past it, more words narrow it.
+const FOUND: usize = 500;
+
+pub(in crate::web) struct FolderHit {
+    /// Its path from the open folder.
+    name: String,
+    key: String,
+    /// Files in it and every folder under it.
+    files: usize,
+    go: String,
+}
+
+pub(in crate::web) struct FileHit {
+    name: String,
+    /// The folder it is in, from the open folder; empty for the open one.
+    folder: String,
+    key: String,
+    size: u64,
+    quality: String,
+}
+
+impl FolderHit {
+    pub(in crate::web) fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+impl FileHit {
+    pub(in crate::web) fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+pub(in crate::web) enum Hit {
+    Folder(FolderHit),
+    File(FileHit),
+}
+
+/// What under the open folder holds every word of the filter, ignoring
+/// case: each folder whose path does, the shallowest only, then each file
+/// whose path and name do and whose folder did not. The first [`FOUND`] of
+/// them, and how many there are.
+pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) {
+    let words: Vec<String> = p.filter.split_whitespace().map(str::to_lowercase).collect();
+    let start = if p.at.is_empty() { 0 } else { p.at.len() + 1 };
+    let rel = |path: &[u8]| RawStr(path[start.min(path.len())..].to_vec().into()).to_string_lossy();
+    let holds = |text: &str| {
+        let text = text.to_lowercase();
+        words.iter().all(|w| text.contains(w.as_str()))
+    };
+    // Every folder under the open one, listed or only implied by a path
+    // below it. Sorted, so a folder comes before those inside it.
+    let mut folders: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
+    for d in dirs {
+        let name = d.name.as_bytes();
+        if !under(name, &p.at) {
+            continue;
+        }
+        for (i, b) in name.iter().enumerate().skip(start) {
+            if *b == b'\\' {
+                *folders.entry(name[..i].to_vec()).or_default() += d.files.len();
+            }
+        }
+        *folders.entry(name.to_vec()).or_default() += d.files.len();
+    }
+    let mut matched: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let covered = |path: &[u8], matched: &BTreeSet<Vec<u8>>| {
+        matched.contains(path)
+            || path
+                .iter()
+                .enumerate()
+                .any(|(i, b)| *b == b'\\' && matched.contains(&path[..i]))
+    };
+    let mut hits = Vec::new();
+    let mut total = 0;
+    for (path, files) in &folders {
+        if covered(path, &matched) || !holds(&rel(path)) {
+            continue;
+        }
+        matched.insert(path.clone());
+        total += 1;
+        if hits.len() < FOUND {
+            hits.push(Hit::Folder(FolderHit {
+                name: rel(path).replace('\\', " / "),
+                key: key(path),
+                files: *files,
+                go: p.go(path),
+            }));
+        }
+    }
+    for d in dirs {
+        let name = d.name.as_bytes();
+        if !within(name, &p.at) || covered(name, &matched) {
+            continue;
+        }
+        let folder = rel(name);
+        for f in &d.files {
+            let file = f.name.to_string_lossy();
+            if !holds(&format!("{folder}\\{file}")) {
+                continue;
+            }
+            total += 1;
+            if hits.len() < FOUND {
+                let mut full = name.to_vec();
+                full.push(b'\\');
+                full.extend_from_slice(f.name.as_bytes());
+                hits.push(Hit::File(FileHit {
+                    name: file,
+                    folder: folder.replace('\\', " / "),
+                    key: key(&full),
+                    size: f.size,
+                    quality: quality(f),
+                }));
+            }
+        }
+    }
+    (hits, total)
+}
+
+#[derive(Template)]
+#[template(path = "browse/found.html")]
+struct Found {
+    username: String,
+    hits: Vec<Hit>,
+    total: usize,
+    mine: bool,
+}
+
+impl Found {
+    fn size(&self, b: &u64) -> String {
+        kit::size(*b)
+    }
+}
+
 struct Crumb {
     name: String,
     href: String,
@@ -379,8 +524,15 @@ pub(in crate::web) struct Shares {
     tree_files: usize,
     /// The open folder holds files of its own.
     has_files: bool,
-    /// The open folder's rows, drawn by [`Nodes`].
+    /// The open folder's rows, drawn by [`Nodes`], or what the filter
+    /// found, drawn by [`Found`].
     rows: Option<Html>,
+    /// The filter's words, and the place without them.
+    filter: String,
+    unfiltered: String,
+    /// The folders expanded in the tree, relative to the open one, which the
+    /// filter's form carries so emptying it gives the tree back as it was.
+    opens: Vec<String>,
     info: Option<Info>,
     /// Why there is no tree: the peer's answer is on its way, or did not come.
     note: Option<String>,
@@ -422,7 +574,25 @@ impl Shares {
             has_files: dirs
                 .iter()
                 .any(|d| d.name.as_bytes() == p.at.as_slice() && !d.files.is_empty()),
-            rows: Some(tree(p, dirs, &p.at, mine)),
+            rows: Some(if p.filter.is_empty() {
+                tree(p, dirs, &p.at, mine)
+            } else {
+                let (hits, total) = found(p, dirs);
+                Found {
+                    username: p.username.clone(),
+                    hits,
+                    total,
+                    mine,
+                }
+                .draw()
+            }),
+            filter: p.filter.clone(),
+            unfiltered: Place {
+                filter: String::new(),
+                ..p.clone()
+            }
+            .href(),
+            opens: p.open.iter().map(|o| p.rel(o)).collect(),
             info,
             note: None,
             asking: false,
@@ -465,6 +635,9 @@ impl Shares {
             tree_files: 0,
             has_files: false,
             rows: None,
+            filter: String::new(),
+            unfiltered: String::new(),
+            opens: Vec::new(),
             info: None,
             note: Some(note),
             asking,
@@ -493,6 +666,8 @@ pub(in crate::web) struct BrowseQuery {
     key: String,
     #[serde(default)]
     pub(in crate::web) open: Vec<String>,
+    #[serde(default)]
+    filter: String,
     #[serde(default)]
     fresh: Option<String>,
 }
