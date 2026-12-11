@@ -33,7 +33,7 @@ pub(in crate::web) enum Action {
     RemoveArt,
     /// An image chosen for one album, as its art.
     SetArt,
-    /// WAV and AIFF files converted to FLAC.
+    /// WAV, AIFF and ALAC files converted to FLAC.
     Convert,
 }
 
@@ -134,7 +134,7 @@ impl Action {
                 "The image becomes the only picture embedded in each file, as an import embeds art, scaled down past the largest width imports embed. A cover file is written beside them when asked for, and cover images already there move to the bin."
             }
             Self::Convert => {
-                "Each WAV and AIFF file becomes a FLAC of the same samples and tags, checked before the original goes, as imports convert them. Files FLAC cannot hold exactly (floating point, or a lossy codec in the container) stay as they are. Albums with a track whose spectrum looks like a lossy source are left unticked: FLAC claims lossless, so look at the spectrograms first."
+                "Each WAV, AIFF and ALAC file becomes a FLAC of the same samples and tags, checked before the original goes, as imports convert them. Files FLAC cannot hold exactly (floating point, or a lossy codec in the container) stay as they are. Albums with a track whose spectrum looks like a lossy source are left unticked: FLAC claims lossless, so look at the spectrograms first."
             }
             Self::Bin => {
                 "Each album moves to the bin beside the library, out of sight of the shares and the player. Nothing is deleted. Spare copies are ticked; kept and only copies are left for you to tick."
@@ -656,7 +656,7 @@ async fn plan_one(
                 p.ticked = p.applicable && lossy == 0;
                 p.note = if c.files.is_empty() {
                     Some(if c.left.is_empty() {
-                        "No WAV or AIFF files.".into()
+                        "No WAV, AIFF or ALAC files.".into()
                     } else {
                         "FLAC cannot hold these files exactly, so they stay.".into()
                     })

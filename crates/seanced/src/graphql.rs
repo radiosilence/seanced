@@ -1987,18 +1987,18 @@ impl Mutation {
             .await?)
     }
 
-    /// Convert the WAV and AIFF files of the albums `query` matches (as for
+    /// Convert the WAV, AIFF and ALAC files of the albums `query` matches (as for
     /// `libraryAlbums`, 50 at most, 20 for a preview) to FLAC, as
     /// imports do: the same samples and tags, each file checked before its
-    /// WAV goes, and the album keeps the date it was added. Files FLAC
+    /// original goes, and the album keeps the date it was added. Files FLAC
     /// cannot hold exactly (floating point, a lossy codec in the container)
     /// are left. Each file's spectrum is read first, seconds a track: a
     /// damaged file never converts, and one that looks like a lossy source
     /// only with `approve: true`, since FLAC claims lossless: tell the user
     /// and let them decide. `preview: true` changes nothing and lists each
     /// file with its spectral analysis: show the user that first. An
-    /// album's format is its first track's, so `format:=WAV` misses one
-    /// whose WAV tracks come later. An album that cannot be converted
+    /// album's format is its first track's, so `format:=WAV` or `format:=ALAC`
+    /// misses one whose such tracks come later. An album that cannot be converted
     /// says why in `error`, and the others go on.
     /// An applied call that times out still finishes; `libraryAlbums`
     /// shows the result.
