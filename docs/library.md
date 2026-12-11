@@ -24,6 +24,10 @@ beside the library rather than in it, so players such as Navidrome and the
 shares stop seeing them and restoring one is a move back. Nothing deletes a
 file.
 
+A change to an album re-files it when its tags or format now put it
+elsewhere; one that cannot move (something is there already) keeps the change
+and says why it stayed.
+
 `modifyAlbums` corrects tags on albums already filed (beets' `modify`,
 `field=value`) and re-files what the change moves, so a credit settled wrongly
 at import can be fixed later without touching the server by hand. Corrections
@@ -82,7 +86,10 @@ The Library page lists every album, newest import first, narrowed by a search
 (beets' query terms), an import date (today, this week, this month, or since a
 date, from local midnight), a format (an album's is its first track's, as
 `format:=WAV` finds it) or what needs attention: albums held more than
-once, and albums not where the current naming rules file them. Each row says
+once or in more than one format, and albums not where the current naming rules
+file them. Copies are listed together, each with a button that keeps it and
+bins the others; copies in different formats are albums of one artist and title
+sharing at least half their tracks. Each row says
 when it was imported and carries those marks, with the reason a copy is spare
 and where the rules would put it. The list is not paged.
 

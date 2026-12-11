@@ -230,6 +230,17 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         missing.push("the conversion's preview: the file left is missing".into());
     }
     // A peer's own words arrive through the streams that draw them.
+    // A page loaded in place at the address it shows reopens its stream, which
+    // is all that fills the body just drawn.
+    let mut drawings = Vec::new();
+    for _ in 0..2 {
+        let (_, text) = get(&router, "/library", true, Duration::from_secs(5)).await;
+        let at = text.find("\"_drawn\":").expect("names the drawing");
+        drawings.push(text[at..at + 45].to_string());
+    }
+    assert_ne!(drawings[0], drawings[1], "each drawing is told apart");
+    let (_, text) = get(&router, "/library", false, Duration::from_secs(5)).await;
+    assert!(text.contains("$_drawn; "), "the stream follows the drawing");
     for (what, text) in [("the peer's name", PEER), ("their words", HOSTILE)] {
         if !streamed.contains(&escaped(text)) {
             missing.push(format!("no stream drew {what} escaped"));

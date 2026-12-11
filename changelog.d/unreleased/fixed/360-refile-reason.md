@@ -1,0 +1,1 @@
+- **The library list says why an album cannot be re-filed.** It names the file in the way or the tags at fault, where it only said that it could not be.

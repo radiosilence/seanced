@@ -1651,6 +1651,7 @@ impl Mutation {
     /// written and the release they come from (none for a split).
     /// `separator` splits each credit on it instead, for artists the
     /// library holds nothing else by ("A; B" with `";"`).
+    /// An album its new tags file elsewhere is moved there (`to`).
     /// A call that times out still finishes; `libraryTracks` shows the result.
     async fn credit_artists(
         &self,
@@ -1773,7 +1774,8 @@ impl Mutation {
     /// release type (where an album has none), lyrics and each artist's
     /// credit to matching albums, as every new import gets. Writes only
     /// those tags, but across everything the query matches: a query is
-    /// required, and a large one takes a long time. `preview: true` writes
+    /// required, and a large one takes a long time. An album filed elsewhere
+    /// by its new tags is moved there (`to`). `preview: true` writes
     /// nothing: `genres`, `releaseTypes` and `artists` are what would be
     /// added, `lyrics` how many tracks would get lyrics (`lyricFiles` names
     /// them), and `gainDb` is absent, since gain is measured only when it is
@@ -1810,6 +1812,7 @@ impl Mutation {
                     lyrics: 0,
                     lyric_files: Vec::new(),
                     artists: Vec::new(),
+                    to: None,
                     problems: vec![format!("{e:#}")],
                 },
             });
@@ -1996,7 +1999,8 @@ impl Mutation {
     /// file FLAC cannot hold exactly (floating point, a lossy codec in the
     /// container) is left. `preview: true` changes nothing and lists the
     /// files. `reencode: true` encodes the albums' FLACs again as well, for
-    /// ones a poor encoder made. An album's format is its first track's, so `format:=WAV` or
+    /// ones a poor encoder made. An album its new format files elsewhere is
+    /// moved there (`to`). An album's format is its first track's, so `format:=WAV` or
     /// `format:=ALAC` misses one whose such tracks come later. An applied
     /// call that times out still finishes; `libraryAlbums` shows the result.
     async fn convert_to_flac(

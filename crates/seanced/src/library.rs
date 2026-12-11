@@ -6,6 +6,7 @@
 //! shares see what is in it, and on the same drive, so binning is a rename.
 //! Nothing here deletes a file.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -163,7 +164,74 @@ pub enum Preview {
 /// See [`Library::overview`].
 pub struct Overview {
     pub duplicates: Vec<DuplicateSet>,
+    /// Albums held in more than one format, each group the paths of one
+    /// album's copies.
+    pub formats: Vec<Vec<String>>,
     pub plan: Vec<AlbumMove>,
+}
+
+/// One copy of an album, as [`in_formats`] compares it.
+pub(crate) struct HeldCopy {
+    pub(crate) path: String,
+    pub(crate) artist: String,
+    pub(crate) album: String,
+    pub(crate) format: String,
+    pub(crate) titles: Vec<String>,
+}
+
+impl HeldCopy {
+    fn of(a: &Album) -> Option<Self> {
+        let held = LibraryAlbum::from(a);
+        Some(Self {
+            path: held.path,
+            artist: held.album_artist?,
+            album: held.album?,
+            format: held.format,
+            titles: a
+                .items
+                .iter()
+                .filter_map(|i| i.track.title.clone())
+                .collect(),
+        })
+    }
+}
+
+/// The albums held in more than one format: a lossy copy left behind by a
+/// lossless upgrade, which [`manage::duplicates`] misses when the track
+/// lists differ. Copies have the same artist and title (ignoring edition
+/// suffixes), and at least half the shorter one's tracks are on the other,
+/// so a yearly series under one title is not taken for copies of it.
+pub(crate) fn in_formats(copies: &[HeldCopy]) -> Vec<Vec<String>> {
+    use sift::matching::{base_title, normalise};
+    type Titles = HashSet<String>;
+    let mut titled: HashMap<(String, String), Vec<(&HeldCopy, Titles)>> = HashMap::new();
+    for c in copies {
+        titled
+            .entry((normalise(&c.artist), normalise(&base_title(&c.album))))
+            .or_default()
+            .push((c, c.titles.iter().map(|t| normalise(t)).collect()));
+    }
+    let copied = |(a, x): &(&HeldCopy, Titles), (b, y): &(&HeldCopy, Titles)| {
+        let fewer = x.len().min(y.len());
+        a.format != b.format && fewer > 0 && x.intersection(y).count() * 2 >= fewer
+    };
+    let mut out: Vec<Vec<String>> = Vec::new();
+    for mut left in titled.into_values() {
+        while let Some(first) = left.pop() {
+            let mut group = vec![first];
+            let mut at = 0;
+            while at < group.len() {
+                let (joins, rest) = left.into_iter().partition(|c| copied(&group[at], c));
+                left = rest;
+                group.extend::<Vec<_>>(joins);
+                at += 1;
+            }
+            if group.len() > 1 {
+                out.push(group.iter().map(|(c, _)| c.path.clone()).collect());
+            }
+        }
+    }
+    out
 }
 
 #[derive(SimpleObject, Clone)]
@@ -186,6 +254,8 @@ pub struct EnrichedAlbum {
     pub lyric_files: Vec<String>,
     /// Artists credited one by one where the files named them only together.
     pub artists: Vec<String>,
+    /// Where the change left the album filed, when that is somewhere else.
+    pub to: Option<String>,
     pub problems: Vec<String>,
 }
 
@@ -208,6 +278,7 @@ impl EnrichedAlbum {
             lyrics: p.lyrics.len(),
             lyric_files: p.lyrics.iter().map(|l| file_name(&l.path)).collect(),
             artists,
+            to: None,
             problems: p.problems.clone(),
         }
     }
@@ -221,6 +292,8 @@ pub struct CreditedAlbum {
     pub artists: Vec<String>,
     /// With `preview`, each file's credits as they would be written.
     pub planned: Vec<CreditWrite>,
+    /// Where the change left the album filed, when that is somewhere else.
+    pub to: Option<String>,
     pub problems: Vec<String>,
 }
 
@@ -264,6 +337,9 @@ pub struct Conversion {
     /// Why the album was not converted, when it was not: every file is as it
     /// was.
     pub error: Option<String>,
+    /// Where the change left the album filed, when that is somewhere else.
+    pub to: Option<String>,
+    pub problems: Vec<String>,
 }
 
 impl Conversion {
@@ -274,6 +350,8 @@ impl Conversion {
             files: Vec::new(),
             left: Vec::new(),
             error: Some(format!("{e:#}")),
+            to: None,
+            problems: Vec::new(),
         }
     }
 }
@@ -519,6 +597,7 @@ impl Library {
         let started = std::time::Instant::now();
         let overview = Arc::new(tokio::task::block_in_place(|| Overview {
             duplicates: self.duplicates_of(&albums),
+            formats: in_formats(&albums.iter().filter_map(HeldCopy::of).collect::<Vec<_>>()),
             plan: self.plan_of(&albums),
         }));
         tracing::debug!(albums = albums.len(), took = ?started.elapsed(), "library overview worked out");
@@ -814,15 +893,18 @@ impl Library {
     ) -> anyhow::Result<Vec<EnrichedAlbum>> {
         let mut out = Vec::new();
         for a in self.read(query).await? {
-            let e = self.tagger.enrich(&a.dir, known).await?;
+            let mut e = self.tagger.enrich(&a.dir, known).await?;
+            let path = a.dir.to_string_lossy().into_owned();
+            let to = self.settle(&path, &mut e.problems).await;
             out.push(EnrichedAlbum {
-                path: a.dir.to_string_lossy().into_owned(),
+                path,
                 gain_db: e.gain_db,
                 genres: e.genres,
                 release_types: e.release_types,
                 lyrics: e.lyrics,
                 lyric_files: Vec::new(),
                 artists: e.artists,
+                to,
                 problems: e.problems,
             });
         }
@@ -845,7 +927,7 @@ impl Library {
             // One unreadable album (moved since the index last looked, a
             // corrupt file) is reported and passed over, so a long run
             // still finishes.
-            let c = match self.tagger.credit(&a.dir, known).await {
+            let mut c = match self.tagger.credit(&a.dir, known).await {
                 Ok(c) => c,
                 Err(e) => sift::Credited {
                     problems: vec![format!("{e:#}")],
@@ -855,11 +937,17 @@ impl Library {
             if c.files == 0 && c.problems.is_empty() {
                 continue;
             }
+            let path = a.dir.to_string_lossy().into_owned();
+            let to = match c.files {
+                0 => None,
+                _ => self.settle(&path, &mut c.problems).await,
+            };
             out.push(CreditedAlbum {
-                path: a.dir.to_string_lossy().into_owned(),
+                path,
                 files: c.files,
                 artists: c.artists,
                 planned: Vec::new(),
+                to,
                 problems: c.problems,
             });
         }
@@ -899,6 +987,7 @@ impl Library {
                 files: plan.files.len(),
                 artists,
                 planned: plan.files.iter().map(CreditWrite::from).collect(),
+                to: None,
                 problems: plan.problems,
             });
         }
@@ -1254,8 +1343,18 @@ impl Library {
                         .first()
                         .and_then(|m| m.to.parent())
                         .map(|p| p.to_string_lossy().into_owned());
-                    manage::execute(&mut index, &album, &moves).await?;
+                    let moved = manage::execute(&mut index, &album, &moves).await;
                     self.bump();
+                    if let Err(e) = moved {
+                        tracing::warn!(from, error = %e, "could not re-file an album");
+                        done(AlbumMove {
+                            from,
+                            to: None,
+                            refused: Some(format!("could not be moved: {e}")),
+                            files: 0,
+                        });
+                        continue;
+                    }
                     tracing::info!(from, to = ?to, "re-filed an album");
                     done(AlbumMove {
                         from,
@@ -1267,6 +1366,28 @@ impl Library {
             }
         }
         Ok(())
+    }
+
+    /// Re-file the album at `dir` after a change to it, answering where it
+    /// went when it moved. One that cannot move keeps the change, and why
+    /// is added to `problems`. The caller must not hold the writer.
+    async fn settle(&self, dir: &str, problems: &mut Vec<String>) -> Option<String> {
+        let mut to = None;
+        let mut refused = None;
+        let filed = self
+            .refile_each(&by_path([dir]), &[dir], |m| {
+                to = m.to;
+                refused = m.refused;
+            })
+            .await;
+        if let Some(why) = refused {
+            problems.push(format!("left where it is: {why}"));
+        }
+        if let Err(e) = filed {
+            tracing::warn!(album = dir, error = format!("{e:#}"), "not re-filed");
+            problems.push(format!("not re-filed: {e:#}"));
+        }
+        to.filter(|to| to != dir)
     }
 
     /// Exactly what re-filing the album at `query` would do now: every file
@@ -1393,7 +1514,7 @@ impl Library {
         dirs: &[String],
         apply: bool,
     ) -> anyhow::Result<Vec<ArtRemoved>> {
-        let _index = if apply {
+        let index = if apply {
             let dirs: Vec<&str> = dirs.iter().map(String::as_str).collect();
             Some(self.write(&dirs).await?)
         } else {
@@ -1429,6 +1550,8 @@ impl Library {
                     .iter()
                     .map(|p| file_name(p))
                     .collect(),
+                to: None,
+                problems: Vec::new(),
             });
         }
         if !apply {
@@ -1449,6 +1572,10 @@ impl Library {
             files = writes.len(),
             "removed embedded art"
         );
+        drop(index);
+        for a in &mut out {
+            a.to = self.settle(&a.path, &mut a.problems).await;
+        }
         Ok(out)
     }
 
@@ -1501,6 +1628,8 @@ impl Library {
         }
         self.bump();
         tracing::info!(album = dir, files = out.files.len(), "converted to FLAC");
+        drop(index);
+        out.to = self.settle(dir, &mut out.problems).await;
         Ok(out)
     }
 
@@ -1524,6 +1653,8 @@ impl Library {
             files: paths.iter().map(|p| within(dir, p)).collect(),
             left,
             error,
+            to: None,
+            problems: Vec::new(),
         };
         Ok((out, paths))
     }
@@ -1589,7 +1720,7 @@ impl Library {
         if !target.embed && !target.file {
             anyhow::bail!("say where the art goes: embedded, a cover file, or both");
         }
-        let _index = if apply {
+        let index = if apply {
             Some(self.write(&[dir]).await?)
         } else {
             None
@@ -1625,7 +1756,7 @@ impl Library {
             .iter()
             .map(|p| Ok((p.clone(), art::binned_cover(root, &self.bin, p, at)?)))
             .collect::<anyhow::Result<Vec<_>>>()?;
-        let set = ArtSet {
+        let mut set = ArtSet {
             path: dir.to_string(),
             mime: image.mime.to_string(),
             width: image.width,
@@ -1636,6 +1767,8 @@ impl Library {
             cover_file: target.file.then(|| image.file_name().to_string()),
             binned: binned.iter().map(|p| file_name(p)).collect(),
             kept: kept.iter().map(|p| file_name(p)).collect(),
+            to: None,
+            problems: Vec::new(),
         };
         if !apply {
             return Ok(set);
@@ -1678,6 +1811,8 @@ impl Library {
             binned = set.binned.len(),
             "set album art"
         );
+        drop(index);
+        set.to = self.settle(dir, &mut set.problems).await;
         Ok(set)
     }
 }
@@ -1934,6 +2069,7 @@ mod tests {
         }
         let cfg = sift::Config {
             directory: root.clone(),
+            path_default: "%artist%/%album% '['%codec%']'/$num(%tracknumber%,2)".into(),
             ..Default::default()
         };
         let library = Library::open(
@@ -1983,6 +2119,10 @@ mod tests {
             .await
             .unwrap();
         assert!(done.error.is_none(), "{:?}", done.error);
+        assert!(done.problems.is_empty(), "{:?}", done.problems);
+        let dir = root.join("Burial").join("Untrue [FLAC]");
+        let path = dir.to_string_lossy().into_owned();
+        assert_eq!(done.to.as_ref(), Some(&path), "re-filed by its new format");
         let again = library.convert(&path, true, false, None).await.unwrap();
         assert!(again.files.is_empty(), "a FLAC is left alone");
         let again = library.convert(&path, true, true, None).await.unwrap();

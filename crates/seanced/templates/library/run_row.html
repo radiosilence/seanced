@@ -1,6 +1,6 @@
 <li>
   <span class="min-w-0 flex-[1_1_60%] wrap-anywhere">{{ self::rel(root, r.path) }}</span>
-  {% if r.ok %}{{ kit::Status::ok("done").class("flex-none") }}{% else %}{{ kit::Status::warn("failed").class("flex-none") }}{% endif %}
+  {% if !r.trouble() %}{{ kit::Status::ok("done").class("flex-none") }}{% else if r.ok %}{{ kit::Status::warn("with problems").class("flex-none") }}{% else %}{{ kit::Status::bad("failed").class("flex-none") }}{% endif %}
   <span class="text-meta text-muted wrap-anywhere">{{ r.detail }}</span>
   {% for p in r.problems %}<span class="text-meta text-bad wrap-anywhere">{{ p }}</span>{% endfor %}
 </li>

@@ -40,9 +40,13 @@ impl Layout {
         ]
     }
     /// The page's live stream, opened again whenever it ends or goes quiet, and afresh when a signal it answers for
-    /// changes.
+    /// changes: `_drawn` among them, since a page loaded in place at the address it already shows has a new body the
+    /// stream has drawn nothing into.
     fn stream(&self) -> Html {
-        askama_datastar::reopen_on(self.stream, &["url", "jobs", "history", "files", "librows"])
+        askama_datastar::reopen_on(
+            self.stream,
+            &["url", "jobs", "history", "files", "librows", "_drawn"],
+        )
     }
 }
 

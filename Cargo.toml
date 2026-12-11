@@ -15,6 +15,3 @@ thiserror = "2"
 strip = true
 lto = "thin"
 codegen-units = 1
-
-[patch.crates-io]
-koan-kit-web = { git = "https://github.com/radiosilence/koan", branch = "version-in-header" }

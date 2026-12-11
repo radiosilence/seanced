@@ -1,0 +1,1 @@
+- **Albums are re-filed after any change.** Converting, crediting, enriching or changing art now moves an album whose tags or format file it elsewhere, as edits already did; a converted album no longer stays in a folder named for its old format. One that cannot move says why.

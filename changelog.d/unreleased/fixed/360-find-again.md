@@ -1,0 +1,1 @@
+- **Finding the same albums again no longer sticks.** Pressing Find without changing the filter left the Library page on "Reading the library…" for up to a minute.
