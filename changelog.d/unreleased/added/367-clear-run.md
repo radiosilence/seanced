@@ -1,0 +1,1 @@
+- **The last run's results can be cleared** from the Library page.

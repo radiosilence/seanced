@@ -1,0 +1,1 @@
+- **Converting to FLAC starts straight away.** It asks once instead of working out each album first, which took seconds an album. Other previews work out sixteen albums at a time.

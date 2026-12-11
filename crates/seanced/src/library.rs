@@ -435,6 +435,52 @@ pub fn check_batch(albums: &[AlbumEdit]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// One track an album holds as more than one file.
+pub struct Doubled {
+    pub keep: String,
+    /// The other files, and whether each holds the same samples as `keep`.
+    pub spare: Vec<(String, bool)>,
+}
+
+/// The tracks `tracks` holds more than once: same disc, number and title, and
+/// the same kind of file, so the naming rules give them one name.
+fn doubled<'a>(
+    tracks: impl IntoIterator<Item = &'a sift::meta::Track>,
+) -> Vec<Vec<&'a sift::meta::Track>> {
+    let mut sets = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for t in tracks {
+        let (Some(n), Some(title)) = (t.track, &t.title) else {
+            continue;
+        };
+        let ext = t.path.extension().map(|e| e.to_ascii_lowercase());
+        sets.entry((t.disc.unwrap_or(1), n, title.to_lowercase(), ext))
+            .or_default()
+            .push(t);
+    }
+    let mut sets: Vec<_> = sets.into_values().filter(|s| s.len() > 1).collect();
+    for set in &mut sets {
+        set.sort_by(|a, b| a.path.cmp(&b.path));
+    }
+    sets
+}
+
+/// Why `album` stays where it is, put as what to do about it when tracks
+/// held twice are the reason.
+fn why_left(album: &Album, why: String) -> String {
+    let n = doubled(album.items.iter().map(|i| &i.track)).len();
+    if n == 0 || !why.contains("would both be filed as") {
+        return why;
+    }
+    format!(
+        "{n} {} more than once, and two files cannot take one name. Open the album to bin the spare files",
+        if n == 1 {
+            "track is here"
+        } else {
+            "tracks are here"
+        }
+    )
+}
+
 /// Terms that match exactly the albums at `paths`, as alternatives.
 pub fn by_path<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut query = Vec::new();
@@ -647,7 +693,7 @@ impl Library {
                     Plan::Refused(why) => Some(AlbumMove {
                         from,
                         to: None,
-                        refused: Some(why),
+                        refused: Some(why_left(album, why)),
                         files: 0,
                     }),
                     Plan::Moves(moves) => Some(AlbumMove {
@@ -1060,7 +1106,7 @@ impl Library {
         }
         let refile = match tokio::task::block_in_place(|| manage::plan_move(&self.cfg, &album)) {
             Plan::InPlace => Preview::InPlace,
-            Plan::Refused(why) => Preview::Refused(why),
+            Plan::Refused(why) => Preview::Refused(why_left(&album, why)),
             Plan::Moves(moves) => {
                 Preview::Moves(moves.into_iter().map(|m| (m.from, m.to)).collect())
             }
@@ -1335,7 +1381,7 @@ impl Library {
                 Plan::Refused(why) => done(AlbumMove {
                     from,
                     to: None,
-                    refused: Some(why),
+                    refused: Some(why_left(&album, why)),
                     files: 0,
                 }),
                 Plan::Moves(moves) => {
@@ -1381,7 +1427,7 @@ impl Library {
             })
             .await;
         if let Some(why) = refused {
-            problems.push(format!("left where it is: {why}"));
+            problems.push(format!("Not re-filed: {why}"));
         }
         if let Err(e) = filed {
             tracing::warn!(album = dir, error = format!("{e:#}"), "not re-filed");
@@ -1399,7 +1445,7 @@ impl Library {
         Ok(Some(
             match tokio::task::block_in_place(|| manage::plan_move(&self.cfg, &album)) {
                 Plan::InPlace => Preview::InPlace,
-                Plan::Refused(why) => Preview::Refused(why),
+                Plan::Refused(why) => Preview::Refused(why_left(&album, why)),
                 Plan::Moves(moves) => {
                     Preview::Moves(moves.into_iter().map(|m| (m.from, m.to)).collect())
                 }
@@ -1581,16 +1627,13 @@ impl Library {
 
     /// Convert the WAV, AIFF and ALAC files of the album at `dir` to FLAC, as
     /// imports do: all of them, or if any would not convert, none. With
-    /// `apply` false, says what would convert. `chosen` names the files a
-    /// preview listed; if they are no longer the ones to convert, nothing
-    /// does. With `reencode`, its FLACs are encoded again as well. The album
-    /// keeps the date it was first added.
+    /// `apply` false, says what would convert. With `reencode`, its FLACs are
+    /// encoded again as well. The album keeps the date it was first added.
     pub async fn convert(
         &self,
         dir: &str,
         apply: bool,
         reencode: bool,
-        chosen: Option<&[String]>,
     ) -> anyhow::Result<Conversion> {
         if !apply {
             return Ok(self.conversion(dir, reencode).await?.0);
@@ -1604,9 +1647,6 @@ impl Library {
         let (mut out, paths) = self.conversion(dir, reencode).await?;
         if out.files.is_empty() || out.error.is_some() {
             return Ok(out);
-        }
-        if chosen.is_some_and(|c| c != out.files) {
-            anyhow::bail!("its files have changed since the preview; preview it again");
         }
         let album = self.album_at(dir).await?;
         let added = album.items.iter().map(|i| i.added).min();
@@ -1631,6 +1671,95 @@ impl Library {
         drop(index);
         out.to = self.settle(dir, &mut out.problems).await;
         Ok(out)
+    }
+
+    /// The tracks among an album's `tracks` held more than once. Reads the
+    /// header of each such file.
+    pub fn doubles(&self, dir: &str, tracks: &[sift::meta::Track]) -> Vec<Doubled> {
+        tokio::task::block_in_place(|| {
+            doubled(tracks)
+                .into_iter()
+                .map(|set| {
+                    let sum = |t: &sift::meta::Track| crate::flac::md5(&t.path).ok().flatten();
+                    let kept = sum(set[0]);
+                    Doubled {
+                        keep: within(dir, &set[0].path),
+                        spare: set[1..]
+                            .iter()
+                            .map(|t| (within(dir, &t.path), kept.is_some() && sum(t) == kept))
+                            .collect(),
+                    }
+                })
+                .collect()
+        })
+    }
+
+    /// Move `files` of the album at `dir` to the bin, then re-file it. Each
+    /// must be a track the album holds twice, one file of which stays.
+    /// Answers where the album went and what did not work.
+    pub async fn bin_doubles(
+        &self,
+        dir: &str,
+        files: &[String],
+    ) -> anyhow::Result<(Option<String>, Vec<String>)> {
+        let index = self.write(&[dir]).await?;
+        let album = self.album_at(dir).await?;
+        let mut going = Vec::new();
+        for set in doubled(album.items.iter().map(|i| &i.track)) {
+            let bin: Vec<_> = set
+                .iter()
+                .filter(|t| files.contains(&within(dir, &t.path)))
+                .collect();
+            anyhow::ensure!(
+                bin.len() < set.len(),
+                "that would bin every file of a track"
+            );
+            going.extend(bin.into_iter().map(|t| t.path.clone()));
+        }
+        anyhow::ensure!(
+            !going.is_empty() && going.len() == files.len(),
+            "its files have changed; open the album again"
+        );
+        let rel = Path::new(dir).strip_prefix(&self.cfg.directory)?;
+        // Apart from the place binning the album itself would use.
+        let bin = self.bin.join(".files").join(rel);
+        for path in &going {
+            let name = within(dir, path);
+            let to = (0..)
+                .map(|n| match n {
+                    0 => bin.join(&name),
+                    n => bin.join(n.to_string()).join(&name),
+                })
+                .find(|p| !p.exists())
+                .expect("a free name");
+            sift::paths::transfer(path, &to, true).await?;
+            index.forget(path)?;
+            tracing::info!(from = %path.display(), to = %to.display(), "binned a doubled file");
+        }
+        self.bump();
+        drop(index);
+        let mut problems = Vec::new();
+        let to = self.settle(dir, &mut problems).await;
+        Ok((to, problems))
+    }
+
+    /// Those of `dirs` holding a WAV, AIFF or ALAC file, as the index has
+    /// them: no file is read.
+    pub async fn unconverted(&self, dirs: Vec<String>) -> anyhow::Result<Vec<String>> {
+        let all = self.all().await?;
+        let holding: HashSet<&Path> = all
+            .iter()
+            .filter(|a| {
+                a.items
+                    .iter()
+                    .any(|i| matches!(i.track.format.as_str(), "WAV" | "AIFF" | "ALAC"))
+            })
+            .map(|a| a.dir.as_path())
+            .collect();
+        Ok(dirs
+            .into_iter()
+            .filter(|d| holding.contains(Path::new(d)))
+            .collect())
     }
 
     /// What converting the album at `dir` would do, and the files it would
@@ -2049,6 +2178,74 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn tracks_held_twice_are_binned_and_the_album_refiled() {
+        use lofty::tag::{Accessor, Tag, TagExt, TagType};
+        let tmp = std::env::temp_dir().join(format!("slsk-doubles-{}", uuid::Uuid::new_v4()));
+        let root = tmp.join("music");
+        let dir = root.join("Burial").join("Untrue [ALAC]");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, n, title, frames) in [
+            ("0001.wav", 1, "Archangel", 20_000),
+            ("01.wav", 1, "Archangel", 20_000),
+            ("02.wav", 2, "Near Dark", 10_000),
+        ] {
+            let wav = dir.join(file);
+            crate::flac::tests::wav(&wav, 16, 2, frames);
+            let mut tag = Tag::new(TagType::Id3v2);
+            tag.set_artist("Burial".into());
+            tag.set_album("Untrue".into());
+            tag.set_title(title.into());
+            tag.set_track(n);
+            tag.save_to_path(&wav, lofty::config::WriteOptions::default())
+                .unwrap();
+        }
+        let library = Library::open(
+            &tmp.join("library.db"),
+            Arc::new(sift::Importer::new(sift::Config {
+                directory: root.clone(),
+                path_default: "%artist%/%album% '['%codec%']'/$num(%tracknumber%,2)".into(),
+                ..Default::default()
+            })),
+            tmp.join("music-bin"),
+        )
+        .unwrap();
+        let path = dir.to_string_lossy().into_owned();
+        let done = library.convert(&path, true, false).await.unwrap();
+        assert_eq!((done.files.len(), &done.to), (3, &None));
+        assert!(
+            done.problems[0].contains("1 track is here more than once"),
+            "{:?}",
+            done.problems
+        );
+        let tracks = library.tracks(&path).await.unwrap();
+        let sets = library.doubles(&path, &tracks);
+        assert_eq!(sets.len(), 1);
+        assert_eq!(sets[0].keep, "0001.flac");
+        assert_eq!(sets[0].spare, [("01.flac".to_string(), true)]);
+
+        let both = ["0001.flac".to_string(), "01.flac".to_string()];
+        assert!(library.bin_doubles(&path, &both).await.is_err());
+        assert!(
+            library
+                .bin_doubles(&path, &["02.flac".to_string()])
+                .await
+                .is_err()
+        );
+        assert!(dir.join("02.flac").exists());
+
+        let (to, problems) = library.bin_doubles(&path, &both[1..]).await.unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        let to = PathBuf::from(to.unwrap());
+        assert_eq!(to, root.join("Burial").join("Untrue [FLAC]"));
+        assert!(to.join("01.flac").exists() && to.join("02.flac").exists());
+        assert!(
+            tmp.join("music-bin/.files/Burial/Untrue [ALAC]/01.flac")
+                .exists()
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn an_album_converts_to_flac_and_keeps_its_date() {
         use lofty::file::TaggedFileExt;
         use lofty::tag::{Accessor, Tag, TagExt, TagType};
@@ -2089,43 +2286,45 @@ mod tests {
         let float = dir.join("03.wav");
         crate::flac::tests::float_wav(&float);
         library.rescan().await.unwrap();
-        let held = library.convert(&path, true, false, None).await.unwrap();
+        let held = library.convert(&path, true, false).await.unwrap();
         assert_eq!(held.left, ["03.wav"], "FLAC cannot hold floats");
         assert!(held.error.is_some());
         assert!(dir.join("01.wav").exists(), "an album converts whole");
         std::fs::remove_file(&float).unwrap();
         library.rescan().await.unwrap();
 
-        let preview = library.convert(&path, false, false, None).await.unwrap();
+        let preview = library.convert(&path, false, false).await.unwrap();
         assert_eq!(preview.files, ["01.wav", "02.wav"]);
+        let untouched = root.join("Elsewhere").to_string_lossy().into_owned();
+        assert_eq!(
+            library
+                .unconverted(vec![path.clone(), untouched])
+                .await
+                .unwrap(),
+            [path.as_str()]
+        );
         assert!(preview.error.is_none());
         assert!(dir.join("01.wav").exists(), "a preview changes nothing");
 
-        // A stop left 02 set aside mid-swap, and 04 arrived after the
-        // preview was shown.
+        // A stop left 02 set aside mid-swap.
         std::fs::rename(dir.join("02.wav"), dir.join(".02.wav.converted")).unwrap();
-        crate::flac::tests::wav(&dir.join("04.wav"), 16, 2, 1_000);
         library.rescan().await.unwrap();
-        let e = library
-            .convert(&path, true, false, Some(&preview.files))
-            .await
-            .unwrap_err();
-        assert!(e.to_string().contains("preview it again"), "{e}");
-        assert!(dir.join("01.wav").exists(), "only what was shown converts");
-        std::fs::remove_file(dir.join("04.wav")).unwrap();
-        library.rescan().await.unwrap();
-        let done = library
-            .convert(&path, true, false, Some(&preview.files))
-            .await
-            .unwrap();
+        let done = library.convert(&path, true, false).await.unwrap();
         assert!(done.error.is_none(), "{:?}", done.error);
         assert!(done.problems.is_empty(), "{:?}", done.problems);
         let dir = root.join("Burial").join("Untrue [FLAC]");
         let path = dir.to_string_lossy().into_owned();
         assert_eq!(done.to.as_ref(), Some(&path), "re-filed by its new format");
-        let again = library.convert(&path, true, false, None).await.unwrap();
+        assert!(
+            library
+                .unconverted(vec![path.clone()])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let again = library.convert(&path, true, false).await.unwrap();
         assert!(again.files.is_empty(), "a FLAC is left alone");
-        let again = library.convert(&path, true, true, None).await.unwrap();
+        let again = library.convert(&path, true, true).await.unwrap();
         assert_eq!(again.files, ["01.flac", "02.flac"]);
         assert!(again.error.is_none(), "{:?}", again.error);
         for n in ["01", "02"] {

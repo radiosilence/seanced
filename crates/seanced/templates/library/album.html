@@ -12,6 +12,34 @@
     <p class="my-0.5 text-meta text-muted wrap-anywhere">{% if let Some((change, to)) = row.refile() %}{% match to %}{% when Ok(to) %}The rules file it at <span class="wrap-anywhere">{{ self.rel(to) }}</span> ({{ change.label() }}).{% when Err(why) %}Stays here: {{ why }}.{% endmatch %}{% else %}Where the rules file it.{% endif %}{% if let Some(why) = row.spare() %} Spare copy: {{ why }}.{% endif %}</p>
     {# The art is read from every file, which takes a moment on a large album, so it follows. #}
     <div id="{{ slot }}-artinfo" class="my-2.5 text-meta text-muted">{{ kit::Spinner::new() }} Reading the art…</div>
+    {% if !self.same().is_empty() %}
+      {% let spare = self.same() %}
+      {% let spares = "{}-spares"|format(slot) %}
+      <form id="{{ spares }}">
+        {{ kit::Input::hidden("path", row.album.path) }}
+        {% for f in spare.iter() %}{{ kit::Input::hidden("file", f) }}{% endfor %}
+      </form>
+      <p class="my-2 text-meta">{{ spare.len() }} file{% if spare.len() != 1 %}s{% endif %} here repeat{% if spare.len() == 1 %}s{% endif %} another's audio exactly. {{ kit::Button::bordered("Bin the spares").post("/library/doubles").confirm("Bin the spare files?", "Bin").detail(spare.join(", ")).sends(spares) }}</p>
+    {% endif %}
+    {% if !self.differing().is_empty() %}
+      <p class="mt-2 text-meta">The same track twice, with different audio:</p>
+      <ul class="rows tight mb-2">
+        {% for f in self.differing() %}
+          {% let spare = "{}-spare{}"|format(slot, loop.index) %}
+          <li>
+            <form id="{{ spare }}">{{ kit::Input::hidden("path", row.album.path) }}{{ kit::Input::hidden("file", f) }}</form>
+            <span class="min-w-0 flex-1 wrap-anywhere">{{ f }}</span>
+            {{
+                kit::Button::bordered("Bin")
+                    .post("/library/doubles")
+                    .confirm("Bin this file?", "Bin")
+                    .detail(f)
+                    .sends(spare)
+            }}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
     {#- What the actions below send: the album, its slot and the list's filter, each to its own URL. -#}
     {% let one = "{}-one"|format(slot) %}
     <form id="{{ one }}">
@@ -60,7 +88,9 @@
       }}
       {{
           kit::Button::bordered("Convert to FLAC")
-              .post("/library/preview/convert")
+              .post("/library/convert")
+              .confirm("Convert this album to FLAC?", "Convert")
+              .detail(crate::web::page::library::Action::Convert.about())
               .sends(one)
               .busy_key(slot)
       }}

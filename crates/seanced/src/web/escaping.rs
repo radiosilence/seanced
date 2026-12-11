@@ -135,7 +135,7 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     let _ = tokio::time::timeout(Duration::from_secs(10), peer.browse("listener")).await;
 
     // A WAV album filed under a name with markup, for a conversion's
-    // preview to list.
+    // results to name.
     let album = if cfg!(windows) {
         "an album".to_string()
     } else {
@@ -218,18 +218,29 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     let form = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("path", &album_dir.to_string_lossy())
         .finish();
-    let request = axum::http::Request::post("/library/preview/convert")
+    let request = axum::http::Request::post("/library/convert")
         .header("content-type", "application/x-www-form-urlencoded")
         .header("datastar-request", "true")
         .body(axum::body::Body::from(form))
         .unwrap();
     let (status, text) =
         askama_datastar::escaping::send(&router, request, Duration::from_secs(15)).await;
-    check("the conversion's preview", status, &text);
-    if !cfg!(windows) && !text.contains(&escaped(&format!("02 {album}.wav"))) {
-        missing.push("the conversion's preview: the file left is missing".into());
+    check("the conversion", status, &text);
+    // The file it cannot convert is named in the run's results.
+    let name = escaped(&format!("02 {album}.wav"));
+    let mut named = cfg!(windows);
+    for _ in 0..50 {
+        let (status, text) = get(&router, "/library", true, Duration::from_secs(5)).await;
+        check("the run's results", status, &text);
+        named |= text.contains(&name);
+        if named {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
     }
-    // A peer's own words arrive through the streams that draw them.
+    if !named {
+        missing.push("the run's results: the file left is missing".into());
+    }
     // A page loaded in place at the address it shows reopens its stream, which
     // is all that fills the body just drawn.
     let mut drawings = Vec::new();

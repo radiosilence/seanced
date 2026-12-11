@@ -2020,7 +2020,7 @@ impl Mutation {
             let mut out = Vec::with_capacity(dirs.len());
             for dir in &dirs {
                 out.push(
-                    l.convert(dir, !preview, reencode, None)
+                    l.convert(dir, !preview, reencode)
                         .await
                         .unwrap_or_else(|e| crate::library::Conversion::failed(dir, &e)),
                 );

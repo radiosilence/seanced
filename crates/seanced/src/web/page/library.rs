@@ -746,6 +746,7 @@ struct AlbumView<'a> {
     slot: String,
     row: &'a Row,
     tracks: Vec<sift::meta::Track>,
+    doubles: Vec<crate::library::Doubled>,
 }
 
 /// An album's art: the cover shown, the cover files beside it and the
@@ -795,6 +796,28 @@ impl ArtView {
 }
 
 impl AlbumView<'_> {
+    /// Spare files with the same samples as the one kept.
+    fn same(&self) -> Vec<&str> {
+        self.doubles
+            .iter()
+            .flat_map(|d| &d.spare)
+            .filter(|(_, same)| *same)
+            .map(|(f, _)| f.as_str())
+            .collect()
+    }
+    /// Files of tracks held twice whose audio differs, for a person to choose
+    /// between.
+    fn differing(&self) -> Vec<&str> {
+        self.doubles
+            .iter()
+            .filter(|d| d.spare.iter().any(|(_, same)| !same))
+            .flat_map(|d| {
+                let spare = d.spare.iter().filter(|(_, same)| !same);
+                std::iter::once(&d.keep).chain(spare.map(|(f, _)| f))
+            })
+            .map(String::as_str)
+            .collect()
+    }
     /// The address that closes it.
     fn toggle(&self) -> String {
         crate::web::place_url("/library/album", &[("path", self.row.album.path.as_str())])
@@ -904,22 +927,24 @@ pub(in crate::web) async fn album_html(s: &UiState, filter: &Filter, path: &str)
         )
         .remove(&album.path);
         let tracks = library.tracks(path).await?;
+        let doubles = library.doubles(path, &tracks);
         let row = Row {
             album,
             marks,
             others: Vec::new(),
             leads: false,
         };
-        anyhow::Ok((row, tracks))
+        anyhow::Ok((row, tracks, doubles))
     }
     .await;
     match result {
-        Ok((row, tracks)) => AlbumView {
+        Ok((row, tracks, doubles)) => AlbumView {
             root: &root,
             filter,
             slot,
             row: &row,
             tracks,
+            doubles,
         }
         .draw(),
         Err(e) => AlbumTrouble {
