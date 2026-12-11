@@ -1,0 +1,1 @@
+- **FLACs are encoded by libFLAC, the reference encoder.** The one before it compressed loud 24-bit audio poorly or not at all. It is built into the binary, so the image is as it was.

@@ -1456,15 +1456,17 @@ impl Library {
     /// imports do: all of them, or if any would not convert, none. With
     /// `apply` false, says what would convert. `chosen` names the files a
     /// preview listed; if they are no longer the ones to convert, nothing
-    /// does. The album keeps the date it was first added.
+    /// does. With `reencode`, its FLACs are encoded again as well. The album
+    /// keeps the date it was first added.
     pub async fn convert(
         &self,
         dir: &str,
         apply: bool,
+        reencode: bool,
         chosen: Option<&[String]>,
     ) -> anyhow::Result<Conversion> {
         if !apply {
-            return Ok(self.conversion(dir).await?.0);
+            return Ok(self.conversion(dir, reencode).await?.0);
         }
         let mut index = self.writer.lock().await;
         // A swap a stop interrupted is put right before the album is read,
@@ -1472,7 +1474,7 @@ impl Library {
         let d = PathBuf::from(dir);
         tokio::task::spawn_blocking(move || crate::flac::recover(&d)).await?;
         self.refresh_in(&mut index, &[dir])?;
-        let (mut out, paths) = self.conversion(dir).await?;
+        let (mut out, paths) = self.conversion(dir, reencode).await?;
         if out.files.is_empty() || out.error.is_some() {
             return Ok(out);
         }
@@ -1504,9 +1506,13 @@ impl Library {
 
     /// What converting the album at `dir` would do, and the files it would
     /// convert.
-    async fn conversion(&self, dir: &str) -> anyhow::Result<(Conversion, Vec<PathBuf>)> {
+    async fn conversion(
+        &self,
+        dir: &str,
+        reencode: bool,
+    ) -> anyhow::Result<(Conversion, Vec<PathBuf>)> {
         let album = self.album_at(dir).await?;
-        let (paths, left) = self.convertible(dir, &album)?;
+        let (paths, left) = self.convertible(dir, &album, reencode)?;
         let error = (!paths.is_empty() && !left.is_empty()).then(|| {
             format!(
                 "FLAC cannot hold these exactly, and an album converts whole or not at all: {}",
@@ -1523,14 +1529,25 @@ impl Library {
     }
 
     /// The album's WAV, AIFF and ALAC files still on disk, split into those FLAC
-    /// holds exactly, in order, and the rest, named within the album.
-    fn convertible(&self, dir: &str, album: &Album) -> anyhow::Result<(Vec<PathBuf>, Vec<String>)> {
+    /// holds exactly, in order, and the rest, named within the album. With
+    /// `reencode`, its FLACs too.
+    fn convertible(
+        &self,
+        dir: &str,
+        album: &Album,
+        reencode: bool,
+    ) -> anyhow::Result<(Vec<PathBuf>, Vec<String>)> {
         let mut paths: Vec<PathBuf> = tokio::task::block_in_place(|| {
             album
                 .items
                 .iter()
                 .map(|i| i.track.path.clone())
-                .filter(|p| crate::flac::source(p))
+                .filter(|p| {
+                    crate::flac::source(p)
+                        || reencode
+                            && p.extension()
+                                .is_some_and(|x| x.eq_ignore_ascii_case("flac"))
+                })
                 .collect()
         });
         paths.sort();
@@ -1936,14 +1953,14 @@ mod tests {
         let float = dir.join("03.wav");
         crate::flac::tests::float_wav(&float);
         library.rescan().await.unwrap();
-        let held = library.convert(&path, true, None).await.unwrap();
+        let held = library.convert(&path, true, false, None).await.unwrap();
         assert_eq!(held.left, ["03.wav"], "FLAC cannot hold floats");
         assert!(held.error.is_some());
         assert!(dir.join("01.wav").exists(), "an album converts whole");
         std::fs::remove_file(&float).unwrap();
         library.rescan().await.unwrap();
 
-        let preview = library.convert(&path, false, None).await.unwrap();
+        let preview = library.convert(&path, false, false, None).await.unwrap();
         assert_eq!(preview.files, ["01.wav", "02.wav"]);
         assert!(preview.error.is_none());
         assert!(dir.join("01.wav").exists(), "a preview changes nothing");
@@ -1954,7 +1971,7 @@ mod tests {
         crate::flac::tests::wav(&dir.join("04.wav"), 16, 2, 1_000);
         library.rescan().await.unwrap();
         let e = library
-            .convert(&path, true, Some(&preview.files))
+            .convert(&path, true, false, Some(&preview.files))
             .await
             .unwrap_err();
         assert!(e.to_string().contains("preview it again"), "{e}");
@@ -1962,10 +1979,15 @@ mod tests {
         std::fs::remove_file(dir.join("04.wav")).unwrap();
         library.rescan().await.unwrap();
         let done = library
-            .convert(&path, true, Some(&preview.files))
+            .convert(&path, true, false, Some(&preview.files))
             .await
             .unwrap();
         assert!(done.error.is_none(), "{:?}", done.error);
+        let again = library.convert(&path, true, false, None).await.unwrap();
+        assert!(again.files.is_empty(), "a FLAC is left alone");
+        let again = library.convert(&path, true, true, None).await.unwrap();
+        assert_eq!(again.files, ["01.flac", "02.flac"]);
+        assert!(again.error.is_none(), "{:?}", again.error);
         for n in ["01", "02"] {
             assert!(!dir.join(format!("{n}.wav")).exists());
             let flac = lofty::read_from_path(dir.join(format!("{n}.flac"))).unwrap();

@@ -631,7 +631,7 @@ async fn plan_one(
                 p.body = Body::RemoveArt(r);
             }
             Action::Convert => {
-                let c = library.convert(&path, false, None).await?;
+                let c = library.convert(&path, false, false, None).await?;
                 p.applicable = !c.files.is_empty() && c.error.is_none();
                 p.ticked = p.applicable;
                 p.with = serde_json::to_string(&c.files).ok();

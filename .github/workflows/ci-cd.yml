@@ -465,7 +465,13 @@ jobs:
           cache-on-failure: true
       # Tarred, because an artifact does not keep the executable bit; the
       # tarball is the release's download as it stands.
-      - run: |
+      #
+      # libFLAC's CMake project looks for a C++ compiler, though only C is
+      # built here; musl-tools has none, and its C wrapper satisfies the check.
+      - env:
+          CXX_x86_64_unknown_linux_musl: musl-gcc
+          CXX_aarch64_unknown_linux_musl: musl-gcc
+        run: |
           cargo build --release --locked -p seanced --target ${{ matrix.target }}
           tar -czf seanced-linux-${{ matrix.arch }}.tar.gz -C target/${{ matrix.target }}/release seanced
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

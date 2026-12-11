@@ -65,8 +65,8 @@ before any original goes, so one file that fails, or that FLAC cannot hold
 exactly (floating point, a lossy codec in the container), leaves the album as
 it was with the reason. An import's check for a lossy source is not made
 here, since the album was accepted when it was filed.
-It also encodes again a FLAC well past the size of its samples uncompressed,
-which séanced 0.37.0 and earlier made of some 24-bit audio.
+With `reencode: true`, `convertToFlac` encodes an album's FLACs again too,
+which shrinks those séanced 0.34.0 to 0.38.0 made.
 
 `binDuplicates`, `binAlbums`, `refile`, `creditArtists`, `enrichLibrary`,
 `reimportAlbums`, `removeAlbumArt`, `setAlbumArt` and `convertToFlac` take `preview: true`,

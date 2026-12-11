@@ -23,14 +23,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use flacenc::component::{BitRepr, Stream};
-use flacenc::error::Verify;
-use flacenc::source::{Context, Fill, FrameBuf};
+use flac_bound::{FlacEncoder, WriteWrapper};
 use lofty::file::TaggedFileExt;
 use lofty::mp4::{AtomData, AtomIdent, Ilst};
 use lofty::ogg::tag::VorbisComments;
 use lofty::picture::PictureType;
 use lofty::tag::{SplitTag, Tag, TagExt, TagType};
+use md5::{Digest, Md5};
 use symphonia::core::codecs::audio::well_known::*;
 use symphonia::core::codecs::audio::{
     AudioCodecId, AudioCodecParameters, AudioDecoderOptions, VerificationCheck,
@@ -136,8 +135,8 @@ pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether `path` is in a format converted: named as a WAV or AIFF, an MP4
-/// whose header says it holds ALAC, or a [`bloated`] FLAC.
+/// Whether `path` is in a format converted: named as a WAV or AIFF, or an
+/// MP4 whose header says it holds ALAC.
 pub(crate) fn source(path: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|x| x.to_str()) else {
         return false;
@@ -146,27 +145,6 @@ pub(crate) fn source(path: &Path) -> bool {
     UNCOMPRESSED.contains(&ext.as_str())
         || (ALAC.contains(&ext.as_str())
             && open(path).is_ok_and(|o| o.params.codec == CODEC_ID_ALAC))
-        || (ext == "flac" && bloated(path))
-}
-
-/// Whether the FLAC at `path` is well past the size of its samples
-/// uncompressed, which a sound encoder never writes: séanced 0.37.0 and
-/// earlier made such files of loud 24-bit audio. Their samples are right,
-/// but some decoders reject them.
-fn bloated(path: &Path) -> bool {
-    let (Ok(o), Ok(file)) = (open(path), std::fs::metadata(path)) else {
-        return false;
-    };
-    let (Some(frames), Some(bits), Some(channels)) = (
-        o.frames,
-        o.params.bits_per_sample,
-        o.params.channels.as_ref().map(|c| c.count() as u64),
-    ) else {
-        return false;
-    };
-    let samples = frames * channels * u64::from(bits) / 8;
-    // Room for the art.
-    file.len() > samples + samples / 10 + (4 << 20)
 }
 
 /// Whether [`convert`] takes the file at `path`: its header
@@ -175,8 +153,8 @@ pub(crate) fn convertible(path: &Path) -> bool {
     open(path).is_ok_and(|o| holdable(&o.params))
 }
 
-/// Replace each of `files`, WAV, AIFF, ALAC or [`bloated`] FLAC, with a FLAC
-/// of the same samples and tags beside it: all of them, or on an error none.
+/// Replace each of `files` with a FLAC of the same samples and tags beside
+/// it, a FLAC with its own re-encoding: all of them, or on an error none.
 /// Every FLAC is written under a hidden name and checked before the first
 /// original is touched. `done` hears each file's place in `files` as it is
 /// checked. The error names every file that would not convert.
@@ -362,7 +340,6 @@ const INTEGER_PCM: &[AudioCodecId] = &[
 struct Opened {
     format: Box<dyn FormatReader>,
     track: u32,
-    frames: Option<u64>,
     params: AudioCodecParameters,
 }
 
@@ -392,7 +369,6 @@ fn open(path: &Path) -> Result<Opened> {
         .clone();
     Ok(Opened {
         track: track.id,
-        frames: track.num_frames,
         format,
         params,
     })
@@ -415,17 +391,21 @@ fn bit_depth(params: &AudioCodecParameters) -> Option<u32> {
     config.get(5).map(|&b| b.into())
 }
 
+/// The most channels a FLAC has, and the depths converted: FLAC goes to 32
+/// bits, but few players do.
+const MAX_CHANNELS: usize = 8;
+const DEPTHS: std::ops::RangeInclusive<u32> = 4..=24;
+
 /// Whether FLAC holds these samples exactly: integer PCM, ALAC or FLAC of a depth
 /// and channel count the encoder takes. ALAC past stereo is left: some of its
 /// layouts (three fronts and a rear) have no FLAC equivalent.
 fn holdable(params: &AudioCodecParameters) -> bool {
     let most_channels = match params.codec {
         CODEC_ID_ALAC => 2,
-        _ => flacenc::constant::MAX_CHANNELS,
+        _ => MAX_CHANNELS,
     };
     (matches!(params.codec, CODEC_ID_ALAC | CODEC_ID_FLAC) || INTEGER_PCM.contains(&params.codec))
-        && bit_depth(params)
-            .is_some_and(|b| (4..=flacenc::constant::MAX_BITS_PER_SAMPLE).contains(&(b as usize)))
+        && bit_depth(params).is_some_and(|b| DEPTHS.contains(&b))
         && params
             .channels
             .as_ref()
@@ -440,7 +420,6 @@ fn encode(src: &Path, dst: &Path) -> Result<bool> {
         mut format,
         track,
         params,
-        ..
     } = open(src)?;
     let (Some(bits), Some(rate), Some(channels)) = (
         bit_depth(&params),
@@ -449,7 +428,6 @@ fn encode(src: &Path, dst: &Path) -> Result<bool> {
     ) else {
         return Ok(false);
     };
-    let bits = bits as usize;
     if !holdable(&params) {
         return Ok(false);
     }
@@ -457,51 +435,25 @@ fn encode(src: &Path, dst: &Path) -> Result<bool> {
         .make_audio_decoder(&params, &AudioDecoderOptions::default())
         .context("no decoder for this file")?;
 
-    let mut config = flacenc::config::Encoder::default();
-    // flacenc sizes a fixed predictor's output by estimate. Past 16 bits the
-    // estimate overflows, and a block of loud audio becomes hundreds of times
-    // its size, which some decoders reject. Its linear predictor is measured.
-    config.subframe_coding.use_fixed = bits <= 16;
-    let config = config
-        .into_verified()
-        .map_err(|(_, e)| anyhow!("encoder configuration: {e:?}"))?;
-    let block = config.block_size;
-    let mut stream = Stream::new(rate as usize, channels, bits).map_err(|e| anyhow!("{e:?}"))?;
-    stream
-        .stream_info_mut()
-        .set_block_sizes(block, block)
-        .map_err(|e| anyhow!("{e:?}"))?;
-    let mut fill = (
-        FrameBuf::with_size(channels, block).map_err(|e| anyhow!("{e:?}"))?,
-        Context::new(bits, channels),
-    );
-
     let mut out = std::io::BufWriter::new(std::fs::File::create(dst)?);
-    // The header is written last, once the length and MD5 are known; it is
-    // the same size either way, so its room is kept now.
-    let header_len = header(&stream)?.len();
-    out.write_all(&vec![0; header_len])?;
+    let mut written = WriteWrapper(&mut out);
+    let mut encoder = FlacEncoder::new()
+        .context("out of memory")?
+        .channels(channels as u32)
+        .bits_per_sample(bits)
+        .sample_rate(rate)
+        .compression_level(8)
+        .init_write(&mut written)
+        .map_err(|e| anyhow!("libFLAC: {e:?}"))?;
+    let mut md5 = Md5::new();
+    let mut frames = 0u64;
 
     // Symphonia hands every integer format over scaled to the full i32
     // range; FLAC wants the samples at their own width.
-    let shift = 32 - bits as u32;
+    let shift = 32 - bits;
     let low = (1i32 << shift).wrapping_sub(1);
     let mut decoded: Vec<i32> = Vec::new();
-    let mut pending: Vec<i32> = Vec::with_capacity(block * channels * 2);
-    let mut sink = flacenc::bitsink::ByteSink::new();
-    let mut flush = |samples: &[i32], fill: &mut (FrameBuf, Context), stream: &mut Stream| {
-        fill.fill_interleaved(samples)
-            .map_err(|e| anyhow!("{e:?}"))?;
-        let number = fill.1.current_frame_number().unwrap_or(0);
-        let frame =
-            flacenc::encode_fixed_size_frame(&config, &fill.0, number, stream.stream_info())
-                .map_err(|e| anyhow!("{e:?}"))?;
-        stream.stream_info_mut().update_frame_info(&frame);
-        sink.clear();
-        frame.write(&mut sink).map_err(|e| anyhow!("{e:?}"))?;
-        out.write_all(sink.as_slice())?;
-        anyhow::Ok(())
-    };
+    let mut raw = Vec::new();
     loop {
         let packet = match format.next_packet() {
             Ok(Some(p)) => p,
@@ -523,51 +475,36 @@ fn encode(src: &Path, dst: &Path) -> Result<bool> {
         // file stays as it came and the damage check says what is wrong.
         let audio = decoder.decode(&packet)?;
         audio.copy_to_vec_interleaved(&mut decoded);
-        for &s in &decoded {
-            if s & low != 0 {
+        raw.clear();
+        for s in &mut decoded {
+            if *s & low != 0 {
                 bail!("samples wider than the {bits} bits the file declares");
             }
-            pending.push(s >> shift);
+            *s >>= shift;
+            raw.extend_from_slice(&s.to_le_bytes()[..bits.div_ceil(8) as usize]);
         }
-        let whole = pending.len() / (block * channels) * (block * channels);
-        for chunk in pending[..whole].chunks_exact(block * channels) {
-            flush(chunk, &mut fill, &mut stream)?;
-        }
-        pending.drain(..whole);
+        md5.update(&raw);
+        let count = decoded.len() / channels;
+        frames += count as u64;
+        encoder
+            .process_interleaved(&decoded, count as u32)
+            .map_err(|()| anyhow!("libFLAC: {:?}", encoder.state()))?;
     }
-    if !pending.is_empty() {
-        flush(&pending, &mut fill, &mut stream)?;
-    }
-    let (_, context) = fill;
-    // Counting frames lowers the minimum block size to the last, short
-    // frame's, which marks the stream as one of variable block size and
-    // misleads decoders about how its frames are numbered. The reference
-    // encoder states the fixed size, as here.
-    stream
-        .stream_info_mut()
-        .set_block_sizes(block, block)
-        .map_err(|e| anyhow!("{e:?}"))?;
-    stream
-        .stream_info_mut()
-        .set_md5_digest(&context.md5_digest());
-    stream
-        .stream_info_mut()
-        .set_total_samples(context.total_samples());
+    encoder
+        .finish()
+        .map_err(|e| anyhow!("libFLAC: {:?}", e.state()))?;
 
+    // libFLAC, writing to a stream, leaves the length and the MD5 out of
+    // the header: the last 36 bits of the eight bytes at 18, and the sixteen
+    // after them.
     let mut file = out.into_inner().map_err(|e| e.into_error())?;
-    file.seek(SeekFrom::Start(0))?;
-    file.write_all(&header(&stream)?)?;
+    let format = u64::from(rate) << 44 | (channels as u64 - 1) << 41 | u64::from(bits - 1) << 36;
+    let frames = if frames >> 36 == 0 { frames } else { 0 };
+    file.seek(SeekFrom::Start(18))?;
+    file.write_all(&(format | frames).to_be_bytes())?;
+    file.write_all(&md5.finalize())?;
     file.sync_all()?;
     Ok(true)
-}
-
-/// The FLAC signature and STREAMINFO block for `stream`, without its frames.
-fn header(stream: &Stream) -> Result<Vec<u8>> {
-    let mut sink = flacenc::bitsink::ByteSink::new();
-    Stream::with_stream_info(stream.stream_info().clone())
-        .write(&mut sink)
-        .map_err(|e| anyhow!("{e:?}"))?;
-    Ok(sink.into_inner())
 }
 
 /// Decode the FLAC at `path` whole and check its samples against the MD5
@@ -577,7 +514,6 @@ fn verify(path: &Path) -> Result<()> {
         mut format,
         track,
         params,
-        ..
     } = open(path)?;
     let mut options = AudioDecoderOptions::default();
     options.verify = true;
@@ -772,7 +708,6 @@ pub(crate) mod tests {
             mut format,
             track,
             params,
-            ..
         } = open(path).unwrap();
         let shift = 32 - bit_depth(&params).unwrap();
         let mut decoder = symphonia::default::get_codecs()
@@ -903,27 +838,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_bloated_flac_is_made_again() {
+    fn a_flac_is_encoded_again() {
         let dir = tmp();
         let src = dir.join("a.wav");
         wav(&src, 24, 2, 44_100);
         let path = compress(&src).unwrap().unwrap();
         let written = samples(&path);
-        assert!(!source(&path), "a sound FLAC is left alone");
+        assert!(!source(&path), "only when asked");
         let mut comments = VorbisComments::default();
         comments.set_artist("Burial".into());
         comments.push("DISCOGS_ALBUMID".into(), "1234".into());
         comments
             .save_to_path(&path, lofty::config::WriteOptions::default())
             .unwrap();
-        // Padding a decoder skips, standing in for frames too large.
-        let mut b = std::fs::read(&path).unwrap();
-        b.resize(b.len() + (6 << 20), 0);
-        std::fs::write(&path, b).unwrap();
-        assert_eq!(candidates(&dir), std::slice::from_ref(&path));
+        let before = std::fs::read(&path).unwrap();
 
         assert_eq!(compress(&path).unwrap(), Some(path.clone()));
-        assert!(!source(&path));
+        assert_eq!(std::fs::read(&path).unwrap().len(), before.len());
         assert_eq!(samples(&path), written);
         let mut file = std::fs::File::open(&path).unwrap();
         let flac = lofty::flac::FlacFile::read_from(&mut file, Default::default()).unwrap();

@@ -1995,7 +1995,8 @@ impl Mutation {
     /// `error`, its files as they were, while the others go on. One with a
     /// file FLAC cannot hold exactly (floating point, a lossy codec in the
     /// container) is left. `preview: true` changes nothing and lists the
-    /// files. An album's format is its first track's, so `format:=WAV` or
+    /// files. `reencode: true` encodes the albums' FLACs again as well, for
+    /// ones a poor encoder made. An album's format is its first track's, so `format:=WAV` or
     /// `format:=ALAC` misses one whose such tracks come later. An applied
     /// call that times out still finishes; `libraryAlbums` shows the result.
     async fn convert_to_flac(
@@ -2003,6 +2004,7 @@ impl Mutation {
         ctx: &Context<'_>,
         query: Vec<String>,
         #[graphql(default)] preview: bool,
+        #[graphql(default)] reencode: bool,
     ) -> Result<Vec<crate::library::Conversion>> {
         let library = &app(ctx).library;
         let dirs: Vec<String> = matching_at_most(library, &query)
@@ -2014,7 +2016,7 @@ impl Mutation {
             let mut out = Vec::with_capacity(dirs.len());
             for dir in &dirs {
                 out.push(
-                    l.convert(dir, !preview, None)
+                    l.convert(dir, !preview, reencode, None)
                         .await
                         .unwrap_or_else(|e| crate::library::Conversion::failed(dir, &e)),
                 );

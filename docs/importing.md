@@ -37,7 +37,8 @@ fails. The GraphQL operations named here are what the web UI's buttons call.
    spectrograms, for a person or assistant to import anyway or replace.
    WAV, AIFF and ALAC files are then converted to FLAC: the same samples, at
    about half a WAV's size, with the tags and art carried across (a WAV's ID3v2 chunk,
-   with its RIFF INFO filling what that lacks). Each FLAC is decoded again and
+   with its RIFF INFO filling what that lacks). libFLAC, the reference encoder, is
+   built into the binary. Each FLAC is decoded again and
    checked against the MD5 of the samples it was made from before the
    original is removed. ALAC is converted because a player streaming it can
    seek only once it has the MP4's index, which is often at the end of the
@@ -52,9 +53,7 @@ fails. The GraphQL operations named here are what the web UI's buttons call.
    so it never sees a half-written FLAC or both copies of a track. A file
    FLAC cannot hold exactly (floating point, more than 24 bits, ALAC
    in surround) is kept as it came; if any other does not convert, they all
-   are. A FLAC well past the size of its
-   samples uncompressed, as séanced 0.37.0 and earlier made of some 24-bit
-   audio, is encoded again.
+   are.
 4. When every file has arrived, sift matches the folder against MusicBrainz.
    A complete match below the distance threshold is tagged, given cover art
    and moved into the library by the configured template. Anything less
