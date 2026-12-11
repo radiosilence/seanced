@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.39.0
+
+### Added
+
+- **FLACs can be encoded again.** `convertToFlac` with `reencode: true` does so for an album's FLACs, checked against the samples they hold, to replace those an earlier encoder made too large. It no longer picks oversized ones out by itself.
+
+### Changed
+
+- **FLACs are encoded by libFLAC, the reference encoder.** The one before it compressed loud 24-bit audio poorly or not at all. It is built into the binary, so the image is as it was.
+
 ## 0.38.0
 
 ### Changed
