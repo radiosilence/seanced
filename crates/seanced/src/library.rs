@@ -253,14 +253,14 @@ impl From<&sift::PlannedCredit> for CreditWrite {
     }
 }
 
-/// What converting an album's WAV and AIFF files to FLAC did, or with
+/// What converting an album's WAV, AIFF and ALAC files to FLAC did, or with
 /// `preview`, would do.
 #[derive(SimpleObject, Clone, Debug)]
 pub struct Conversion {
     pub path: String,
     /// The files FLAC holds exactly, in order, within the album.
     pub files: Vec<ConvertFile>,
-    /// WAV and AIFF files FLAC cannot hold exactly (floating point, or a
+    /// WAV, AIFF and ALAC files FLAC cannot hold exactly (floating point, or a
     /// lossy codec in the container), left as they are.
     pub left: Vec<String>,
     /// Why the album could not be converted at all, when it could not.
@@ -1530,9 +1530,9 @@ impl Library {
         Ok(out)
     }
 
-    /// Convert the WAV and AIFF files of the album at `dir` to FLAC, as
-    /// imports do: the same samples and tags, each checked before its WAV
-    /// goes. With `apply` false, says what would convert, with each file's
+    /// Convert the WAV, AIFF and ALAC files of the album at `dir` to FLAC, as
+    /// imports do: the same samples and tags, each checked before the
+    /// original goes. With `apply` false, says what would convert, with each file's
     /// spectral analysis and, under `spectrograms`, its picture, numbered
     /// as `files` lists them.
     ///
@@ -1652,15 +1652,17 @@ impl Library {
         Ok(out)
     }
 
-    /// The album's WAV and AIFF files still on disk, split into those FLAC
+    /// The album's WAV, AIFF and ALAC files still on disk, split into those FLAC
     /// holds exactly, in order, and the rest, named within the album.
     fn convertible(&self, dir: &str, album: &Album) -> anyhow::Result<(Vec<PathBuf>, Vec<String>)> {
-        let mut paths: Vec<PathBuf> = album
-            .items
-            .iter()
-            .map(|i| i.track.path.clone())
-            .filter(|p| crate::flac::uncompressed(p))
-            .collect();
+        let mut paths: Vec<PathBuf> = tokio::task::block_in_place(|| {
+            album
+                .items
+                .iter()
+                .map(|i| i.track.path.clone())
+                .filter(|p| crate::flac::source(p))
+                .collect()
+        });
         paths.sort();
         let (mut convert, mut left) = (Vec::new(), Vec::new());
         for path in paths {

@@ -1,18 +1,21 @@
-//! Uncompressed audio re-encoded as FLAC before an album is tagged and filed.
+//! Lossless audio in other formats re-encoded as FLAC before an album is tagged and filed.
 //!
 //! WAV and AIFF hold the same samples a FLAC does at about twice the size,
 //! and their tags are whatever the seller's software wrote: RIFF INFO, an
 //! ID3v2 chunk, both or neither, which players read inconsistently. A
 //! purchase served as a zip of WAVs is the usual case, but a Soulseek copy
 //! in WAV is converted the same way, since nothing about where it came from
-//! makes WAV the better way to keep it.
+//! makes WAV the better way to keep it. ALAC is about a FLAC's size, but its
+//! MP4 file keeps an index that a player streaming it needs before it can
+//! seek, often at the end of the file; a FLAC seeks from its frames alone.
 //!
 //! The conversion is lossless and checked: each FLAC is decoded again and its
 //! samples' MD5 compared with the one taken from the WAV as it was read, and
-//! only then is the WAV removed. Only integer PCM is converted: a WAV can
-//! carry a lossy codec, which is never dressed up as FLAC, and a file FLAC
-//! cannot hold exactly (floating point, more than 24 bits, more than eight
-//! channels) is left as it is too.
+//! only then is the original removed. Only integer PCM and ALAC are
+//! converted: a WAV can carry a lossy codec and an `.m4a` usually does (AAC),
+//! which is never dressed up as FLAC, and a file FLAC cannot hold exactly
+//! (floating point, more than 24 bits, more than eight channels) is left as
+//! it is too.
 
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -21,18 +24,25 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use flacenc::component::{BitRepr, Stream};
 use flacenc::error::Verify;
 use flacenc::source::{Context, Fill, FrameBuf};
-use lofty::file::{AudioFile, TaggedFileExt};
-use lofty::tag::{Tag, TagExt, TagType};
+use lofty::file::TaggedFileExt;
+use lofty::mp4::{AtomData, AtomIdent, Ilst};
+use lofty::ogg::tag::VorbisComments;
+use lofty::picture::PictureType;
+use lofty::tag::{SplitTag, Tag, TagExt, TagType};
 use symphonia::core::codecs::audio::well_known::*;
-use symphonia::core::codecs::audio::{AudioCodecId, AudioDecoderOptions};
+use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
-/// The extensions converted: the formats that store samples uncompressed.
+/// The formats that store samples uncompressed.
 pub(crate) const UNCOMPRESSED: &[&str] = &["wav", "aiff", "aif"];
+
+/// The extensions ALAC goes by. `.m4a` is more often AAC, so a file is only
+/// taken for ALAC once its header says so.
+const ALAC: &[&str] = &["m4a", "alac"];
 
 /// Whether the file a track's analysis names may be converted. Integer PCM
 /// can still hold a decoded MP3, which no codec check sees; the spectral
@@ -107,8 +117,8 @@ const PART: &str = ".part";
 const SET_ASIDE: &str = ".converted";
 
 /// The files under `dir`, at any depth, that [`compress`] would convert:
-/// WAV and AIFF whose header names a codec FLAC holds exactly. Reads only
-/// the headers.
+/// WAV, AIFF and ALAC whose header names a codec FLAC holds exactly. Reads
+/// only the headers.
 pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
     walk(dir)
         .into_iter()
@@ -116,26 +126,31 @@ pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
             !p.file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.starts_with('.'))
-                && uncompressed(p)
+                && source(p)
                 && convertible(p)
         })
         .collect()
 }
 
-/// Whether `path` is named as a WAV or AIFF.
-pub(crate) fn uncompressed(path: &Path) -> bool {
-    path.extension()
-        .and_then(|x| x.to_str())
-        .is_some_and(|x| UNCOMPRESSED.contains(&x.to_ascii_lowercase().as_str()))
+/// Whether `path` is in a format converted: named as a WAV or AIFF, or an
+/// MP4 whose header says it holds ALAC.
+pub(crate) fn source(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|x| x.to_str()) else {
+        return false;
+    };
+    let ext = ext.to_ascii_lowercase();
+    UNCOMPRESSED.contains(&ext.as_str())
+        || (ALAC.contains(&ext.as_str())
+            && open(path).is_ok_and(|o| o.params.codec == CODEC_ID_ALAC))
 }
 
-/// Whether [`compress`] would convert the WAV or AIFF at `path`: its header
+/// Whether [`compress`] would convert the file at `path`: its header
 /// names a codec FLAC holds exactly. Reads only the header.
 pub(crate) fn convertible(path: &Path) -> bool {
     open(path).is_ok_and(|o| holdable(&o.params))
 }
 
-/// Replace the WAV or AIFF at `path` with a FLAC of the same samples and
+/// Replace the WAV, AIFF or ALAC at `path` with a FLAC of the same samples and
 /// tags beside it, answering the FLAC's path, or None when FLAC cannot hold
 /// these samples exactly and the file is left alone. Blocking and CPU-bound.
 ///
@@ -184,12 +199,12 @@ pub(crate) fn compress(path: &Path) -> Result<Option<PathBuf>> {
     // Hidden and not audio, so harmless to the import if it stays; the next
     // import's recovery tries again.
     if let Err(e) = std::fs::remove_file(&aside) {
-        tracing::warn!(file = %aside.display(), error = %e, "could not remove a converted WAV");
+        tracing::warn!(file = %aside.display(), error = %e, "could not remove a converted original");
     }
     Ok(Some(out))
 }
 
-/// The codecs converted: integer PCM, whose samples a FLAC holds exactly.
+/// The PCM converted: integer, whose samples a FLAC holds exactly.
 /// A WAV or AIFF is a container, and can carry lossy codecs (μ-law, A-law,
 /// ADPCM) whose decoded samples are a guess at a signal; filed as FLAC,
 /// they would claim a fidelity they never had. Floating point is lossless
@@ -232,7 +247,7 @@ const INTEGER_PCM: &[AudioCodecId] = &[
 struct Opened {
     format: Box<dyn FormatReader>,
     track: u32,
-    params: symphonia::core::codecs::audio::AudioCodecParameters,
+    params: AudioCodecParameters,
 }
 
 fn open(path: &Path) -> Result<Opened> {
@@ -266,17 +281,38 @@ fn open(path: &Path) -> Result<Opened> {
     })
 }
 
-/// Whether FLAC holds these samples exactly: integer PCM of a depth and
-/// channel count the encoder takes.
-fn holdable(params: &symphonia::core::codecs::audio::AudioCodecParameters) -> bool {
-    INTEGER_PCM.contains(&params.codec)
-        && params
-            .bits_per_sample
+/// The bits in each sample. Symphonia's MP4 reader states none for ALAC, so
+/// its depth comes from the codec's own header: the sixth byte of Apple's
+/// `ALACSpecificConfig`, which older files wrap in `frma` and `alac` atoms of
+/// twelve bytes each.
+fn bit_depth(params: &AudioCodecParameters) -> Option<u32> {
+    if params.codec != CODEC_ID_ALAC {
+        return params.bits_per_sample;
+    }
+    let mut config = params.extra_data.as_deref()?;
+    for atom in [b"frma", b"alac"] {
+        if config.get(4..8) == Some(atom) {
+            config = config.get(12..)?;
+        }
+    }
+    config.get(5).map(|&b| b.into())
+}
+
+/// Whether FLAC holds these samples exactly: integer PCM or ALAC of a depth
+/// and channel count the encoder takes. ALAC past stereo is left: some of its
+/// layouts (three fronts and a rear) have no FLAC equivalent.
+fn holdable(params: &AudioCodecParameters) -> bool {
+    let most_channels = match params.codec {
+        CODEC_ID_ALAC => 2,
+        _ => flacenc::constant::MAX_CHANNELS,
+    };
+    (params.codec == CODEC_ID_ALAC || INTEGER_PCM.contains(&params.codec))
+        && bit_depth(params)
             .is_some_and(|b| (4..=flacenc::constant::MAX_BITS_PER_SAMPLE).contains(&(b as usize)))
         && params
             .channels
             .as_ref()
-            .is_some_and(|c| (1..=flacenc::constant::MAX_CHANNELS).contains(&c.count()))
+            .is_some_and(|c| (1..=most_channels).contains(&c.count()))
 }
 
 /// Encode `src` into a FLAC at `dst`, a frame at a time, so a long hi-res
@@ -289,7 +325,7 @@ fn encode(src: &Path, dst: &Path) -> Result<bool> {
         params,
     } = open(src)?;
     let (Some(bits), Some(rate), Some(channels)) = (
-        params.bits_per_sample,
+        bit_depth(&params),
         params.sample_rate,
         params.channels.as_ref().map(|c| c.count()),
     ) else {
@@ -347,7 +383,14 @@ fn encode(src: &Path, dst: &Path) -> Result<bool> {
         let packet = match format.next_packet() {
             Ok(Some(p)) => p,
             Ok(None) => break,
-            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            // A WAV's stated length can overrun the file harmlessly. An MP4
+            // indexes every packet, so one past the end is audio missing.
+            Err(SymError::IoError(e))
+                if e.kind() == std::io::ErrorKind::UnexpectedEof
+                    && params.codec != CODEC_ID_ALAC =>
+            {
+                break;
+            }
             Err(e) => return Err(e.into()),
         };
         if packet.track_id != track {
@@ -434,7 +477,9 @@ fn verify(path: &Path) -> Result<()> {
 
 /// Carry the tags and pictures of `src` to the FLAC at `dst`. A WAV may
 /// hold both an ID3v2 chunk and RIFF INFO; the richer is taken, and the
-/// other fills what it lacks.
+/// other fills what it lacks. An MP4's freeform atoms that lofty has no
+/// generic key for (`DISCOGS_ALBUMID`, anyone's own fields) become comments
+/// of the same name.
 fn copy_tags(src: &Path, dst: &Path) -> Result<()> {
     let tagged = lofty::probe::Probe::open(src)?.guess_file_type()?.read()?;
     let mut tags: Vec<&Tag> = tagged.tags().iter().collect();
@@ -455,18 +500,46 @@ fn copy_tags(src: &Path, dst: &Path) -> Result<()> {
             }
         }
     }
+    let mut own = Vec::new();
+    if tag.tag_type() == TagType::Mp4Ilst {
+        let (rest, _) = Ilst::from(tag.clone()).split_tag();
+        for atom in &*rest {
+            let AtomIdent::Freeform { name, .. } = atom.ident() else {
+                continue;
+            };
+            // iTunes' own (`iTunSMPB`, `iTunNORM`) describe the encoding.
+            if name.starts_with("iTun") {
+                continue;
+            }
+            for data in atom.data() {
+                if let AtomData::UTF8(v) | AtomData::UTF16(v) = data {
+                    own.push((name.to_string(), v.clone()));
+                }
+            }
+        }
+        // MP4 has no picture types; its first picture is the cover.
+        if let Some(mut cover) = tag.pictures().first().cloned() {
+            cover.set_pic_type(PictureType::CoverFront);
+            tag.set_picture(0, cover);
+        }
+    }
     tag.re_map(TagType::VorbisComments);
-    let mut flac = lofty::probe::Probe::open(dst)?
-        .set_file_type(lofty::file::FileType::Flac)
-        .read()?;
-    flac.insert_tag(tag);
-    flac.save_to_path(dst, lofty::config::WriteOptions::default())?;
+    let mut comments = VorbisComments::from(tag);
+    for (key, value) in own {
+        if comments.get(&key).is_none() {
+            comments.push(key, value);
+        }
+    }
+    comments.save_to_path(dst, lofty::config::WriteOptions::default())?;
     Ok(())
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use lofty::file::AudioFile;
+    use lofty::mp4::Atom;
+    use lofty::ogg::OggPictureStorage;
     use lofty::tag::{Accessor, ItemKey};
 
     fn tmp() -> PathBuf {
@@ -521,7 +594,7 @@ pub(crate) mod tests {
             track,
             params,
         } = open(path).unwrap();
-        let shift = 32 - params.bits_per_sample.unwrap();
+        let shift = 32 - bit_depth(&params).unwrap();
         let mut decoder = symphonia::default::get_codecs()
             .make_audio_decoder(&params, &AudioDecoderOptions::default())
             .unwrap();
@@ -559,6 +632,96 @@ pub(crate) mod tests {
         }
     }
 
+    const ALAC_16: &[u8] = include_bytes!("../fixtures/alac-16.m4a");
+    const ALAC_24: &[u8] = include_bytes!("../fixtures/alac-24.m4a");
+    const AAC: &[u8] = include_bytes!("../fixtures/aac.m4a");
+
+    #[test]
+    fn alac_becomes_a_flac_of_the_same_samples() {
+        // The MD5 of the samples as ffmpeg decodes them (`-f md5`), which a
+        // FLAC's header carries of its own.
+        for (file, bits, md5) in [
+            (ALAC_16, 16, "3ad89f2731c8485d39af227d7b2f62f8"),
+            (ALAC_24, 24, "ffaa0b7d80bbe7230c96975f133f2945"),
+        ] {
+            let dir = tmp();
+            let src = dir.join("01 Track.m4a");
+            std::fs::write(&src, file).unwrap();
+            let out = compress(&src).unwrap().unwrap();
+            assert_eq!(out, dir.join("01 Track.flac"));
+            assert!(!src.exists(), "the original is removed");
+            let header = std::fs::read(&out).unwrap();
+            let sum: String = header[26..42].iter().map(|b| format!("{b:02x}")).collect();
+            assert_eq!(sum, md5, "{bits}-bit");
+            assert_eq!(open(&out).unwrap().params.bits_per_sample, Some(bits));
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn an_mp4s_tags_and_art_come_across() {
+        let dir = tmp();
+        let src = dir.join("a.m4a");
+        std::fs::write(&src, ALAC_16).unwrap();
+        let freeform = |name: &'static str| AtomIdent::Freeform {
+            mean: "com.apple.iTunes".into(),
+            name: name.into(),
+        };
+        let mut ilst = Ilst::default();
+        ilst.set_artist("Burial".into());
+        ilst.set_title("Archangel".into());
+        ilst.set_track(2);
+        for (name, value) in [
+            ("MusicBrainz Album Id", "mbid"),
+            ("DISCOGS_ALBUMID", "1234"),
+            ("iTunSMPB", "00000000"),
+        ] {
+            ilst.insert(Atom::new(freeform(name), AtomData::UTF8(value.into())));
+        }
+        ilst.insert_picture(
+            lofty::picture::Picture::unchecked(vec![0xff, 0xd8, 0xff, 0xe0, 0, 16, b'J', b'F'])
+                .build(),
+        );
+        ilst.save_to_path(&src, lofty::config::WriteOptions::default())
+            .unwrap();
+
+        let out = compress(&src).unwrap().unwrap();
+        let mut file = std::fs::File::open(&out).unwrap();
+        let flac = lofty::flac::FlacFile::read_from(&mut file, Default::default()).unwrap();
+        let tag = flac.vorbis_comments().unwrap();
+        assert_eq!(tag.artist().as_deref(), Some("Burial"));
+        assert_eq!(tag.title().as_deref(), Some("Archangel"));
+        assert_eq!(tag.track(), Some(2));
+        assert_eq!(tag.get("MUSICBRAINZ_ALBUMID"), Some("mbid"));
+        assert_eq!(tag.get("DISCOGS_ALBUMID"), Some("1234"));
+        assert_eq!(tag.get("iTunSMPB"), None);
+        let art: Vec<_> = flac.pictures().iter().map(|(p, _)| p.pic_type()).collect();
+        assert_eq!(art, [PictureType::CoverFront]);
+    }
+
+    #[test]
+    fn aac_is_never_made_a_flac() {
+        let dir = tmp();
+        let src = dir.join("a.m4a");
+        std::fs::write(&src, AAC).unwrap();
+        assert!(!source(&src), "not listed as a file left unconverted");
+        assert!(candidates(&dir).is_empty());
+        assert_eq!(compress(&src).unwrap(), None);
+        assert!(src.exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn alac_cut_short_is_kept() {
+        let dir = tmp();
+        let src = dir.join("a.m4a");
+        std::fs::write(&src, &ALAC_16[..ALAC_16.len() * 3 / 4]).unwrap();
+        assert!(!candidates(&dir).is_empty(), "the header reads");
+        assert!(compress(&src).is_err());
+        assert!(src.exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
     #[test]
     fn tags_and_art_come_across() {
         let dir = tmp();
@@ -570,7 +733,10 @@ pub(crate) mod tests {
         tag.set_album("Untrue".into());
         tag.set_title("Archangel".into());
         tag.set_track(2);
-        tag.push_picture(lofty::picture::Picture::unchecked(vec![0xff, 0xd8, 0xff, 0xe0]).build());
+        tag.push_picture(
+            lofty::picture::Picture::unchecked(vec![0xff, 0xd8, 0xff, 0xe0, 0, 16, b'J', b'F'])
+                .build(),
+        );
         tagged.insert_tag(tag);
         let mut info = Tag::new(TagType::RiffInfo);
         info.set_genre("Garage".into());

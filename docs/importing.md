@@ -35,20 +35,23 @@ fails. The GraphQL operations named here are what the web UI's buttons call.
    (see [the transcode check](#the-transcode-check)). An album where a quarter
    of the tracks confidently fail is held as `suspect` with per-track
    spectrograms, for a person or assistant to import anyway or replace.
-   WAV and AIFF files are then converted to FLAC: the same samples at about
-   half the size, with the tags and art carried across (a WAV's ID3v2 chunk,
+   WAV, AIFF and ALAC files are then converted to FLAC: the same samples, at
+   about half a WAV's size, with the tags and art carried across (a WAV's ID3v2 chunk,
    with its RIFF INFO filling what that lacks). Each FLAC is decoded again and
    checked against the MD5 of the samples it was made from before the
-   original is removed. Only integer PCM is converted: a WAV carrying a lossy
-   codec (μ-law, A-law, ADPCM) is never made a FLAC. A decoded MP3 saved as
-   PCM is integer PCM too, so an album is held as `suspect` on even one WAV
+   original is removed. ALAC is converted because a player streaming it can
+   seek only once it has the MP4's index, which is often at the end of the
+   file. Only integer PCM and ALAC are converted: a WAV carrying a lossy
+   codec (μ-law, A-law, ADPCM), or an `.m4a` holding AAC, is never made a FLAC. A decoded MP3 saved as
+   PCM is integer PCM too, so an album is held as `suspect` on even one file
    it would convert that the check reads as a lossy source, where otherwise
    it takes a quarter of the tracks; a master with its own cutoff reads the
    same, so approving it after looking at the spectrograms, or naming its
    release, converts and imports it. A conversion stopped part way (a
    restart) is finished or undone before the next attempt reads the folder,
    so it never sees a half-written FLAC or both copies of a track. A file
-   FLAC cannot hold exactly (floating point, more than 24 bits) or one that
+   FLAC cannot hold exactly (floating point, more than 24 bits, ALAC
+   in surround) or one that
    does not convert is kept as it came.
 4. When every file has arrived, sift matches the folder against MusicBrainz.
    A complete match below the distance threshold is tagged, given cover art

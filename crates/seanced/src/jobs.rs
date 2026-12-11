@@ -1716,7 +1716,7 @@ impl Jobs {
         how: How,
     ) -> Result<()> {
         db::set_analysis(&self.db, id, &tracks).await?;
-        let uncompressed = {
+        let convertible = {
             let dir = dir.clone();
             tokio::task::spawn_blocking(move || crate::flac::candidates(&dir))
                 .await
@@ -1787,7 +1787,7 @@ impl Jobs {
             // FLAC claims lossless, so a person looks before one is made.
             // Masters with a cutoff of their own read this way too, which is
             // why it asks rather than refuses.
-            let converting: Vec<String> = uncompressed
+            let converting: Vec<String> = convertible
                 .iter()
                 .filter_map(|p| p.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
@@ -1804,7 +1804,7 @@ impl Jobs {
                     .find_map(|t| t.estimate.clone())
                     .unwrap_or_default();
                 let reason = format!(
-                    "{} of {} tracks look like a lossy source: {example}. They are WAV or AIFF, which is converted to FLAC on import, and FLAC claims lossless. Check the spectrograms; approveJob converts and imports it.",
+                    "{} of {} tracks look like a lossy source: {example}. They are WAV, AIFF or ALAC, which is converted to FLAC on import, and FLAC claims lossless. Check the spectrograms; approveJob converts and imports it.",
                     flagged.len(),
                     tracks.len(),
                 );
@@ -1817,7 +1817,7 @@ impl Jobs {
         if self
             .compress(
                 id,
-                uncompressed,
+                convertible,
                 &mut tracks,
                 // Naming the release or filing by the tags is a person's
                 // decision too, and a job reaches either only past the hold
@@ -2089,7 +2089,7 @@ impl Jobs {
         Ok(())
     }
 
-    /// WAV and AIFF in `dir` replaced by FLAC of the same samples and tags
+    /// WAV, AIFF and ALAC in `dir` replaced by FLAC of the same samples and tags
     /// (see [`crate::flac`]), a few at a time, and `tracks` renamed to match:
     /// the samples are the same, so the analysis and spectrograms still hold.
     ///

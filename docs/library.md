@@ -57,7 +57,7 @@ is written only when asked for, and the cover images it displaces go to the
 bin, because players such as Navidrome show a folder image before embedded
 art.
 
-WAV and AIFF albums filed before imports converted them can be converted
+WAV, AIFF and ALAC albums filed before imports converted them can be converted
 afterwards: `convertToFlac` (or "Convert to FLAC" on the Library page) makes
 each a FLAC of the same samples and tags exactly as an import does, checked
 before the original goes, and the album keeps its import date. Files FLAC
