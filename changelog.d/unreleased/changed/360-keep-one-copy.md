@@ -1,1 +1,0 @@
-- **Copies of an album are listed together.** The Library page's lists of albums held more than once or in more than one format put each album's copies side by side, each with a button that keeps it and bins the rest. Albums that only share a title, such as a yearly mix, and albums already put right no longer appear.

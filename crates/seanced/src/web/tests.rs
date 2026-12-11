@@ -88,51 +88,37 @@ mod library {
     }
 
     #[test]
-    fn albums_held_in_more_than_one_format_are_grouped_across_editions() {
-        let copy = |path: &str, artist: &str, album: &str, format: &str, titles: &[&str]| {
-            crate::library::HeldCopy {
+    fn albums_held_in_more_than_one_format_are_found_across_editions() {
+        let album =
+            |path: &str, artist: &str, title: &str, format: &str| crate::library::LibraryAlbum {
                 path: path.into(),
-                artist: artist.into(),
-                album: album.into(),
+                album_artist: Some(artist.into()),
+                album: Some(title.into()),
+                year: None,
                 format: format.into(),
-                titles: titles.iter().map(|t| t.to_string()).collect(),
-            }
-        };
-        let jaws = "Both Ways Open Jaws";
-        let deluxe = "Both Ways Open Jaws (Deluxe Edition)";
-        let mut found = crate::library::in_formats(&[
-            copy(
-                "/a",
-                "The Dø",
-                jaws,
-                "MP3",
-                &["Dust It Off", "Gonna Be Sick!"],
-            ),
-            copy(
+                tracks: 10,
+                added: None,
+            };
+        let found = in_formats(&[
+            album("/a", "The Dø", "Both Ways Open Jaws", "MP3"),
+            album(
                 "/b",
                 "the dø",
-                deluxe,
+                "Both Ways Open Jaws (Deluxe Edition)",
                 "FLAC",
-                &["Dust It Off", "Gonna be sick", "Slippery Slope"],
             ),
-            copy(
+            album(
                 "/c",
                 "The Dø",
                 "Both Ways Open Jaws Extended: Live Sessions",
                 "FLAC",
-                &["Dust It Off"],
             ),
-            // The same format twice.
-            copy("/d", "Burial", "Untrue", "FLAC", &["Archangel"]),
-            copy("/e", "Burial", "Untrue", "FLAC", &["Archangel"]),
-            // A series under one title.
-            copy("/f", "Anetha", "Mixes", "MP3", &["January"]),
-            copy("/g", "Anetha", "Mixes", "Opus", &["February"]),
+            album("/d", "Burial", "Untrue", "FLAC"),
+            album("/e", "Burial", "Untrue", "FLAC"),
         ]);
-        for set in &mut found {
-            set.sort();
-        }
-        assert_eq!(found, [["/a", "/b"]]);
+        let mut found: Vec<_> = found.into_iter().collect();
+        found.sort();
+        assert_eq!(found, ["/a", "/b"]);
     }
 
     fn change(from: &str, to: Option<&str>) -> Change {

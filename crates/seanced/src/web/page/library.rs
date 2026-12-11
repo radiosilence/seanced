@@ -316,10 +316,6 @@ fn marks(o: &Overview, root: &str) -> HashMap<String, Marks> {
 pub(in crate::web) struct Row {
     album: LibraryAlbum,
     marks: Option<Marks>,
-    /// The album's other copies, in a list of those.
-    others: Vec<String>,
-    /// The first of its copies.
-    leads: bool,
 }
 
 impl Row {
@@ -338,85 +334,44 @@ impl Row {
 }
 
 /// The albums the filter admits, newest import first, with their marks.
-/// Copies are listed together, every copy of an album the filter admits one
-/// of.
 async fn listing(s: &UiState, filter: &Filter) -> anyhow::Result<Vec<Row>> {
-    let library = &s.app.library;
-    let found = library.albums(&filter.terms()).await?;
-    // What a list is chosen by is worked out afresh, so what has been put
-    // right leaves it; labels may lag.
-    let overview = match filter.show.as_str() {
-        "dups" | "formats" | "moves" => library.overview().await?,
-        _ => library.overview_soon().await?,
+    let formats = match filter.show.as_str() {
+        "formats" => in_formats(&s.app.library.albums(&[]).await?),
+        _ => HashSet::new(),
     };
-    let marks = marks(&overview, &library.root().to_string_lossy());
-    let row = |album: LibraryAlbum| Row {
-        marks: marks.get(&album.path).cloned(),
-        album,
-        others: Vec::new(),
-        leads: false,
-    };
-    let Some(sets) = copies(&overview, &filter.show) else {
-        let rows = found.into_iter().map(row);
-        return Ok(match filter.show.as_str() {
-            "moves" => rows.filter(|r| r.refile().is_some()).collect(),
-            _ => rows.collect(),
-        });
-    };
-    let all: HashMap<String, LibraryAlbum> = library
-        .albums(&[])
+    Ok(rows(s, &filter.terms())
         .await?
         .into_iter()
-        .map(|a| (a.path.clone(), a))
-        .collect();
-    let set_of: HashMap<&str, usize> = sets
-        .iter()
-        .enumerate()
-        .flat_map(|(i, set)| set.iter().map(move |p| (p.as_str(), i)))
-        .collect();
-    let mut listed = HashSet::new();
-    let mut out = Vec::new();
-    for a in &found {
-        let Some(&i) = set_of.get(a.path.as_str()) else {
-            continue;
-        };
-        let held: Vec<&LibraryAlbum> = sets[i].iter().filter_map(|p| all.get(p)).collect();
-        if held.len() < 2 || !listed.insert(i) {
-            continue;
-        }
-        for (n, &album) in held.iter().enumerate() {
-            out.push(Row {
-                others: held
-                    .iter()
-                    .filter(|o| o.path != album.path)
-                    .map(|o| o.path.clone())
-                    .collect(),
-                leads: n == 0,
-                ..row(album.clone())
-            });
-        }
-    }
-    Ok(out)
+        .filter(|r| match filter.show.as_str() {
+            "dups" => r.marks.as_ref().is_some_and(|m| m.dup.is_some()),
+            "formats" => formats.contains(&r.album.path),
+            "moves" => r.refile().is_some(),
+            _ => true,
+        })
+        .collect())
 }
 
-/// The copies of each album held more than once, for the lists that show
-/// them: those of the same tracks, or those in different formats.
-pub(in crate::web) fn copies(o: &Overview, show: &str) -> Option<Vec<Vec<String>>> {
-    match show {
-        "dups" => Some(
-            o.duplicates
-                .iter()
-                .map(|d| {
-                    std::iter::once(&d.keep)
-                        .chain(d.spares.iter().map(|s| &s.album))
-                        .map(|a| a.path.clone())
-                        .collect()
-                })
-                .collect(),
-        ),
-        "formats" => Some(o.formats.clone()),
-        _ => None,
+/// The paths of albums whose artist and title (ignoring edition suffixes)
+/// the library holds in more than one format: a lossy copy left behind by a
+/// lossless upgrade, which `duplicates` misses when the track lists differ.
+pub(in crate::web) fn in_formats(albums: &[LibraryAlbum]) -> HashSet<String> {
+    use sift::matching::{base_title, normalise};
+    let mut groups: HashMap<(String, String), Vec<&LibraryAlbum>> = HashMap::new();
+    for a in albums {
+        let (Some(artist), Some(title)) = (&a.album_artist, &a.album) else {
+            continue;
+        };
+        groups
+            .entry((normalise(artist), normalise(&base_title(title))))
+            .or_default()
+            .push(a);
     }
+    groups
+        .into_values()
+        .filter(|g| g.iter().map(|a| &a.format).collect::<HashSet<_>>().len() > 1)
+        .flatten()
+        .map(|a| a.path.clone())
+        .collect()
 }
 
 /// The albums `terms` matches, with their marks.
@@ -430,8 +385,6 @@ async fn rows(s: &UiState, terms: &[String]) -> anyhow::Result<Vec<Row>> {
         .map(|album| Row {
             marks: marks.get(&album.path).cloned(),
             album,
-            others: Vec::new(),
-            leads: false,
         })
         .collect())
 }
@@ -626,22 +579,6 @@ impl Rows {
     }
     fn imported(&self, a: &LibraryAlbum) -> Option<kit::Time<'static>> {
         imported(a.added)
-    }
-    /// Keeps the copy on `r` and bins the rest.
-    fn keep(&self, r: &Row) -> kit::Button<'static> {
-        let mut params = vec![("show", self.filter.show.as_str()), ("path", &r.album.path)];
-        params.extend(r.others.iter().map(|o| ("bin", o.as_str())));
-        let rest = match r.others.len() {
-            1 => "the other".to_string(),
-            n => format!("the other {n}"),
-        };
-        let binned: Vec<&str> = r.others.iter().map(|o| self.rel(o)).collect();
-        kit::Button::bordered(format!("Keep this, bin {rest}"))
-            .post(crate::web::place_url("/library/keep", &params))
-            .confirm(format!("Keep this copy and bin {rest}?"), "Bin")
-            .detail(format!("To the bin: {}", binned.join("; ")))
-            .busy_key(format!("keep-{}", key(&r.album.path)))
-            .compact()
     }
     fn slot(&self, path: &str) -> String {
         slot_of(path)
@@ -904,13 +841,7 @@ pub(in crate::web) async fn album_html(s: &UiState, filter: &Filter, path: &str)
         )
         .remove(&album.path);
         let tracks = library.tracks(path).await?;
-        let row = Row {
-            album,
-            marks,
-            others: Vec::new(),
-            leads: false,
-        };
-        anyhow::Ok((row, tracks))
+        anyhow::Ok((Row { album, marks }, tracks))
     }
     .await;
     match result {
