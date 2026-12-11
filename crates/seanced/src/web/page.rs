@@ -172,13 +172,17 @@ async fn draw<P: Page>(s: &UiState, args: P::Args) -> anyhow::Result<(Body, crat
     Ok((P::body(s, args).await?, seen))
 }
 
-/// The signals a page starts with: its own, the address it shows, and the
-/// counts its stream carries on from.
+/// The signals a page starts with: its own, the address it shows, the counts
+/// its stream carries on from, and which drawing of it this is.
 fn signals(body: &mut Body, url: &str, seen: crate::live::Seen) -> serde_json::Value {
     let mut signals = serde_json::Value::Object(std::mem::take(&mut body.signals));
     if let Some(all) = signals.as_object_mut() {
         all.insert("url".into(), url.into());
         all.insert("seen".into(), serde_json::json!(seen));
+        all.insert(
+            "_drawn".into(),
+            uuid::Uuid::new_v4().simple().to_string().into(),
+        );
     }
     signals
 }

@@ -93,9 +93,11 @@ struct Queued {
     ended: Option<tokio::sync::oneshot::Sender<Ended>>,
 }
 
-/// How a run ended: where its albums moved, how many it did and how many
-/// of those failed.
-type Ended = (HashMap<String, String>, usize, usize);
+/// How a run ended: what to tell the person, and whether all of it worked.
+struct Ended {
+    words: String,
+    ok: bool,
+}
 
 impl Queued {
     /// Points the run at where the run before it moved its albums.
@@ -150,6 +152,54 @@ impl LibraryRun {
     }
     fn failed(&self) -> usize {
         self.results.iter().filter(|r| !r.ok).count()
+    }
+    /// Albums done, but not all of it.
+    fn partial(&self) -> usize {
+        self.results
+            .iter()
+            .filter(|r| r.ok && !r.problems.is_empty())
+            .count()
+    }
+    /// Something did not work, so the results are shown without being asked for.
+    fn trouble(&self) -> bool {
+        self.error.is_some() || self.failed() > 0 || self.partial() > 0
+    }
+    /// How many of its albums a run that is over did, of those it was given.
+    fn tally(&self) -> String {
+        let did = self.done - self.failed();
+        let albums = if self.total == 1 { "album" } else { "albums" };
+        if did == self.total {
+            format!("{did} {albums}")
+        } else {
+            format!("{did} of {} {albums}", self.total)
+        }
+    }
+    /// The results, newest first, those that did not wholly work before the rest.
+    fn listed(&self) -> Vec<&Outcome> {
+        let (bad, good): (Vec<_>, Vec<_>) = self.results.iter().rev().partition(|r| r.trouble());
+        bad.into_iter().chain(good).collect()
+    }
+    fn ended(&self) -> Ended {
+        let mut words = format!("{} {}", self.verb(), self.tally());
+        if self.failed() > 0 {
+            words.push_str(&format!(", {} failed", self.failed()));
+        }
+        if self.partial() > 0 {
+            words.push_str(&format!(", {} with problems", self.partial()));
+        }
+        if let Some(e) = &self.error {
+            words.push_str(&format!("; stopped: {e}"));
+        }
+        Ended {
+            words,
+            ok: !self.trouble(),
+        }
+    }
+}
+
+impl Outcome {
+    fn trouble(&self) -> bool {
+        !self.ok || !self.problems.is_empty()
     }
 }
 
@@ -259,16 +309,11 @@ pub(in crate::web) async fn apply(
             yield closed("retag");
             yield signals(serde_json::json!({ "_artform": "" }));
         }
-        let Ok((_, done, failed)) = rx.await else {
+        let Ok(Ended { words, ok }) = rx.await else {
             return;
         };
-        let msg = format!(
-            "{} {} albums{}",
-            action.done(),
-            done - failed,
-            if failed > 0 { format!(", {failed} failed") } else { String::new() }
-        );
-        yield kit::Flash::ok(&msg).patch().into();
+        let flash = if ok { kit::Flash::ok(&words) } else { kit::Flash::bad(&words) };
+        yield flash.patch().into();
     })
     .into_response()
 }
@@ -339,7 +384,7 @@ fn run_next(s: &UiState) {
                 .iter()
                 .map(|q| (q.ticket, q.paths.clone(), q.with.clone()))
                 .collect();
-            ((moved, run.done, run.failed()), waiting)
+            (run.ended(), waiting)
         };
         if let Err(e) = crate::db::finish_library_action(&app.db, ticket, waiting).await {
             tracing::warn!(error = %e, "could not save the library queue");

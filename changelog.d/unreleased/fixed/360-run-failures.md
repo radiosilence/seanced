@@ -1,0 +1,1 @@
+- **Library actions say what did not work.** A run that failed, stopped or only partly worked says so in its message and heading and opens its list with those albums first, and one album that cannot be moved no longer stops the rest from being re-filed.

@@ -1274,8 +1274,18 @@ impl Library {
                         .first()
                         .and_then(|m| m.to.parent())
                         .map(|p| p.to_string_lossy().into_owned());
-                    manage::execute(&mut index, &album, &moves).await?;
+                    let moved = manage::execute(&mut index, &album, &moves).await;
                     self.bump();
+                    if let Err(e) = moved {
+                        tracing::warn!(from, error = %e, "could not re-file an album");
+                        done(AlbumMove {
+                            from,
+                            to: None,
+                            refused: Some(format!("could not be moved: {e}")),
+                            files: 0,
+                        });
+                        continue;
+                    }
                     tracing::info!(from, to = ?to, "re-filed an album");
                     done(AlbumMove {
                         from,

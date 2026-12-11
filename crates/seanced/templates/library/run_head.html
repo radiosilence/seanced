@@ -1,5 +1,5 @@
 <div id="lib-run-head">
-  <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5"><strong class="min-w-0 flex-auto wrap-anywhere">{{ run.verb() }} {{ run.total }} album{% if run.total != 1 %}s{% endif %}</strong>{% if !run.running %}{% if run.failed() > 0 %}{{ kit::Status::warn("{} failed"|format(run.failed())) }}{% else %}{{ kit::Status::ok("done") }}{% endif %}{% endif %}</div>
+  <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5"><strong class="min-w-0 flex-auto wrap-anywhere">{{ run.verb() }} {% if run.running %}{{ run.total }} album{% if run.total != 1 %}s{% endif %}{% else %}{{ run.tally() }}{% endif %}</strong>{% if !run.running %}{% if run.error.is_some() %}{{ kit::Status::bad("stopped") }}{% endif %}{% if run.failed() > 0 %}{{ kit::Status::bad("{} failed"|format(run.failed())) }}{% endif %}{% if run.partial() > 0 %}{{ kit::Status::warn("{} with problems"|format(run.partial())) }}{% endif %}{% if !run.trouble() %}{{ kit::Status::ok("done") }}{% endif %}{% endif %}</div>
   {% if run.running %}
     <p class="text-meta text-muted">{{ run.done }} of {{ run.total }}{% if let Some(c) = run.current %} · now {{ self::rel(root, c) }}{% endif %}</p>
     {{ kit::Meter::new(run.done, run.total.max(1)).label("albums done").class("mt-2") }}
