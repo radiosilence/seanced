@@ -580,7 +580,7 @@ async fn run_albums(
                     Some(c) => (
                         format!("{} files: {}", c.files, c.artists.join(", ")),
                         c.problems,
-                        None,
+                        c.to,
                     ),
                     None => ("nothing to credit".into(), Vec::new(), None),
                 },
@@ -597,7 +597,7 @@ async fn run_albums(
                         if !e.artists.is_empty() {
                             parts.push(format!("credited {}", e.artists.join(", ")));
                         }
-                        (parts.join(" · "), e.problems, None)
+                        (parts.join(" · "), e.problems, e.to)
                     }
                     None => anyhow::bail!("no longer in the library"),
                 },
@@ -632,8 +632,8 @@ async fn run_albums(
                         .ok_or_else(|| anyhow::anyhow!("no longer in the library"))?;
                     (
                         format!("removed from {} files", r.files.len()),
-                        Vec::new(),
-                        None,
+                        r.problems,
+                        r.to,
                     )
                 }
                 Action::Convert => {
@@ -645,7 +645,7 @@ async fn run_albums(
                     if let Some(e) = c.error {
                         anyhow::bail!("{e}");
                     }
-                    (format!("{} files", c.files.len()), Vec::new(), None)
+                    (format!("{} files", c.files.len()), c.problems, c.to)
                 }
                 Action::SetArt => {
                     let choice: ArtChoice = attached
@@ -665,7 +665,7 @@ async fn run_albums(
                     if !set.binned.is_empty() {
                         parts.push(format!("binned {}", set.binned.join(", ")));
                     }
-                    (parts.join(" · "), Vec::new(), None)
+                    (parts.join(" · "), set.problems, set.to)
                 }
                 Action::Bin => {
                     let Some(keep) = attached else {
@@ -691,10 +691,18 @@ async fn run_albums(
         record(match outcome {
             Ok((detail, problems, to)) => Outcome {
                 path: path.clone(),
+                detail: match &to {
+                    Some(to) if action != Action::Reimport => {
+                        format!("{detail} → {}", rel(&root, to))
+                    }
+                    _ => detail,
+                },
                 to,
                 ok: true,
-                detail,
-                problems,
+                problems: problems
+                    .into_iter()
+                    .map(|p| p.replace(&format!("{root}/"), ""))
+                    .collect(),
             },
             Err(e) => Outcome {
                 path: path.clone(),

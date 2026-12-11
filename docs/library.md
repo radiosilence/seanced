@@ -24,6 +24,10 @@ beside the library rather than in it, so players such as Navidrome and the
 shares stop seeing them and restoring one is a move back. Nothing deletes a
 file.
 
+A change to an album re-files it when its tags or format now put it
+elsewhere; one that cannot move (something is there already) keeps the change
+and says why it stayed.
+
 `modifyAlbums` corrects tags on albums already filed (beets' `modify`,
 `field=value`) and re-files what the change moves, so a credit settled wrongly
 at import can be fixed later without touching the server by hand. Corrections

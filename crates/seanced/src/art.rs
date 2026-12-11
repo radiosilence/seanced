@@ -83,6 +83,9 @@ pub struct ArtRemoved {
     /// Cover images in the folder, left as they are: players show one of
     /// these before embedded art.
     pub cover_files: Vec<String>,
+    /// Where the change left the album filed, when that is somewhere else.
+    pub to: Option<String>,
+    pub problems: Vec<String>,
 }
 
 /// What setting an album's art wrote, or with `preview`, would write.
@@ -104,6 +107,9 @@ pub struct ArtSet {
     /// Cover images left in the folder: players show one of these before
     /// embedded art.
     pub kept: Vec<String>,
+    /// Where the change left the album filed, when that is somewhere else.
+    pub to: Option<String>,
+    pub problems: Vec<String>,
 }
 
 /// Where new art goes: into the files' tags, as imports put it, a cover
