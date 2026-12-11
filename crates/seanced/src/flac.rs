@@ -26,7 +26,7 @@ use flacenc::error::Verify;
 use flacenc::source::{Context, Fill, FrameBuf};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::mp4::{AtomData, AtomIdent, Ilst};
-use lofty::ogg::VorbisComments;
+use lofty::ogg::tag::VorbisComments;
 use lofty::picture::PictureType;
 use lofty::tag::{SplitTag, Tag, TagExt, TagType};
 use symphonia::core::codecs::audio::well_known::*;
@@ -538,6 +538,7 @@ fn copy_tags(src: &Path, dst: &Path) -> Result<()> {
 pub(crate) mod tests {
     use super::*;
     use lofty::mp4::Atom;
+    use lofty::ogg::OggPictureStorage;
     use lofty::tag::{Accessor, ItemKey};
 
     fn tmp() -> PathBuf {
