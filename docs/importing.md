@@ -53,9 +53,7 @@ fails. The GraphQL operations named here are what the web UI's buttons call.
    so it never sees a half-written FLAC or both copies of a track. A file
    FLAC cannot hold exactly (floating point, more than 24 bits, ALAC
    in surround) is kept as it came; if any other does not convert, they all
-   are. A FLAC well past the size of its
-   samples uncompressed, as séanced 0.37.0 and earlier made of some 24-bit
-   audio, is encoded again.
+   are.
 4. When every file has arrived, sift matches the folder against MusicBrainz.
    A complete match below the distance threshold is tagged, given cover art
    and moved into the library by the configured template. Anything less

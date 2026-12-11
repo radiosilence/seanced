@@ -135,8 +135,8 @@ pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Whether `path` is in a format converted: named as a WAV or AIFF, an MP4
-/// whose header says it holds ALAC, or a [`bloated`] FLAC.
+/// Whether `path` is in a format converted: named as a WAV or AIFF, or an
+/// MP4 whose header says it holds ALAC.
 pub(crate) fn source(path: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|x| x.to_str()) else {
         return false;
@@ -145,27 +145,6 @@ pub(crate) fn source(path: &Path) -> bool {
     UNCOMPRESSED.contains(&ext.as_str())
         || (ALAC.contains(&ext.as_str())
             && open(path).is_ok_and(|o| o.params.codec == CODEC_ID_ALAC))
-        || (ext == "flac" && bloated(path))
-}
-
-/// Whether the FLAC at `path` is well past the size of its samples
-/// uncompressed, which a sound encoder never writes: séanced 0.37.0 and
-/// earlier made such files of loud 24-bit audio. Their samples are right,
-/// but some decoders reject them.
-fn bloated(path: &Path) -> bool {
-    let (Ok(o), Ok(file)) = (open(path), std::fs::metadata(path)) else {
-        return false;
-    };
-    let (Some(frames), Some(bits), Some(channels)) = (
-        o.frames,
-        o.params.bits_per_sample,
-        o.params.channels.as_ref().map(|c| c.count() as u64),
-    ) else {
-        return false;
-    };
-    let samples = frames * channels * u64::from(bits) / 8;
-    // Room for the art.
-    file.len() > samples + samples / 10 + (4 << 20)
 }
 
 /// Whether [`convert`] takes the file at `path`: its header
@@ -174,8 +153,8 @@ pub(crate) fn convertible(path: &Path) -> bool {
     open(path).is_ok_and(|o| holdable(&o.params))
 }
 
-/// Replace each of `files`, WAV, AIFF, ALAC or [`bloated`] FLAC, with a FLAC
-/// of the same samples and tags beside it: all of them, or on an error none.
+/// Replace each of `files` with a FLAC of the same samples and tags beside
+/// it, a FLAC with its own re-encoding: all of them, or on an error none.
 /// Every FLAC is written under a hidden name and checked before the first
 /// original is touched. `done` hears each file's place in `files` as it is
 /// checked. The error names every file that would not convert.
@@ -864,27 +843,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_bloated_flac_is_made_again() {
+    fn a_flac_is_encoded_again() {
         let dir = tmp();
         let src = dir.join("a.wav");
         wav(&src, 24, 2, 44_100);
         let path = compress(&src).unwrap().unwrap();
         let written = samples(&path);
-        assert!(!source(&path), "a sound FLAC is left alone");
+        assert!(!source(&path), "only when asked");
         let mut comments = VorbisComments::default();
         comments.set_artist("Burial".into());
         comments.push("DISCOGS_ALBUMID".into(), "1234".into());
         comments
             .save_to_path(&path, lofty::config::WriteOptions::default())
             .unwrap();
-        // Padding a decoder skips, standing in for frames too large.
-        let mut b = std::fs::read(&path).unwrap();
-        b.resize(b.len() + (6 << 20), 0);
-        std::fs::write(&path, b).unwrap();
-        assert_eq!(candidates(&dir), std::slice::from_ref(&path));
+        let before = std::fs::read(&path).unwrap();
 
         assert_eq!(compress(&path).unwrap(), Some(path.clone()));
-        assert!(!source(&path));
+        assert_eq!(std::fs::read(&path).unwrap().len(), before.len());
         assert_eq!(samples(&path), written);
         let mut file = std::fs::File::open(&path).unwrap();
         let flac = lofty::flac::FlacFile::read_from(&mut file, Default::default()).unwrap();

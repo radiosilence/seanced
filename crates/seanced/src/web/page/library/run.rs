@@ -641,7 +641,7 @@ async fn run_albums(
                         attached
                             .and_then(|c| serde_json::from_str(c).ok())
                             .ok_or_else(|| anyhow::anyhow!("no files chosen; preview it again"))?;
-                    let c = library.convert(path, true, Some(&chosen)).await?;
+                    let c = library.convert(path, true, false, Some(&chosen)).await?;
                     if let Some(e) = c.error {
                         anyhow::bail!("{e}");
                     }

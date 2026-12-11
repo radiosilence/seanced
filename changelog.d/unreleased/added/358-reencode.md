@@ -1,0 +1,1 @@
+- **FLACs can be encoded again.** `convertToFlac` with `reencode: true` does so for an album's FLACs, checked against the samples they hold, to replace those an earlier encoder made too large. It no longer picks oversized ones out by itself.
