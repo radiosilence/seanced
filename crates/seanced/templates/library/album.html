@@ -9,7 +9,7 @@
     </div>
     <p class="my-0.5 text-meta text-muted wrap-anywhere">{% if let Some(a) = row.album.album_artist %}{{ a }}{% endif %}{% if let Some(y) = row.album.year %} · {{ y }}{% endif %} · {% if row.album.format.is_empty() %}?{% else %}{{ row.album.format }}{% endif %} · {{ row.album.tracks }} track{% if row.album.tracks != 1 %}s{% endif %}</p>
     <p class="my-0.5 text-fine text-muted wrap-anywhere">{{ self.rel(row.album.path) }}</p>
-    <p class="my-0.5 text-meta text-muted wrap-anywhere">{% if let Some((change, to)) = row.refile() %}{% if let Some(to) = to %}The rules file it at <span class="wrap-anywhere">{{ self.rel(to) }}</span> ({{ change.label() }}).{% else %}The rules cannot file it: {{ change.label() }}.{% endif %}{% else %}Where the rules file it.{% endif %}{% if let Some(why) = row.spare() %} Spare copy: {{ why }}.{% endif %}</p>
+    <p class="my-0.5 text-meta text-muted wrap-anywhere">{% if let Some((change, to)) = row.refile() %}{% match to %}{% when Ok(to) %}The rules file it at <span class="wrap-anywhere">{{ self.rel(to) }}</span> ({{ change.label() }}).{% when Err(why) %}Stays here: {{ why }}.{% endmatch %}{% else %}Where the rules file it.{% endif %}{% if let Some(why) = row.spare() %} Spare copy: {{ why }}.{% endif %}</p>
     {# The art is read from every file, which takes a moment on a large album, so it follows. #}
     <div id="{{ slot }}-artinfo" class="my-2.5 text-meta text-muted">{{ kit::Spinner::new() }} Reading the art…</div>
     {#- What the actions below send: the album, its slot and the list's filter, each to its own URL. -#}

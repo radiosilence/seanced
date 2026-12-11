@@ -65,7 +65,7 @@ impl Change {
             Self::Spelling => "folder spelling",
             Self::Year => "year in the folder name",
             Self::Tags => "tags disagree with the folder",
-            Self::Refused => "cannot be re-filed",
+            Self::Refused => "stays here",
         }
     }
 }
@@ -269,8 +269,9 @@ impl Filter {
 struct Marks {
     /// Held more than once: the copy kept, and for a spare, why it is one.
     dup: Option<Dup>,
-    /// Not where the rules file it: what would change, and where it would go.
-    refile: Option<(Change, Option<String>)>,
+    /// Not where the rules file it: what would change, and where it would go
+    /// or why it cannot.
+    refile: Option<(Change, Result<String, String>)>,
 }
 
 #[derive(Clone)]
@@ -280,7 +281,7 @@ pub(in crate::web) struct Dup {
     spare: Option<String>,
 }
 
-fn marks(o: &Overview) -> HashMap<String, Marks> {
+fn marks(o: &Overview, root: &str) -> HashMap<String, Marks> {
     fn at<'a>(out: &'a mut HashMap<String, Marks>, p: &str) -> &'a mut Marks {
         out.entry(p.to_string()).or_insert(Marks {
             dup: None,
@@ -301,7 +302,13 @@ fn marks(o: &Overview) -> HashMap<String, Marks> {
         }
     }
     for m in &o.plan {
-        at(&mut out, &m.from).refile = Some((Change::of(m), m.to.clone()));
+        at(&mut out, &m.from).refile = Some((
+            Change::of(m),
+            m.to.clone().ok_or_else(|| {
+                let why = m.refused.as_deref().unwrap_or("the rules cannot file it");
+                why.replace(&format!("{root}/"), "")
+            }),
+        ));
     }
     out
 }
@@ -321,7 +328,7 @@ impl Row {
             .and_then(|m| m.dup.as_ref())
             .is_some_and(|d| d.spare.is_none())
     }
-    fn refile(&self) -> Option<&(Change, Option<String>)> {
+    fn refile(&self) -> Option<&(Change, Result<String, String>)> {
         self.marks.as_ref()?.refile.as_ref()
     }
 }
@@ -372,7 +379,7 @@ async fn rows(s: &UiState, terms: &[String]) -> anyhow::Result<Vec<Row>> {
     let library = &s.app.library;
     let albums = library.albums(terms).await?;
     let overview = library.overview_soon().await?;
-    let marks = marks(&overview);
+    let marks = marks(&overview, &library.root().to_string_lossy());
     Ok(albums
         .into_iter()
         .map(|album| Row {
@@ -828,7 +835,11 @@ pub(in crate::web) async fn album_html(s: &UiState, filter: &Filter, path: &str)
         let album = LibraryAlbum::from(&library.album_at(path).await?);
         // The labels only: the last overview rather than waiting for the
         // next, which takes seconds and is worked out after every import.
-        let marks = marks(&*library.overview_soon().await?).remove(&album.path);
+        let marks = marks(
+            &*library.overview_soon().await?,
+            &library.root().to_string_lossy(),
+        )
+        .remove(&album.path);
         let tracks = library.tracks(path).await?;
         anyhow::Ok((Row { album, marks }, tracks))
     }
