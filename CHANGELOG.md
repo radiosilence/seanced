@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.39.1
+
+### Changed
+
+- **Copies of an album are listed together.** The Library page's lists of albums held more than once or in more than one format put each album's copies side by side, each with a button that keeps it and bins the rest. Albums that only share a title, such as a yearly mix, and albums already put right no longer appear.
+
+### Fixed
+
+- **Albums are re-filed after any change.** Converting, crediting, enriching or changing art now moves an album whose tags or format file it elsewhere, as edits already did; a converted album no longer stays in a folder named for its old format. One that cannot move says why.
+- **Finding the same albums again no longer sticks.** Pressing Find without changing the filter left the Library page on "Reading the library…" for up to a minute.
+- **The library list says why an album cannot be re-filed.** It names the file in the way or the tags at fault, where it only said that it could not be.
+- **Library actions say what did not work.** A run that failed, stopped or only partly worked says so in its message and heading and opens its list with those albums first, and one album that cannot be moved no longer stops the rest from being re-filed.
+
 ## 0.39.0
 
 ### Added
