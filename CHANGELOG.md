@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.40.0
+
+### Added
+
+- **A job in review can be corrected and matched again.** `editJobTracks` fixes the tags of its files before matching, and `skipJobFiles` deletes files that do not belong once the download is over, so a misnumbered bonus disc or a folder holding the album twice no longer has to be fetched again or filed by its own tags.
+
+### Changed
+
+- **Copies of an album are listed together.** The Library page's lists of albums held more than once or in more than one format put each album's copies side by side, each with a button that keeps it and bins the rest. Albums that only share a title, such as a yearly mix, and albums already put right no longer appear.
+- **The version is under the name in the top bar,** in place of the footer.
+
+### Fixed
+
+- **Albums are re-filed after any change.** Converting, crediting, enriching or changing art now moves an album whose tags or format file it elsewhere, as edits already did; a converted album no longer stays in a folder named for its old format. One that cannot move says why.
+- **Finding the same albums again no longer sticks.** Pressing Find without changing the filter left the Library page on "Reading the library…" for up to a minute.
+- **The library list says why an album cannot be re-filed.** It names the file in the way or the tags at fault, where it only said that it could not be.
+- **Library actions say what did not work.** A run that failed, stopped or only partly worked says so in its message and heading and opens its list with those albums first, and one album that cannot be moved no longer stops the rest from being re-filed.
+- **The tabs stay in view as the page scrolls.** They slid under the top bar.
+- **The search box keeps what was searched for,** to edit and search again.
+- **The Windows download is back.** 0.39.0 and 0.39.1 were released without it, since the build failed to link libFLAC.
+
 ## 0.39.0
 
 ### Added
