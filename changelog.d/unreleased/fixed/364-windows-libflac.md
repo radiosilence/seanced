@@ -1,0 +1,1 @@
+- **The Windows download is back.** 0.39.0 and 0.39.1 were released without it, since the build failed to link libFLAC.
