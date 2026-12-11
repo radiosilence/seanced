@@ -434,9 +434,8 @@ pub(in crate::web) fn title_of(a: &LibraryAlbum) -> String {
     }
 }
 
-/// Albums a preview works out at once. Requests to MusicBrainz still go one
-/// at a time.
-const AT_ONCE: usize = 4;
+/// Albums a preview works out at once.
+const AT_ONCE: usize = 16;
 
 /// Work out what `action` would do to one album, changing nothing.
 async fn plan_one(
