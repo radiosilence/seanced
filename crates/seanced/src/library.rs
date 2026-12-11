@@ -1581,16 +1581,13 @@ impl Library {
 
     /// Convert the WAV, AIFF and ALAC files of the album at `dir` to FLAC, as
     /// imports do: all of them, or if any would not convert, none. With
-    /// `apply` false, says what would convert. `chosen` names the files a
-    /// preview listed; if they are no longer the ones to convert, nothing
-    /// does. With `reencode`, its FLACs are encoded again as well. The album
-    /// keeps the date it was first added.
+    /// `apply` false, says what would convert. With `reencode`, its FLACs are
+    /// encoded again as well. The album keeps the date it was first added.
     pub async fn convert(
         &self,
         dir: &str,
         apply: bool,
         reencode: bool,
-        chosen: Option<&[String]>,
     ) -> anyhow::Result<Conversion> {
         if !apply {
             return Ok(self.conversion(dir, reencode).await?.0);
@@ -1604,9 +1601,6 @@ impl Library {
         let (mut out, paths) = self.conversion(dir, reencode).await?;
         if out.files.is_empty() || out.error.is_some() {
             return Ok(out);
-        }
-        if chosen.is_some_and(|c| c != out.files) {
-            anyhow::bail!("its files have changed since the preview; preview it again");
         }
         let album = self.album_at(dir).await?;
         let added = album.items.iter().map(|i| i.added).min();
@@ -1631,6 +1625,25 @@ impl Library {
         drop(index);
         out.to = self.settle(dir, &mut out.problems).await;
         Ok(out)
+    }
+
+    /// Those of `dirs` holding a WAV, AIFF or ALAC file, as the index has
+    /// them: no file is read.
+    pub async fn unconverted(&self, dirs: Vec<String>) -> anyhow::Result<Vec<String>> {
+        let all = self.all().await?;
+        let holding: HashSet<&Path> = all
+            .iter()
+            .filter(|a| {
+                a.items
+                    .iter()
+                    .any(|i| matches!(i.track.format.as_str(), "WAV" | "AIFF" | "ALAC"))
+            })
+            .map(|a| a.dir.as_path())
+            .collect();
+        Ok(dirs
+            .into_iter()
+            .filter(|d| holding.contains(Path::new(d)))
+            .collect())
     }
 
     /// What converting the album at `dir` would do, and the files it would
@@ -2089,43 +2102,45 @@ mod tests {
         let float = dir.join("03.wav");
         crate::flac::tests::float_wav(&float);
         library.rescan().await.unwrap();
-        let held = library.convert(&path, true, false, None).await.unwrap();
+        let held = library.convert(&path, true, false).await.unwrap();
         assert_eq!(held.left, ["03.wav"], "FLAC cannot hold floats");
         assert!(held.error.is_some());
         assert!(dir.join("01.wav").exists(), "an album converts whole");
         std::fs::remove_file(&float).unwrap();
         library.rescan().await.unwrap();
 
-        let preview = library.convert(&path, false, false, None).await.unwrap();
+        let preview = library.convert(&path, false, false).await.unwrap();
         assert_eq!(preview.files, ["01.wav", "02.wav"]);
+        let untouched = root.join("Elsewhere").to_string_lossy().into_owned();
+        assert_eq!(
+            library
+                .unconverted(vec![path.clone(), untouched])
+                .await
+                .unwrap(),
+            [path.as_str()]
+        );
         assert!(preview.error.is_none());
         assert!(dir.join("01.wav").exists(), "a preview changes nothing");
 
-        // A stop left 02 set aside mid-swap, and 04 arrived after the
-        // preview was shown.
+        // A stop left 02 set aside mid-swap.
         std::fs::rename(dir.join("02.wav"), dir.join(".02.wav.converted")).unwrap();
-        crate::flac::tests::wav(&dir.join("04.wav"), 16, 2, 1_000);
         library.rescan().await.unwrap();
-        let e = library
-            .convert(&path, true, false, Some(&preview.files))
-            .await
-            .unwrap_err();
-        assert!(e.to_string().contains("preview it again"), "{e}");
-        assert!(dir.join("01.wav").exists(), "only what was shown converts");
-        std::fs::remove_file(dir.join("04.wav")).unwrap();
-        library.rescan().await.unwrap();
-        let done = library
-            .convert(&path, true, false, Some(&preview.files))
-            .await
-            .unwrap();
+        let done = library.convert(&path, true, false).await.unwrap();
         assert!(done.error.is_none(), "{:?}", done.error);
         assert!(done.problems.is_empty(), "{:?}", done.problems);
         let dir = root.join("Burial").join("Untrue [FLAC]");
         let path = dir.to_string_lossy().into_owned();
         assert_eq!(done.to.as_ref(), Some(&path), "re-filed by its new format");
-        let again = library.convert(&path, true, false, None).await.unwrap();
+        assert!(
+            library
+                .unconverted(vec![path.clone()])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let again = library.convert(&path, true, false).await.unwrap();
         assert!(again.files.is_empty(), "a FLAC is left alone");
-        let again = library.convert(&path, true, true, None).await.unwrap();
+        let again = library.convert(&path, true, true).await.unwrap();
         assert_eq!(again.files, ["01.flac", "02.flac"]);
         assert!(again.error.is_none(), "{:?}", again.error);
         for n in ["01", "02"] {

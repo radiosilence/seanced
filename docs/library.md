@@ -102,7 +102,9 @@ by hand. Albums ticked in the list, or every album the filter finds, are
 re-filed, credited, enriched, re-tagged against their closest release, or have
 their spare copies binned together.
 
-Every write previews first, album by album: each field a re-tag or edit
+Converting to FLAC asks first and then starts: the index says which albums
+hold anything to convert, and each file is checked before its album changes.
+Every other write previews first, album by album: each field a re-tag or edit
 changes in each file, as it is and as it would be, and where the file moves
 (for a re-tag, also whether the cover is replaced and where the album's other
 files go); each file's move for a re-file; each file's artist credits and

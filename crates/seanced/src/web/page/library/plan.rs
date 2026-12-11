@@ -3,19 +3,19 @@
 //! with the tags typed into an edit form read back into edits.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use askama::Template;
 use askama_datastar::ElementPatchMode;
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
+use futures_util::StreamExt as _;
 use koan_kit_web as kit;
 
 use super::{AlbumQuery, Dup, Filter, Row, key, rel, selection, slot_in, slot_of, stashed};
 use crate::art::{ArtRemoved, ArtSet, Image, Target};
-use crate::library::{
-    Conversion, CreditWrite, LibraryAlbum, Preview, TagEdits, by_path, release_id,
-};
+use crate::library::{CreditWrite, LibraryAlbum, Preview, TagEdits, by_path, release_id};
 use crate::web::{Draw, UiState, failed, field, fields, insert};
 
 /// What can be done to the albums ticked in the list.
@@ -162,7 +162,7 @@ struct Ask {
     /// read to compare them.
     edits: HashMap<String, (TagEdits, Vec<sift::meta::Track>)>,
     /// The image previewed as new art, and where it goes.
-    art: Option<(ArtChoice, std::sync::Arc<Image>)>,
+    art: Option<(ArtChoice, Arc<Image>)>,
 }
 
 /// New art as a preview hands it to applying: the image kept by token, and
@@ -244,7 +244,6 @@ enum Body {
         reason: String,
     },
     RemoveArt(ArtRemoved),
-    Convert(Conversion),
     SetArt {
         set: ArtSet,
         token: String,
@@ -419,6 +418,10 @@ pub(in crate::web) fn title_of(a: &LibraryAlbum) -> String {
         _ => a.path.rsplit('/').next().unwrap_or_default().to_string(),
     }
 }
+
+/// Albums a preview works out at once. Requests to MusicBrainz still go one
+/// at a time.
+const AT_ONCE: usize = 4;
 
 /// Work out what `action` would do to one album, changing nothing.
 async fn plan_one(
@@ -630,20 +633,7 @@ async fn plan_one(
                 };
                 p.body = Body::RemoveArt(r);
             }
-            Action::Convert => {
-                let c = library.convert(&path, false, false, None).await?;
-                p.applicable = !c.files.is_empty() && c.error.is_none();
-                p.ticked = p.applicable;
-                p.with = serde_json::to_string(&c.files).ok();
-                p.note = if c.files.is_empty() && c.left.is_empty() {
-                    Some("No WAV, AIFF or ALAC files.".into())
-                } else if !p.applicable {
-                    Some("FLAC cannot hold every file exactly, so the album stays as it is.".into())
-                } else {
-                    None
-                };
-                p.body = Body::Convert(c);
-            }
+            Action::Convert => unreachable!("converted without a preview"),
             Action::SetArt => {
                 let Some((choice, image)) = &ask.art else {
                     p.note = Some("No image chosen.".into());
@@ -718,7 +708,7 @@ pub(in crate::web) async fn preview(
     Path(action): Path<String>,
     body: Bytes,
 ) -> Response {
-    let Some(action) = Action::parse(&action) else {
+    let Some(action) = Action::parse(&action).filter(|a| *a != Action::Convert) else {
         return failed(&anyhow::anyhow!("no such action"));
     };
     previewed(s, action, fields(&body)).await
@@ -760,6 +750,15 @@ pub(in crate::web) async fn previewed(
         } else {
             Default::default()
         };
+        let (rows, known, ask) = (Arc::new(rows), Arc::new(known), Arc::new(ask));
+        // Each in a task of its own, since reading files blocks the task it
+        // is done in.
+        let mut plans = futures_util::stream::iter(0..shown)
+            .map(|i| {
+                let (s, rows, known, ask) = (s.clone(), rows.clone(), known.clone(), ask.clone());
+                tokio::spawn(async move { plan_one(&s, action, &rows[i], &known, &ask).await })
+            })
+            .buffered(AT_ONCE);
         let mut applicable = 0;
         // Where each edited album would be filed: the second headed for a
         // folder is refused when the batch is re-filed.
@@ -773,7 +772,10 @@ pub(in crate::web) async fn previewed(
             .draw()
             .patch()
             .into();
-            let mut p = plan_one(&s, action, row, &known, &ask).await;
+            let Some(Ok(mut p)) = plans.next().await else {
+                yield kit::Flash::bad("The preview stopped by an internal error.").patch().into();
+                return;
+            };
             if let Body::Edit { into: into @ Some(_), .. } = &mut p.body {
                 let d = into.clone().unwrap_or_default();
                 match filed.get(&d) {

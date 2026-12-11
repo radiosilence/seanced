@@ -60,7 +60,9 @@
       }}
       {{
           kit::Button::bordered("Convert to FLAC")
-              .post("/library/preview/convert")
+              .post("/library/convert")
+              .confirm("Convert this album to FLAC?", "Convert")
+              .detail(crate::web::page::library::Action::Convert.about())
               .sends(one)
               .busy_key(slot)
       }}

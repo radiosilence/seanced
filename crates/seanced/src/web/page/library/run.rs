@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use koan_kit_web as kit;
 
 use super::plan::{Action, ArtChoice};
-use super::{ArtStash, copies, key, rel, slot_in, stashed};
+use super::{ArtStash, copies, key, rel, selection, slot_in, stashed};
 use crate::library::{AlbumEdit, TagEdits, by_path};
 use crate::live::{Topic, Watched};
 use crate::web::{UiState, failed, field, fields, signals};
@@ -267,7 +267,27 @@ pub(in crate::web) async fn apply(
         .filter_map(|(k, v)| Some((k.strip_prefix("with-")?.to_string(), v.clone())))
         .collect();
     let split = field(&form, "split").unwrap_or_default().to_string();
-    queue(s, action, paths, with, split, from).await
+    let rx = match queue(&s, action, paths, with, split).await {
+        Ok(rx) => rx,
+        Err(e) => return failed(&e),
+    };
+    askama_datastar::stream(async_stream::stream! {
+        // What it was applied from goes back to how it reads, every form on
+        // it closed.
+        let closed = |part| Event::from(askama_datastar::clear(&format!("#{from}-{part}")));
+        yield closed("preview");
+        if from != "lib" {
+            yield closed("edit");
+            yield closed("retag");
+            yield signals(serde_json::json!({ "_artform": "" }));
+        }
+        let Ok(Ended { words, ok }) = rx.await else {
+            return;
+        };
+        let flash = if ok { kit::Flash::ok(&words) } else { kit::Flash::bad(&words) };
+        yield flash.patch().into();
+    })
+    .into_response()
 }
 
 /// The copies a list shows of an album: which to keep, and the rest, to bin.
@@ -285,7 +305,7 @@ pub(in crate::web) struct Keep {
 pub(in crate::web) async fn keep(State(s): State<UiState>, View(k): View<Keep>) -> Response {
     let overview = match s.app.library.overview().await {
         Ok(o) => o,
-        Err(e) => return failed(&e),
+        Err(e) => return confirmed(Err(e)),
     };
     let mut asked = k.bin.clone();
     asked.push(k.path);
@@ -298,38 +318,73 @@ pub(in crate::web) async fn keep(State(s): State<UiState>, View(k): View<Keep>) 
             set == asked
         });
     if !held || k.bin.is_empty() {
-        return failed(&anyhow::anyhow!(
+        return confirmed(Err(anyhow::anyhow!(
             "The copies have changed since the list was drawn. Find them again."
-        ));
+        )));
     }
-    let with = HashMap::new();
-    queue(s, Action::Bin, k.bin, with, String::new(), "lib".into()).await
+    let n = k.bin.len();
+    confirmed(
+        queue(&s, Action::Bin, k.bin, HashMap::new(), String::new())
+            .await
+            .map(|_| format!("Binning {n} album{}.", if n == 1 { "" } else { "s" })),
+    )
 }
 
-/// Queue an action, and follow it until it ends. `from` is the slot it was
-/// applied from.
+/// Convert the albums ticked, or all the filter admits, to FLAC. The index
+/// says which hold anything to convert, and converting checks every file
+/// before it changes one, so there is nothing for a preview to work out.
+pub(in crate::web) async fn convert(State(s): State<UiState>, body: Bytes) -> Response {
+    let form = fields(&body);
+    let started: anyhow::Result<String> = async {
+        let (_, rows) = selection(&s, &form).await?;
+        anyhow::ensure!(!rows.is_empty(), "Select an album first.");
+        let selected = rows.len();
+        let paths = s
+            .app
+            .library
+            .unconverted(rows.into_iter().map(|r| r.album.path).collect())
+            .await?;
+        let n = paths.len();
+        anyhow::ensure!(
+            n > 0,
+            "Nothing selected has a WAV, AIFF or ALAC file to convert."
+        );
+        queue(&s, Action::Convert, paths, HashMap::new(), String::new()).await?;
+        let mut words = format!("Converting {n} album{}", if n == 1 { "" } else { "s" });
+        if selected > n {
+            words.push_str(&format!("; {} had nothing to convert", selected - n));
+        }
+        Ok(words + ".")
+    }
+    .await;
+    confirmed(started)
+}
+
+/// The answer to a run asked for through the page's confirmation, which is
+/// held open until its request ends: an error shows in it, and otherwise it
+/// closes at once, leaving the run panel to follow the run.
+fn confirmed(started: anyhow::Result<String>) -> Response {
+    match started {
+        Ok(words) => askama_datastar::events([
+            Event::from(kit::Confirm::close()),
+            kit::Flash::ok(words).patch().into(),
+        ]),
+        Err(e) => askama_datastar::events([Event::from(kit::Confirm::error(format!("{e:#}")))]),
+    }
+}
+
+/// Queue an action, answering with what hears how it ends.
 async fn queue(
-    s: UiState,
+    s: &UiState,
     action: Action,
     paths: Vec<String>,
     with: HashMap<String, String>,
     split: String,
-    from: String,
-) -> Response {
+) -> anyhow::Result<tokio::sync::oneshot::Receiver<Ended>> {
     // Held from the ticket to the queue, so actions queue in ticket order.
     let queueing = s.library.queueing.lock().await;
-    let ticket = match crate::db::queue_library_action(
-        &s.app.db,
-        action.slug(),
-        &paths,
-        &with,
-        &split,
-    )
-    .await
-    {
-        Ok(t) => t,
-        Err(e) => return failed(&e.into()),
-    };
+    let ticket =
+        crate::db::queue_library_action(&s.app.db, action.slug(), &paths, &with, &split).await?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     {
         let mut run = s.library.run.lock();
@@ -348,24 +403,8 @@ async fn queue(
         );
     }
     drop(queueing);
-    run_next(&s);
-    askama_datastar::stream(async_stream::stream! {
-        // What it was applied from goes back to how it reads, every form on
-        // it closed.
-        let closed = |part| Event::from(askama_datastar::clear(&format!("#{from}-{part}")));
-        yield closed("preview");
-        if from != "lib" {
-            yield closed("edit");
-            yield closed("retag");
-            yield signals(serde_json::json!({ "_artform": "" }));
-        }
-        let Ok(Ended { words, ok }) = rx.await else {
-            return;
-        };
-        let flash = if ok { kit::Flash::ok(&words) } else { kit::Flash::bad(&words) };
-        yield flash.patch().into();
-    })
-    .into_response()
+    run_next(s);
+    Ok(rx)
 }
 
 /// Take the next queued action once the one before it has finished. Each
@@ -732,15 +771,16 @@ async fn run_albums(
                     )
                 }
                 Action::Convert => {
-                    let chosen: Vec<String> =
-                        attached
-                            .and_then(|c| serde_json::from_str(c).ok())
-                            .ok_or_else(|| anyhow::anyhow!("no files chosen; preview it again"))?;
-                    let c = library.convert(path, true, false, Some(&chosen)).await?;
+                    let c = library.convert(path, true, false).await?;
                     if let Some(e) = c.error {
                         anyhow::bail!("{e}");
                     }
-                    (format!("{} files", c.files.len()), c.problems, c.to)
+                    let did = match c.files.len() {
+                        0 => "nothing to convert".to_string(),
+                        1 => "1 file".to_string(),
+                        n => format!("{n} files"),
+                    };
+                    (did, c.problems, c.to)
                 }
                 Action::SetArt => {
                     let choice: ArtChoice = attached

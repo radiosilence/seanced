@@ -207,6 +207,7 @@ fn routes(state: UiState) -> Router {
         .route("/library/preview/{action}", post(library::plan::preview))
         .route("/library/apply/{action}", post(library::run::apply))
         .route("/library/keep", post(library::run::keep))
+        .route("/library/convert", post(library::run::convert))
         // Browse
         .route("/browse/files", post(browse::download_files))
         .route("/browse/tree", post(browse::download_tree))
