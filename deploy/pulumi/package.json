@@ -1,6 +1,6 @@
 {
   "name": "@radiosilence/seanced-pulumi",
-  "version": "0.40.1",
+  "version": "0.41.0",
   "description": "Pulumi component that deploys séanced, a Soulseek client and music library manager, into Kubernetes",
   "license": "MIT",
   "author": "James Cleveland <jc@blit.cc>",

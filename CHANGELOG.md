@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.41.0
+
+### Added
+
+- **The Library page lists albums recently converted to FLAC,** latest first, and albums with missing tags.
+
 ## 0.40.1
 
 ### Added
