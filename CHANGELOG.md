@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.38.0
+
+### Changed
+
+- **Albums convert to FLAC whole or not at all.** Every FLAC is made and checked before any original goes, and one that fails leaves the album as it was with the reason. Converting an album in the library no longer reads its spectra or holds tracks that look lossy; `convertToFlac` loses its `approve` argument, and lists `files` as names.
+
+### Fixed
+
+- **Albums whose tags name a guest or a catalogue number are found on Discogs.** When a search by the tags as they are finds nothing, Discogs is asked again without those, and then by the catalogue number (sift 0.16.7).
+- **24-bit audio converts to sound FLACs.** The encoder made some loud 24-bit tracks far larger than their samples, at times past what other decoders accept, and others failed their check and stayed unconverted. `convertToFlac` encodes the oversized ones again, checked against the samples they hold.
+
 ## 0.37.0
 
 ### Added
