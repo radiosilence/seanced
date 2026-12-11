@@ -340,7 +340,6 @@ const INTEGER_PCM: &[AudioCodecId] = &[
 struct Opened {
     format: Box<dyn FormatReader>,
     track: u32,
-    frames: Option<u64>,
     params: AudioCodecParameters,
 }
 
@@ -370,7 +369,6 @@ fn open(path: &Path) -> Result<Opened> {
         .clone();
     Ok(Opened {
         track: track.id,
-        frames: track.num_frames,
         format,
         params,
     })
@@ -422,7 +420,6 @@ fn encode(src: &Path, dst: &Path) -> Result<bool> {
         mut format,
         track,
         params,
-        ..
     } = open(src)?;
     let (Some(bits), Some(rate), Some(channels)) = (
         bit_depth(&params),
@@ -517,7 +514,6 @@ fn verify(path: &Path) -> Result<()> {
         mut format,
         track,
         params,
-        ..
     } = open(path)?;
     let mut options = AudioDecoderOptions::default();
     options.verify = true;
@@ -712,7 +708,6 @@ pub(crate) mod tests {
             mut format,
             track,
             params,
-            ..
         } = open(path).unwrap();
         let shift = 32 - bit_depth(&params).unwrap();
         let mut decoder = symphonia::default::get_codecs()
