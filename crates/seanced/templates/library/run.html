@@ -2,7 +2,11 @@
   {% if run.action.is_some() %}
     <div class="panel">
       {% include "library/run_head.html" %}
-      {% filter kit::wrap(kit::Disclosure::new("each album").open(run.running || run.trouble()).class("mt-1")) %}
+      {%
+          filter kit::wrap(
+              kit::Disclosure::new("each album").open(run.running || run.trouble()).class("mt-1"),
+          )
+      %}
     <ul id="lib-run-rows" class="rows">
     {% for r in run.listed() %}{% include "library/run_row.html" %}{% endfor %}
     </ul>
