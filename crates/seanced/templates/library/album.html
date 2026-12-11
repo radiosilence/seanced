@@ -17,7 +17,7 @@
       {% let spares = "{}-spares"|format(slot) %}
       <form id="{{ spares }}">
         {{ kit::Input::hidden("path", row.album.path) }}
-        {% for f in spare %}{{ kit::Input::hidden("file", f) }}{% endfor %}
+        {% for f in spare.iter() %}{{ kit::Input::hidden("file", f) }}{% endfor %}
       </form>
       <p class="my-2 text-meta">{{ spare.len() }} file{% if spare.len() != 1 %}s{% endif %} here repeat{% if spare.len() == 1 %}s{% endif %} another's audio exactly. {{ kit::Button::bordered("Bin the spares").post("/library/doubles").confirm("Bin the spare files?", "Bin").detail(spare.join(", ")).sends(spares) }}</p>
     {% endif %}

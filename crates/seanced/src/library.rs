@@ -1702,7 +1702,7 @@ impl Library {
         dir: &str,
         files: &[String],
     ) -> anyhow::Result<(Option<String>, Vec<String>)> {
-        let mut index = self.write(&[dir]).await?;
+        let index = self.write(&[dir]).await?;
         let album = self.album_at(dir).await?;
         let mut going = Vec::new();
         for set in doubled(album.items.iter().map(|i| &i.track)) {
@@ -2179,7 +2179,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn tracks_held_twice_are_binned_and_the_album_refiled() {
-        use lofty::file::TaggedFileExt;
         use lofty::tag::{Accessor, Tag, TagExt, TagType};
         let tmp = std::env::temp_dir().join(format!("slsk-doubles-{}", uuid::Uuid::new_v4()));
         let root = tmp.join("music");
