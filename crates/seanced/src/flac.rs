@@ -24,7 +24,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use flacenc::component::{BitRepr, Stream};
 use flacenc::error::Verify;
 use flacenc::source::{Context, Fill, FrameBuf};
-use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::file::TaggedFileExt;
 use lofty::mp4::{AtomData, AtomIdent, Ilst};
 use lofty::ogg::tag::VorbisComments;
 use lofty::picture::PictureType;
@@ -537,6 +537,7 @@ fn copy_tags(src: &Path, dst: &Path) -> Result<()> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use lofty::file::AudioFile;
     use lofty::mp4::Atom;
     use lofty::ogg::OggPictureStorage;
     use lofty::tag::{Accessor, ItemKey};
