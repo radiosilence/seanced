@@ -2094,30 +2094,47 @@ pub async fn release_from(
     struct Version {
         id: u64,
     }
-    let found: Versions = reqwest::Client::new()
-        .get(format!(
-            "https://api.discogs.com/masters/{master}/versions?per_page={PRESSINGS}"
-        ))
-        .header(
-            reqwest::header::USER_AGENT,
-            concat!(
-                "seanced/",
-                env!("CARGO_PKG_VERSION"),
-                " +https://github.com/radiosilence/seanced"
-            ),
-        )
-        .header(
-            reqwest::header::AUTHORIZATION,
-            format!("Discogs token={}", discogs.token),
-        )
-        .timeout(std::time::Duration::from_secs(30))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    // sift's client keeps the pace Discogs allows but offers no masters, so
+    // this one request backs off on its own when it is refused for going
+    // too fast.
+    let http = reqwest::Client::new();
+    let mut attempt = 0;
+    let found: Versions = loop {
+        attempt += 1;
+        let resp = http
+            .get(format!(
+                "https://api.discogs.com/masters/{master}/versions?per_page={PRESSINGS}"
+            ))
+            .header(
+                reqwest::header::USER_AGENT,
+                concat!(
+                    "seanced/",
+                    env!("CARGO_PKG_VERSION"),
+                    " +https://github.com/radiosilence/seanced"
+                ),
+            )
+            .header(
+                reqwest::header::AUTHORIZATION,
+                format!("Discogs token={}", discogs.token),
+            )
+            .timeout(std::time::Duration::from_secs(30))
+            .send()
+            .await?;
+        let status = resp.status();
+        if attempt < 5
+            && (status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error())
+        {
+            let wait = resp
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok()?.trim().parse().ok())
+                .unwrap_or(2u64 << attempt);
+            tokio::time::sleep(std::time::Duration::from_secs(wait.min(30))).await;
+            continue;
+        }
+        break resp.error_for_status()?.json().await?;
+    };
     let mut best: Option<(f64, String)> = None;
-    let mut failure = None;
     for v in found.versions {
         let id = format!("discogs:{}", v.id);
         match tagger.compare(dir, &id).await {
@@ -2128,14 +2145,17 @@ pub async fn release_from(
                     best = Some((c.release.distance, id));
                 }
             }
-            Err(e) => failure = Some(e),
+            // The pressing that failed may be the closest; choosing among
+            // the rest could apply the wrong one.
+            Err(e) => {
+                return Err(anyhow::Error::new(e).context(format!(
+                    "pressing {id} of that master could not be compared"
+                )));
+            }
         }
     }
-    match (best, failure) {
-        (Some((_, id)), _) => Ok(id),
-        (None, Some(e)) => Err(e.into()),
-        (None, None) => anyhow::bail!("Discogs lists no pressing of that master with a tracklist"),
-    }
+    best.map(|(_, id)| id)
+        .ok_or_else(|| anyhow::anyhow!("Discogs lists no pressing of that master with a tracklist"))
 }
 
 /// Where a release id is shown on its own site, with the site's name.

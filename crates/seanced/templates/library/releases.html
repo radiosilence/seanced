@@ -1,4 +1,8 @@
-{% let form = kit::Form::post("/library/preview/reimport").id("{}-retag"|format(slot)) %}
+{%
+    let form = kit::Form::post("/library/preview/reimport")
+        .id("{}-retag"|format(slot))
+        .busy_key(slot)
+%}
 <form {{ form.attrs() }} class="my-2 border-l-2 border-rule px-3 py-2.5">
   {{ kit::Input::hidden("path", path) }}
   {{ kit::Input::hidden("slot", slot) }}
