@@ -1207,23 +1207,28 @@ struct ReleasesView<'a> {
 }
 
 impl ReleasesView<'_> {
-    /// Where a release is pasted, which it must be unless one found is picked.
     fn paste_input(&self) -> kit::Input<'static> {
         let hint = if self.discogs {
             "MusicBrainz or Discogs link"
         } else {
             "MusicBrainz link"
         };
-        let input = kit::Input::text("pasted")
+        kit::Input::text("pasted")
             .label(hint)
             .placeholder(hint)
             .autocomplete("off")
-            .class("basis-full");
-        match &self.search {
-            Search::Found { candidates, .. } if !candidates.is_empty() => input,
-            _ => input.required(),
-        }
+            .class("basis-full")
     }
+}
+
+/// The releases found for an album's files, inside its re-tag form: drawn
+/// alone while the search runs, so a link pasted meanwhile is kept.
+#[derive(Template)]
+#[template(path = "library/found.html")]
+struct FoundView {
+    slot: String,
+    discogs: bool,
+    search: Search,
 }
 
 /// The form to re-tag an album from a pasted release.
@@ -1252,7 +1257,7 @@ pub(in crate::web) async fn find_releases(
     let slot = slot_of(&path);
     askama_datastar::stream(async_stream::stream! {
         let discogs = s.app.jobs.discogs();
-        let mut view = ReleasesView { path: &path, slot, filter: &filter, discogs, search: Search::Asking };
+        let mut view = FoundView { slot, discogs, search: Search::Asking };
         yield Event::from(view.draw().patch());
         view.search = match s.app.library.rematch(&path).await {
             Ok(r) => Search::Found { candidates: r.candidates, review: r.review },

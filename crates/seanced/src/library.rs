@@ -2134,18 +2134,24 @@ pub async fn release_from(
         }
         break resp.error_for_status()?.json().await?;
     };
-    let mut best: Option<(f64, String)> = None;
+    let mut best: Option<sift::Candidate> = None;
     for v in found.versions {
         let id = format!("discogs:{}", v.id);
         match tagger.compare(dir, &id).await {
             // A release without a tracklist has nothing to tag from.
             Ok(c) if c.release.tracks == 0 => {}
             Ok(c) => {
-                if best.as_ref().is_none_or(|(d, _)| c.release.distance < *d) {
-                    best = Some((c.release.distance, id));
+                if best
+                    .as_ref()
+                    .is_none_or(|b| c.release.distance < b.distance)
+                {
+                    best = Some(c.release);
                 }
             }
-            // The pressing that failed may be the closest; choosing among
+            // A pressing Discogs no longer serves cannot be the one meant.
+            Err(sift::ImportError::Discogs(sift::discogs::DiscogsError::Http(e)))
+                if e.status() == Some(reqwest::StatusCode::NOT_FOUND) => {}
+            // Any other failure may be the closest pressing's; choosing among
             // the rest could apply the wrong one.
             Err(e) => {
                 return Err(anyhow::Error::new(e).context(format!(
@@ -2154,8 +2160,21 @@ pub async fn release_from(
             }
         }
     }
-    best.map(|(_, id)| id)
-        .ok_or_else(|| anyhow::anyhow!("Discogs lists no pressing of that master with a tracklist"))
+    let Some(best) = best else {
+        anyhow::bail!("Discogs lists no pressing of that master with a tracklist");
+    };
+    // A master names an album, not these files: a pressing is taken only
+    // when it fits them as closely as an import would take one on its own.
+    if best.distance > tagger.cfg.strong_threshold || best.missing > 0 || best.extra > 0 {
+        anyhow::bail!(
+            "no pressing of that master fits these files closely; the closest, {}, is distance {:.3} with {} tracks missing and {} files unmatched. Paste its release link to use it anyway",
+            release_link(&best.id).1,
+            best.distance,
+            best.missing,
+            best.extra
+        );
+    }
+    Ok(best.id)
 }
 
 /// Where a release id is shown on its own site, with the site's name.

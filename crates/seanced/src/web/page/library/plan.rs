@@ -1177,6 +1177,9 @@ async fn ask(
                 Some(p) => Some(s.app.library.release_from(one()?, p).await?),
                 None => field(form, "release").map(str::to_string),
             };
+            if release.is_none() && field(form, "named").is_some() {
+                anyhow::bail!("Paste a release link, or find releases and pick one.");
+            }
             if let Some(r) = &release {
                 s.app.jobs.check_release(r)?;
                 one()?;

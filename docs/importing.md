@@ -108,9 +108,10 @@ nobody setting a token means it to go unused.
 Discogs releases carry the id `discogs:<number>`, and a job in review, a
 library re-tag, `resolveJob`, `compareRelease` and `reimportAlbums` take that
 or a link to the release page. A link to a master release is taken as whichever
-of its first 20 pressings is closest to the files; comparing them takes about 20
-seconds, and a pressing that cannot be compared stops it rather than leave the
-choice to the rest. The Settings page and the `tagger` query say
+of its first 20 pressings is closest to the files, provided it fits them as
+closely as an import would accept; otherwise the closest is named, to paste
+instead. Comparing them takes about 20 seconds, and a pressing that cannot be
+compared stops it rather than leave the choice to the rest. The Settings page and the `tagger` query say
 whether Discogs is on. Without a token, a pasted Discogs release is refused.
 
 ## AcoustID
