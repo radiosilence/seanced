@@ -19,7 +19,7 @@
 - **Library actions say what did not work.** A run that failed, stopped or only partly worked says so in its message and heading and opens its list with those albums first, and one album that cannot be moved no longer stops the rest from being re-filed.
 - **The tabs stay in view as the page scrolls.** They slid under the top bar.
 - **The search box keeps what was searched for,** to edit and search again.
-- **The Windows download is back.** 0.39.0 and 0.39.1 were released without it, since the build failed to link libFLAC.
+- **The Windows download is back.** 0.39.0 was released without it, since the build failed to link libFLAC.
 
 ## 0.39.0
 
