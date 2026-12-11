@@ -59,14 +59,14 @@ art.
 
 WAV, AIFF and ALAC albums filed before imports converted them can be converted
 afterwards: `convertToFlac` (or "Convert to FLAC" on the Library page) makes
-each a FLAC of the same samples and tags exactly as an import does, checked
-before the original goes, and the album keeps its import date. Files FLAC
-cannot hold exactly, floating point or a lossy codec in the container, stay.
-Each file's spectrum is read first, and a file that looks like a lossy source
-converts only once approved (`approve: true`, or ticking the album after its
-spectrograms in the preview): FLAC claims lossless, and the spectrum cannot
-tell a lossy source from a master with a cutoff of its own. A preview reads
-every track, seconds each, so the page works out at most 20 albums at a time.
+each a FLAC of the same samples and tags, and the album keeps its import
+date. An album converts whole or not at all: every FLAC is made and checked
+before any original goes, so one file that fails, or that FLAC cannot hold
+exactly (floating point, a lossy codec in the container), leaves the album as
+it was with the reason. An import's check for a lossy source is not made
+here, since the album was accepted when it was filed.
+It also encodes again a FLAC well past the size of its samples uncompressed,
+which séanced 0.37.0 and earlier made of some 24-bit audio.
 
 `binDuplicates`, `binAlbums`, `refile`, `creditArtists`, `enrichLibrary`,
 `reimportAlbums`, `removeAlbumArt`, `setAlbumArt` and `convertToFlac` take `preview: true`,

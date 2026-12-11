@@ -1,0 +1,1 @@
+- **24-bit audio converts to sound FLACs.** The encoder made some loud 24-bit tracks far larger than their samples, at times past what other decoders accept, and others failed their check and stayed unconverted. `convertToFlac` encodes the oversized ones again, checked against the samples they hold.

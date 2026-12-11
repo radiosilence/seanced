@@ -1,0 +1,1 @@
+- **Albums whose tags name a guest or a catalogue number are found on Discogs.** When a search by the tags as they are finds nothing, Discogs is asked again without those, and then by the catalogue number (sift 0.16.7).

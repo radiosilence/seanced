@@ -1988,26 +1988,21 @@ impl Mutation {
     }
 
     /// Convert the WAV, AIFF and ALAC files of the albums `query` matches (as for
-    /// `libraryAlbums`, 50 at most, 20 for a preview) to FLAC, as
-    /// imports do: the same samples and tags, each file checked before its
-    /// original goes, and the album keeps the date it was added. Files FLAC
-    /// cannot hold exactly (floating point, a lossy codec in the container)
-    /// are left. Each file's spectrum is read first, seconds a track: a
-    /// damaged file never converts, and one that looks like a lossy source
-    /// only with `approve: true`, since FLAC claims lossless: tell the user
-    /// and let them decide. `preview: true` changes nothing and lists each
-    /// file with its spectral analysis: show the user that first. An
-    /// album's format is its first track's, so `format:=WAV` or `format:=ALAC`
-    /// misses one whose such tracks come later. An album that cannot be converted
-    /// says why in `error`, and the others go on.
-    /// An applied call that times out still finishes; `libraryAlbums`
-    /// shows the result.
+    /// `libraryAlbums`, 50 at most) to FLAC, as imports do: the same samples
+    /// and tags, and the album keeps the date it was added. An album
+    /// converts whole or not at all: every FLAC is made and checked before
+    /// any original goes, and one that cannot be converted says why in
+    /// `error`, its files as they were, while the others go on. One with a
+    /// file FLAC cannot hold exactly (floating point, a lossy codec in the
+    /// container) is left. `preview: true` changes nothing and lists the
+    /// files. An album's format is its first track's, so `format:=WAV` or
+    /// `format:=ALAC` misses one whose such tracks come later. An applied
+    /// call that times out still finishes; `libraryAlbums` shows the result.
     async fn convert_to_flac(
         &self,
         ctx: &Context<'_>,
         query: Vec<String>,
         #[graphql(default)] preview: bool,
-        #[graphql(default)] approve: bool,
     ) -> Result<Vec<crate::library::Conversion>> {
         let library = &app(ctx).library;
         let dirs: Vec<String> = matching_at_most(library, &query)
@@ -2015,19 +2010,11 @@ impl Mutation {
             .into_iter()
             .map(|a| a.path)
             .collect();
-        // Reading spectra takes seconds a track, and a preview is not
-        // detached, so it stops where the page's does.
-        const PREVIEW_MOST: usize = 20;
-        if preview && dirs.len() > PREVIEW_MOST {
-            return Err(Error::new(format!(
-                "a preview reads every track's spectrum; narrow the query to {PREVIEW_MOST} albums or fewer"
-            )));
-        }
         let convert = |l: Arc<crate::library::Library>, dirs: Vec<String>| async move {
             let mut out = Vec::with_capacity(dirs.len());
             for dir in &dirs {
                 out.push(
-                    l.convert(dir, !preview, approve, None, None)
+                    l.convert(dir, !preview, None)
                         .await
                         .unwrap_or_else(|e| crate::library::Conversion::failed(dir, &e)),
                 );

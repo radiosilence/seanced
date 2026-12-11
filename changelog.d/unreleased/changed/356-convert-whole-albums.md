@@ -1,0 +1,1 @@
+- **Albums convert to FLAC whole or not at all.** Every FLAC is made and checked before any original goes, and one that fails leaves the album as it was with the reason. Converting an album in the library no longer reads its spectra or holds tracks that look lossy; `convertToFlac` loses its `approve` argument, and lists `files` as names.

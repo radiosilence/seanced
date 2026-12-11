@@ -6,7 +6,6 @@
 //! shares see what is in it, and on the same drive, so binning is a rename.
 //! Nothing here deletes a file.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,7 +15,6 @@ use sift::library::{Album, Query, Value};
 use sift::manage::{self, Plan};
 use tokio::sync::Mutex;
 
-use crate::analysis::TrackAnalysis;
 use crate::art::{self, AlbumArt, ArtRemoved, ArtSet, CoverFile, FileArt, Image, Picture, Target};
 
 pub struct Library {
@@ -258,12 +256,13 @@ impl From<&sift::PlannedCredit> for CreditWrite {
 #[derive(SimpleObject, Clone, Debug)]
 pub struct Conversion {
     pub path: String,
-    /// The files FLAC holds exactly, in order, within the album.
-    pub files: Vec<ConvertFile>,
+    /// The files that convert, in order, within the album.
+    pub files: Vec<String>,
     /// WAV, AIFF and ALAC files FLAC cannot hold exactly (floating point, or a
-    /// lossy codec in the container), left as they are.
+    /// lossy codec in the container). An album with any is left whole.
     pub left: Vec<String>,
-    /// Why the album could not be converted at all, when it could not.
+    /// Why the album was not converted, when it was not: every file is as it
+    /// was.
     pub error: Option<String>,
 }
 
@@ -277,83 +276,6 @@ impl Conversion {
             error: Some(format!("{e:#}")),
         }
     }
-}
-
-#[derive(SimpleObject, Clone, Debug)]
-pub struct ConvertFile {
-    /// Within the album.
-    pub file: String,
-    /// Converted, or with `preview`, would convert: not damaged, and not
-    /// looking like a lossy source unless approved.
-    pub converts: bool,
-    /// The spectrum looks like a lossy source's.
-    pub lossy: bool,
-    /// What the spectrum says; none when applying an approved conversion,
-    /// which does not read it again.
-    pub analysis: Option<TrackAnalysis>,
-    /// Why it was not converted, when converting it failed.
-    pub error: Option<String>,
-}
-
-/// Read the spectrum of each of `paths`, three at a time, drawing each
-/// into `spectrograms` as numbered, and say which [`Library::convert`]
-/// converts. Readings stop when the caller stops waiting.
-async fn judge(
-    dir: &str,
-    paths: &[PathBuf],
-    approve: bool,
-    spectrograms: Option<&Path>,
-) -> Vec<ConvertFile> {
-    let mut tasks = tokio::task::JoinSet::new();
-    let limit = Arc::new(tokio::sync::Semaphore::new(3));
-    for (i, path) in paths.iter().enumerate() {
-        let png = spectrograms.map(|d| d.join(format!("{i:02}.png")));
-        let (limit, path) = (limit.clone(), path.clone());
-        tasks.spawn(async move {
-            let _permit = limit.acquire_owned().await;
-            let name = file_name(&path);
-            let read = tokio::task::spawn_blocking(move || {
-                if let Some(d) = png.as_deref().and_then(Path::parent) {
-                    let _ = std::fs::create_dir_all(d);
-                }
-                crate::analysis::analyse(&path, png.as_deref())
-            })
-            .await;
-            let analysis = read
-                .map_err(anyhow::Error::from)
-                .and_then(|r| r)
-                .unwrap_or_else(|e| Some(TrackAnalysis::unreadable(name, format!("{e:#}"))));
-            (i, analysis)
-        });
-    }
-    // A reading that never came back counts as damage, not as clean.
-    let mut analysed: Vec<Option<TrackAnalysis>> = paths
-        .iter()
-        .map(|p| {
-            Some(TrackAnalysis::unreadable(
-                file_name(p),
-                "its spectrum could not be read".into(),
-            ))
-        })
-        .collect();
-    while let Some(done) = tasks.join_next().await {
-        if let Ok((i, a)) = done {
-            analysed[i] = a;
-        }
-    }
-    paths
-        .iter()
-        .zip(analysed)
-        .map(|(path, analysis)| ConvertFile {
-            file: within(dir, path),
-            converts: crate::flac::may_convert(analysis.as_ref(), approve),
-            lossy: analysis
-                .as_ref()
-                .is_some_and(|a| a.verdict == crate::analysis::Verdict::Lossy),
-            analysis,
-            error: None,
-        })
-        .collect()
 }
 
 fn file_name(p: &Path) -> String {
@@ -1531,42 +1453,18 @@ impl Library {
     }
 
     /// Convert the WAV, AIFF and ALAC files of the album at `dir` to FLAC, as
-    /// imports do: the same samples and tags, each checked before the
-    /// original goes. With `apply` false, says what would convert, with each file's
-    /// spectral analysis and, under `spectrograms`, its picture, numbered
-    /// as `files` lists them.
-    ///
-    /// Which files convert is decided by their spectra, read before the
-    /// library's writer is taken, since that takes seconds a track: a
-    /// damaged file never converts, and one that looks like a lossy source
-    /// only when `approve` says a person has looked, since FLAC claims
-    /// lossless. `chosen` instead names the files a preview a person has
-    /// seen judged fit (within the album), and only those convert; a file
-    /// that has appeared since is left. The album keeps the date it was
-    /// first added.
+    /// imports do: all of them, or if any would not convert, none. With
+    /// `apply` false, says what would convert. `chosen` names the files a
+    /// preview listed; if they are no longer the ones to convert, nothing
+    /// does. The album keeps the date it was first added.
     pub async fn convert(
         &self,
         dir: &str,
         apply: bool,
-        approve: bool,
-        spectrograms: Option<&Path>,
         chosen: Option<&[String]>,
     ) -> anyhow::Result<Conversion> {
-        let judged = match chosen {
-            Some(_) if apply => None,
-            _ => {
-                let album = self.album_at(dir).await?;
-                let (convertible, left) = self.convertible(dir, &album)?;
-                Some(Conversion {
-                    path: dir.to_string(),
-                    files: judge(dir, &convertible, approve, spectrograms).await,
-                    left,
-                    error: None,
-                })
-            }
-        };
         if !apply {
-            return judged.ok_or_else(|| anyhow::anyhow!("nothing judged"));
+            return Ok(self.conversion(dir).await?.0);
         }
         let mut index = self.writer.lock().await;
         // A swap a stop interrupted is put right before the album is read,
@@ -1574,82 +1472,54 @@ impl Library {
         let d = PathBuf::from(dir);
         tokio::task::spawn_blocking(move || crate::flac::recover(&d)).await?;
         self.refresh_in(&mut index, &[dir])?;
+        let (mut out, paths) = self.conversion(dir).await?;
+        if out.files.is_empty() || out.error.is_some() {
+            return Ok(out);
+        }
+        if chosen.is_some_and(|c| c != out.files) {
+            anyhow::bail!("its files have changed since the preview; preview it again");
+        }
         let album = self.album_at(dir).await?;
         let added = album.items.iter().map(|i| i.added).min();
-        let (convert, left) = self.convertible(dir, &album)?;
-        let mut out = Conversion {
-            path: dir.to_string(),
-            files: convert
-                .iter()
-                .map(|path| {
-                    let file = within(dir, path);
-                    let seen = judged
-                        .as_ref()
-                        .and_then(|j| j.files.iter().find(|f| f.file == file));
-                    let (converts, lossy, analysis) = match (chosen, seen) {
-                        (Some(c), _) => (c.contains(&file), false, None),
-                        (None, Some(f)) => (f.converts, f.lossy, f.analysis.clone()),
-                        (None, None) => (false, false, None),
-                    };
-                    ConvertFile {
-                        file,
-                        converts,
-                        lossy,
-                        analysis,
-                        error: None,
-                    }
-                })
-                .collect(),
-            left,
-            error: None,
-        };
-        for (path, f) in convert.iter().zip(&out.files) {
-            if f.converts {
-                writable(path)?;
-            }
+        for path in &paths {
+            writable(path)?;
         }
-        let mut tasks = tokio::task::JoinSet::new();
-        let mut place = HashMap::new();
-        let limit = Arc::new(tokio::sync::Semaphore::new(3));
-        for (i, (path, f)) in convert.iter().zip(&out.files).enumerate() {
-            if !f.converts {
-                continue;
-            }
-            let (limit, path) = (limit.clone(), path.clone());
-            let task = tasks.spawn(async move {
-                let _permit = limit.acquire_owned().await;
-                let r = tokio::task::spawn_blocking(move || crate::flac::compress(&path)).await;
-                r.map_err(anyhow::Error::from).and_then(|r| r)
-            });
-            place.insert(task.id(), i);
+        if let Err(e) = crate::flac::convert(&paths, |_| {}).await {
+            tracing::warn!(
+                album = dir,
+                error = format!("{e:#}"),
+                "not converted to FLAC"
+            );
+            out.error = Some(format!("no file was converted: {e:#}"));
+            return Ok(out);
         }
-        // Every file is waited for, whatever becomes of the others, so the
-        // index and the album's date are put right after any that changed.
-        let mut converted = 0;
-        while let Some(done) = tasks.join_next_with_id().await {
-            let (i, r) = match done {
-                Ok((id, r)) => (place[&id], r),
-                Err(e) => (place[&e.id()], Err(anyhow::Error::from(e))),
-            };
-            let f = &mut out.files[i];
-            match r {
-                Ok(Some(_)) => converted += 1,
-                Ok(None) => f.converts = false,
-                Err(e) => {
-                    f.converts = false;
-                    f.error = Some(format!("{e:#}"));
-                }
-            }
+        self.refresh_in(&mut index, &[dir])?;
+        if let Some(added) = added {
+            index.set_added(Path::new(dir), added)?;
         }
-        if converted > 0 {
-            self.refresh_in(&mut index, &[dir])?;
-            if let Some(added) = added {
-                index.set_added(Path::new(dir), added)?;
-            }
-            self.bump();
-            tracing::info!(album = dir, files = converted, "converted to FLAC");
-        }
+        self.bump();
+        tracing::info!(album = dir, files = out.files.len(), "converted to FLAC");
         Ok(out)
+    }
+
+    /// What converting the album at `dir` would do, and the files it would
+    /// convert.
+    async fn conversion(&self, dir: &str) -> anyhow::Result<(Conversion, Vec<PathBuf>)> {
+        let album = self.album_at(dir).await?;
+        let (paths, left) = self.convertible(dir, &album)?;
+        let error = (!paths.is_empty() && !left.is_empty()).then(|| {
+            format!(
+                "FLAC cannot hold these exactly, and an album converts whole or not at all: {}",
+                left.join(", ")
+            )
+        });
+        let out = Conversion {
+            path: dir.to_string(),
+            files: paths.iter().map(|p| within(dir, p)).collect(),
+            left,
+            error,
+        };
+        Ok((out, paths))
     }
 
     /// The album's WAV, AIFF and ALAC files still on disk, split into those FLAC
@@ -2045,7 +1915,6 @@ mod tests {
             tag.save_to_path(&wav, lofty::config::WriteOptions::default())
                 .unwrap();
         }
-        crate::flac::tests::float_wav(&dir.join("03.wav"));
         let cfg = sift::Config {
             directory: root.clone(),
             ..Default::default()
@@ -2064,46 +1933,39 @@ mod tests {
             .set_added(&dir, 1234)
             .unwrap();
 
-        let pictures = tmp.join("spectrograms");
-        let preview = library
-            .convert(&path, false, true, Some(&pictures), None)
-            .await
-            .unwrap();
-        let files: Vec<&str> = preview.files.iter().map(|f| f.file.as_str()).collect();
-        assert_eq!(files, ["01.wav", "02.wav"]);
-        assert_eq!(preview.left, ["03.wav"], "FLAC cannot hold floats");
-        assert!(
-            preview
-                .files
-                .iter()
-                .all(|f| f.converts && f.analysis.is_some())
-        );
-        assert!(pictures.join("00.png").exists() && pictures.join("01.png").exists());
+        let float = dir.join("03.wav");
+        crate::flac::tests::float_wav(&float);
+        library.rescan().await.unwrap();
+        let held = library.convert(&path, true, None).await.unwrap();
+        assert_eq!(held.left, ["03.wav"], "FLAC cannot hold floats");
+        assert!(held.error.is_some());
+        assert!(dir.join("01.wav").exists(), "an album converts whole");
+        std::fs::remove_file(&float).unwrap();
+        library.rescan().await.unwrap();
+
+        let preview = library.convert(&path, false, None).await.unwrap();
+        assert_eq!(preview.files, ["01.wav", "02.wav"]);
+        assert!(preview.error.is_none());
         assert!(dir.join("01.wav").exists(), "a preview changes nothing");
 
         // A stop left 02 set aside mid-swap, and 04 arrived after the
-        // preview was shown, so nobody judged it.
+        // preview was shown.
         std::fs::rename(dir.join("02.wav"), dir.join(".02.wav.converted")).unwrap();
-        library.rescan().await.unwrap();
         crate::flac::tests::wav(&dir.join("04.wav"), 16, 2, 1_000);
-        let chosen = ["01.wav".to_string(), "02.wav".to_string()];
-        let done = library
-            .convert(&path, true, true, None, Some(&chosen))
+        library.rescan().await.unwrap();
+        let e = library
+            .convert(&path, true, Some(&preview.files))
             .await
-            .unwrap();
-        let converted: Vec<(&str, bool)> = done
-            .files
-            .iter()
-            .map(|f| (f.file.as_str(), f.converts))
-            .collect();
-        assert_eq!(
-            converted,
-            [("01.wav", true), ("02.wav", true), ("04.wav", false)]
-        );
-        assert!(done.files.iter().all(|f| f.error.is_none()));
-        assert!(dir.join("04.wav").exists(), "only what was shown converts");
+            .unwrap_err();
+        assert!(e.to_string().contains("preview it again"), "{e}");
+        assert!(dir.join("01.wav").exists(), "only what was shown converts");
         std::fs::remove_file(dir.join("04.wav")).unwrap();
         library.rescan().await.unwrap();
+        let done = library
+            .convert(&path, true, Some(&preview.files))
+            .await
+            .unwrap();
+        assert!(done.error.is_none(), "{:?}", done.error);
         for n in ["01", "02"] {
             assert!(!dir.join(format!("{n}.wav")).exists());
             let flac = lofty::read_from_path(dir.join(format!("{n}.flac"))).unwrap();
@@ -2112,7 +1974,6 @@ mod tests {
                 Some("Untrue")
             );
         }
-        assert!(dir.join("03.wav").exists());
         let album = library.album_at(&path).await.unwrap();
         let mut indexed: Vec<String> = album
             .items
@@ -2120,7 +1981,7 @@ mod tests {
             .map(|i| file_name(&i.track.path))
             .collect();
         indexed.sort();
-        assert_eq!(indexed, ["01.flac", "02.flac", "03.wav"]);
+        assert_eq!(indexed, ["01.flac", "02.flac"]);
         assert!(album.items.iter().all(|i| i.added == 1234), "kept its date");
         let _ = std::fs::remove_dir_all(&tmp);
     }
