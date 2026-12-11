@@ -77,7 +77,7 @@ impl SearchQuery {
 #[derive(Template)]
 #[template(path = "search/page.html")]
 struct SearchPage<'a> {
-    /// The finder starts empty: what is typed there opens a new tab.
+    /// The words the shown tab searched for, to edit and search again, which opens a new tab.
     q: &'a str,
     lossless: bool,
     /// Searches were sent, every one of them empty.
@@ -127,7 +127,7 @@ impl Page for Search {
         };
         let heading = tab.as_ref().map(|t| t.query.clone());
         Ok(Body::of(&SearchPage {
-            q: "",
+            q: tab.as_ref().map_or("", |t| &t.query),
             lossless: tab.as_ref().is_none_or(|t| t.lossless),
             blank: !view.q.is_empty(),
             tabs: Tabs::of(&s.app, view.tab()).await.draw(),

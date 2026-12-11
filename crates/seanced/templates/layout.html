@@ -17,19 +17,16 @@
             kit::TopBar::new("séanced", "/")
                 .home_label("séanced: downloads")
                 .in_place()
-                .class("flex-wrap"),
+                .release(
+                    kit::Release::new(
+                        "séanced",
+                        self.version(),
+                        "https://github.com/radiosilence/seanced",
+                    ),
+                ),
         )
-    %}{{ status }}{% endfilter %}
-    {{ nav }}
+    %}{{ status }}{{ nav }}{% endfilter %}
     {{ main }}
-    {{
-        kit::Footer::new()
-            .body(kit::Release::new(
-                "séanced",
-                self.version(),
-                "https://github.com/radiosilence/seanced",
-            ))
-    }}
     {{ kit::Confirm::new("Cancel") }}
     {{
         kit::Flash::region()
