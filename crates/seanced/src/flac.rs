@@ -17,8 +17,10 @@
 //! (floating point, more than 24 bits, more than eight channels) is left as
 //! it is too.
 
+use std::collections::{HashMap, HashSet};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use flacenc::component::{BitRepr, Stream};
@@ -30,7 +32,9 @@ use lofty::ogg::tag::VorbisComments;
 use lofty::picture::PictureType;
 use lofty::tag::{SplitTag, Tag, TagExt, TagType};
 use symphonia::core::codecs::audio::well_known::*;
-use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoderOptions};
+use symphonia::core::codecs::audio::{
+    AudioCodecId, AudioCodecParameters, AudioDecoderOptions, VerificationCheck,
+};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
@@ -116,7 +120,7 @@ const PART: &str = ".part";
 /// A WAV whose FLAC is moving into place, `.<name>.wav` + this.
 const SET_ASIDE: &str = ".converted";
 
-/// The files under `dir`, at any depth, that [`compress`] would convert:
+/// The files under `dir`, at any depth, that [`convert`] takes:
 /// WAV, AIFF and ALAC whose header names a codec FLAC holds exactly. Reads
 /// only the headers.
 pub(crate) fn candidates(dir: &Path) -> Vec<PathBuf> {
@@ -165,22 +169,81 @@ fn bloated(path: &Path) -> bool {
     file.len() > samples + samples / 10 + (4 << 20)
 }
 
-/// Whether [`compress`] would convert the file at `path`: its header
+/// Whether [`convert`] takes the file at `path`: its header
 /// names a codec FLAC holds exactly. Reads only the header.
 pub(crate) fn convertible(path: &Path) -> bool {
     open(path).is_ok_and(|o| holdable(&o.params))
 }
 
-/// Replace the WAV, AIFF, ALAC or [`bloated`] FLAC at `path` with a FLAC of the same samples and
-/// tags beside it, answering the FLAC's path, or None when FLAC cannot hold
-/// these samples exactly and the file is left alone. Blocking and CPU-bound.
-///
-/// At no point does the folder hold both copies of the track under names
-/// an import reads, or neither: the WAV is set aside under a hidden name
-/// before the FLAC moves in, and removed after, and [`recover`] finishes or
-/// undoes a swap a stop interrupted. A FLAC is replaced by its own
-/// re-encoding in one move, once the two hold the same samples.
-pub(crate) fn compress(path: &Path) -> Result<Option<PathBuf>> {
+/// Replace each of `files`, WAV, AIFF, ALAC or [`bloated`] FLAC, with a FLAC
+/// of the same samples and tags beside it: all of them, or on an error none.
+/// Every FLAC is written under a hidden name and checked before the first
+/// original is touched. `done` hears each file's place in `files` as it is
+/// checked. The error names every file that would not convert.
+pub(crate) async fn convert(files: &[PathBuf], mut done: impl FnMut(usize)) -> Result<()> {
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut place = HashMap::new();
+    let limit = Arc::new(tokio::sync::Semaphore::new(3));
+    let mut failed = Vec::new();
+    let mut outs = HashSet::new();
+    for (i, path) in files.iter().enumerate() {
+        if !outs.insert(path.with_extension("flac")) {
+            failed.push((i, anyhow!("another file would become the same FLAC")));
+            continue;
+        }
+        let (limit, path) = (limit.clone(), path.clone());
+        let task = tasks.spawn(async move {
+            let _permit = limit.acquire_owned().await;
+            let made = tokio::task::spawn_blocking(move || prepare(&path)).await??;
+            made.context("FLAC cannot hold it exactly")
+        });
+        place.insert(task.id(), i);
+    }
+    let mut made = Vec::new();
+    while let Some(joined) = tasks.join_next_with_id().await {
+        let (i, r) = match joined {
+            Ok((id, r)) => (place[&id], r),
+            Err(e) => (place[&e.id()], Err(e.into())),
+        };
+        match r {
+            Ok(m) => made.push(m),
+            Err(e) => failed.push((i, e)),
+        }
+        done(i);
+    }
+    if !failed.is_empty() {
+        failed.sort_by_key(|(i, _)| *i);
+        let why: Vec<String> = failed
+            .iter()
+            .map(|(i, e)| {
+                let name = files[*i].file_name().unwrap_or_default();
+                format!("{}: {e:#}", name.to_string_lossy())
+            })
+            .collect();
+        bail!("{}", why.join("; "));
+    }
+    tokio::task::spawn_blocking(move || swap(&made)).await?
+}
+
+/// A FLAC written and checked, waiting beside its original under a hidden
+/// name. Dropped before [`swap`] moves it in, it is removed.
+struct Made {
+    path: PathBuf,
+    out: PathBuf,
+    part: PathBuf,
+    aside: PathBuf,
+}
+
+impl Drop for Made {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.part);
+    }
+}
+
+/// Write and check the FLAC of the file at `path`, leaving the original, or
+/// answer None when FLAC cannot hold its samples exactly. Blocking and
+/// CPU-bound.
+fn prepare(path: &Path) -> Result<Option<Made>> {
     let out = path.with_extension("flac");
     let again = out == path;
     if !again && out.exists() {
@@ -192,56 +255,68 @@ pub(crate) fn compress(path: &Path) -> Result<Option<PathBuf>> {
             .to_string_lossy()
             .into_owned())
     };
-    let part = out.with_file_name(format!(".{}{PART}", name(&out)?));
-    let aside = path.with_file_name(format!(".{}{SET_ASIDE}", name(path)?));
+    let made = Made {
+        part: out.with_file_name(format!(".{}{PART}", name(&out)?)),
+        aside: path.with_file_name(format!(".{}{SET_ASIDE}", name(path)?)),
+        path: path.to_path_buf(),
+        out,
+    };
+    if !encode(path, &made.part)? {
+        return Ok(None);
+    }
     // The tags go in before the check, so the file checked is the file kept.
-    let encoded = encode(path, &part).and_then(|done| {
-        if done {
-            copy_tags(path, &part)?;
-            verify(&part)?;
-            if again {
-                let sum = |p: &Path| open(p).map(|o| o.params.verification_check);
-                anyhow::ensure!(
-                    sum(path)? == sum(&part)?,
-                    "{} does not decode to the samples it was made from",
-                    path.display()
-                );
+    copy_tags(path, &made.part)?;
+    verify(&made.part)?;
+    anyhow::ensure!(
+        !again || md5(path)? == md5(&made.part)?,
+        "it does not decode to the samples it was made from"
+    );
+    Ok(Some(made))
+}
+
+/// The MD5 of its samples that the FLAC at `path` states.
+fn md5(path: &Path) -> Result<Option<[u8; 16]>> {
+    Ok(match open(path)?.params.verification_check {
+        Some(VerificationCheck::Md5(sum)) => Some(sum),
+        _ => None,
+    })
+}
+
+/// Move every FLAC of `made` into its original's place, putting all of them
+/// back if one will not move.
+///
+/// At no point does the folder hold both copies of a track under names an
+/// import reads, or neither: the original is set aside under a hidden name
+/// before the FLAC moves in, and removed once every FLAC has, and
+/// [`recover`] finishes or undoes a swap a stop interrupted.
+fn swap(made: &[Made]) -> Result<()> {
+    for (i, m) in made.iter().enumerate() {
+        let moved = std::fs::rename(&m.path, &m.aside)
+            .with_context(|| format!("set {} aside", m.path.display()))
+            .and_then(|()| {
+                std::fs::rename(&m.part, &m.out).with_context(|| {
+                    let _ = std::fs::rename(&m.aside, &m.path);
+                    format!("move {} into place", m.out.display())
+                })
+            });
+        if let Err(e) = moved {
+            for m in &made[..i] {
+                let back = std::fs::rename(&m.aside, &m.path);
+                if m.out != m.path && back.is_ok() {
+                    let _ = std::fs::remove_file(&m.out);
+                }
             }
-        }
-        Ok(done)
-    });
-    match encoded {
-        Ok(true) => {}
-        Ok(false) => return Ok(None),
-        Err(e) => {
-            let _ = std::fs::remove_file(&part);
             return Err(e);
         }
     }
-    if again {
-        return match std::fs::rename(&part, &out) {
-            Ok(()) => Ok(Some(out)),
-            Err(e) => {
-                let _ = std::fs::remove_file(&part);
-                Err(e).with_context(|| format!("move {} into place", out.display()))
-            }
-        };
+    for m in made {
+        // Hidden and not audio, so harmless to an import if it stays; the
+        // next one's recovery tries again.
+        if let Err(e) = std::fs::remove_file(&m.aside) {
+            tracing::warn!(file = %m.aside.display(), error = %e, "could not remove a converted original");
+        }
     }
-    if let Err(e) = std::fs::rename(path, &aside) {
-        let _ = std::fs::remove_file(&part);
-        return Err(e).with_context(|| format!("set {} aside", path.display()));
-    }
-    if let Err(e) = std::fs::rename(&part, &out) {
-        let _ = std::fs::rename(&aside, path);
-        let _ = std::fs::remove_file(&part);
-        return Err(e).with_context(|| format!("move {} into place", out.display()));
-    }
-    // Hidden and not audio, so harmless to the import if it stays; the next
-    // import's recovery tries again.
-    if let Err(e) = std::fs::remove_file(&aside) {
-        tracing::warn!(file = %aside.display(), error = %e, "could not remove a converted original");
-    }
-    Ok(Some(out))
+    Ok(())
 }
 
 /// The PCM converted: integer, whose samples a FLAC holds exactly.
@@ -600,6 +675,58 @@ pub(crate) mod tests {
         dir
     }
 
+    /// The file at `path` converted on its own.
+    fn compress(path: &Path) -> Result<Option<PathBuf>> {
+        let Some(made) = prepare(path)? else {
+            return Ok(None);
+        };
+        let out = made.out.clone();
+        swap(&[made])?;
+        Ok(Some(out))
+    }
+
+    fn names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[tokio::test]
+    async fn one_bad_file_leaves_every_original() {
+        let dir = tmp();
+        wav(&dir.join("01.wav"), 16, 2, 1_000);
+        std::fs::write(dir.join("02.wav"), b"not a wav").unwrap();
+        wav(&dir.join("03.wav"), 24, 2, 1_000);
+        let files = ["01.wav", "02.wav", "03.wav"].map(|n| dir.join(n));
+        let before = files.clone().map(|f| std::fs::read(f).unwrap());
+        let e = convert(&files, |_| {}).await.unwrap_err().to_string();
+        assert!(e.starts_with("02.wav: "), "{e}");
+        assert_eq!(names(&dir), ["01.wav", "02.wav", "03.wav"]);
+        assert_eq!(files.clone().map(|f| std::fs::read(f).unwrap()), before);
+
+        let sound = [files[0].clone(), files[2].clone()];
+        convert(&sound, |_| {}).await.unwrap();
+        assert_eq!(names(&dir), ["01.flac", "02.wav", "03.flac"]);
+    }
+
+    #[test]
+    fn a_swap_that_fails_part_way_is_undone() {
+        let dir = tmp();
+        let files = ["01.wav", "02.wav"].map(|n| dir.join(n));
+        for f in &files {
+            wav(f, 16, 2, 1_000);
+        }
+        let made = files.clone().map(|f| prepare(&f).unwrap().unwrap());
+        // The second FLAC is gone before it can move in.
+        std::fs::remove_file(&made[1].part).unwrap();
+        assert!(swap(&made).is_err());
+        drop(made);
+        assert_eq!(names(&dir), ["01.wav", "02.wav"]);
+    }
+
     /// A PCM WAV of `frames` frames of noise at `bits` (16 or 24), shaped
     /// so neighbouring samples correlate as music does.
     pub(crate) fn wav(path: &Path, bits: u16, channels: u16, frames: usize) -> Vec<i32> {
@@ -793,7 +920,7 @@ pub(crate) mod tests {
         let mut b = std::fs::read(&path).unwrap();
         b.resize(b.len() + (6 << 20), 0);
         std::fs::write(&path, b).unwrap();
-        assert_eq!(candidates(&dir), [path.clone()]);
+        assert_eq!(candidates(&dir), std::slice::from_ref(&path));
 
         assert_eq!(compress(&path).unwrap(), Some(path.clone()));
         assert!(!source(&path));

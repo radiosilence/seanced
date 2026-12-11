@@ -1004,35 +1004,6 @@ pub(in crate::web) async fn pending_art(
     }
 }
 
-/// A track's spectrogram from a conversion's preview, by the album's key
-/// and the file's place in it. Behind the session layer like everything
-/// else: a spectrogram is a picture of someone's music.
-pub(in crate::web) async fn spectrogram(
-    State(s): State<UiState>,
-    Path((album, n)): Path<(String, u32)>,
-) -> Response {
-    // The key is the page's own hash, so nothing else reaches the disk.
-    if album.len() != 16 || !album.chars().all(|c| c.is_ascii_hexdigit()) {
-        return http::StatusCode::NOT_FOUND.into_response();
-    }
-    let png = s
-        .app
-        .jobs
-        .library_spectrograms(&album)
-        .join(format!("{n:02}.png"));
-    match tokio::fs::read(png).await {
-        Ok(png) => (
-            [
-                (http::header::CONTENT_TYPE, "image/png"),
-                (http::header::CACHE_CONTROL, "private, no-cache"),
-            ],
-            png,
-        )
-            .into_response(),
-        Err(_) => http::StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
 /// New art for the album open in detail, from an uploaded image or a URL:
 /// read and checked, kept for applying, and previewed as any other action.
 pub(in crate::web) async fn art_preview(

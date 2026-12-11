@@ -203,10 +203,6 @@ fn routes(state: UiState) -> Router {
                 .layer(DefaultBodyLimit::max(crate::art::MAX_BYTES + (1 << 20))),
         )
         .route("/library/art/pending/{token}", get(library::pending_art))
-        .route(
-            "/library/spectrogram/{album}/{n}",
-            get(library::spectrogram),
-        )
         .route("/library/edit", post(library::batch_form))
         .route("/library/preview/{action}", post(library::plan::preview))
         .route("/library/apply/{action}", post(library::run::apply))

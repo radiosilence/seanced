@@ -2094,8 +2094,8 @@ impl Jobs {
     /// the samples are the same, so the analysis and spectrograms still hold.
     ///
     /// After the spectral check, and only where [`crate::flac::may_convert`]
-    /// allows. A file that does not convert stays as it came. True when
-    /// `tracks` changed.
+    /// allows it of all of them. If any does not convert, every file stays
+    /// as it came. True when `tracks` changed.
     async fn compress(
         &self,
         id: Uuid,
@@ -2103,18 +2103,14 @@ impl Jobs {
         tracks: &mut [crate::analysis::TrackAnalysis],
         approved: bool,
     ) -> bool {
-        // The analysis names files without their folder, so two discs'
-        // `01.wav` share a name; a file is held back if any track of its
-        // name is.
-        let files: Vec<_> = files
-            .into_iter()
-            .filter(|f| {
-                let name = f.file_name().map(|n| n.to_string_lossy().into_owned());
-                let mut named = tracks.iter().filter(|t| Some(&t.file) == name.as_ref());
-                named.all(|t| crate::flac::may_convert(Some(t), approved))
-            })
-            .collect();
-        if files.is_empty() {
+        let held = |f: &std::path::PathBuf| {
+            let name = f.file_name().map(|n| n.to_string_lossy().into_owned());
+            tracks
+                .iter()
+                .filter(|t| Some(&t.file) == name.as_ref())
+                .any(|t| !crate::flac::may_convert(Some(t), approved))
+        };
+        if files.is_empty() || files.iter().any(held) {
             return false;
         }
         let mut sizes = Vec::with_capacity(files.len());
@@ -2124,60 +2120,26 @@ impl Jobs {
         let total: u64 = sizes.iter().sum();
         let mut done = 0;
         self.set_stage(id, "converting to FLAC".into(), None, Some((0, total)));
-        let limit = Arc::new(tokio::sync::Semaphore::new(3));
-        let tasks: Vec<_> = files
-            .into_iter()
-            .map(|path| {
-                let limit = limit.clone();
-                tokio::spawn(async move {
-                    let _permit = limit.acquire_owned().await;
-                    let shown = path.display().to_string();
-                    let name = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    let outcome =
-                        tokio::task::spawn_blocking(move || crate::flac::compress(&path)).await;
-                    let done = matches!(outcome, Ok(Ok(Some(_))));
-                    match outcome {
-                        Ok(Ok(Some(_))) => {}
-                        Ok(Ok(None)) => {
-                            tracing::info!(%id, file = shown, "kept as it is: FLAC cannot hold it exactly");
-                        }
-                        Ok(Err(e)) => {
-                            tracing::warn!(%id, file = shown, error = format!("{e:#}"), "could not convert to FLAC");
-                        }
-                        Err(e) => {
-                            tracing::warn!(%id, file = shown, error = %e, "converting to FLAC panicked");
-                        }
-                    }
-                    (name, done)
-                })
-            })
-            .collect();
-        let (mut converted, mut kept) = (Vec::new(), Vec::new());
-        for (t, size) in tasks.into_iter().zip(sizes) {
-            match t.await {
-                Ok((name, true)) => converted.push(name),
-                Ok((name, false)) => kept.push(name),
-                Err(_) => {}
-            }
-            done += size;
+        let progress = |i: usize| {
+            done += sizes[i];
             self.set_stage(id, "converting to FLAC".into(), None, Some((done, total)));
+        };
+        if let Err(e) = crate::flac::convert(&files, progress).await {
+            tracing::warn!(%id, error = format!("{e:#}"), "could not convert to FLAC");
+            return false;
         }
-        // The analysis names files without their folder, so two discs' `01.wav`
-        // share a name; one renamed only when no file of that name was kept.
-        let mut renamed = false;
-        for t in tracks.iter_mut() {
-            if converted.contains(&t.file) && !kept.contains(&t.file) {
-                t.file = std::path::Path::new(&t.file)
-                    .with_extension("flac")
-                    .to_string_lossy()
-                    .into_owned();
-                renamed = true;
-            }
+        let converted: Vec<String> = files
+            .iter()
+            .filter_map(|f| f.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .collect();
+        for t in tracks.iter_mut().filter(|t| converted.contains(&t.file)) {
+            t.file = std::path::Path::new(&t.file)
+                .with_extension("flac")
+                .to_string_lossy()
+                .into_owned();
         }
-        renamed
+        true
     }
 
     /// Spectral analysis of every lossless file in `dir`, a few at a time:
@@ -2368,12 +2330,6 @@ impl Jobs {
         self.claim(id, &how, approve).await?;
         self.import_in_background(id, how);
         Ok(())
-    }
-
-    /// Where a library conversion's preview draws the spectrograms of the
-    /// album `key` names, as the library page keys albums.
-    pub fn library_spectrograms(&self, key: &str) -> PathBuf {
-        self.spectrograms.join("library").join(key)
     }
 
     pub fn spectrogram(&self, id: Uuid, n: u32) -> PathBuf {
