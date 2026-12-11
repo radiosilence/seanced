@@ -27,7 +27,7 @@ http = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # The kōan web kit's components and the stylesheet they are drawn with; `mise run web:css` compiles the stylesheet from this
 # release's source.
-koan-kit-web = "0.11.4"
+koan-kit-web = "0.12.0"
 # Carries a WAV's or an ALAC's tags and art to the FLAC made from it; sift reads tags with the same version.
 lofty = "0.25.5"
 md-5 = "0.11.0"

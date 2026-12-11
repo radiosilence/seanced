@@ -1,0 +1,1 @@
+- **The search box keeps what was searched for,** to edit and search again.

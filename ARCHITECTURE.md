@@ -240,7 +240,7 @@ them: `kit::Button::sends`, or an input's `form=`.
 
 Every control, status, meter, notice, flash, empty state, disclosure, row of
 tabs, list of values a peer or a file chose, instant and question is a
-koan-kit-web component, as are the top bar and footer; templates add layout
+koan-kit-web component, as is the top bar; templates add layout
 utilities only. Instants are `kit::Time`, drawn by the browser in the
 reader's zone, with relative times kept current there.
 Buttons that send requests are busy for exactly as long as their own request
