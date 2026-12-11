@@ -70,6 +70,23 @@ impl Card {
             .unwrap_or_else(|| self.j.title.clone())
     }
 
+    /// The job's own page, unless this is it.
+    fn page(&self) -> String {
+        if self.full {
+            String::new()
+        } else {
+            format!("/jobs/{}", self.j.id.as_str())
+        }
+    }
+
+    fn tone(&self) -> kit::Tone {
+        if self.warn {
+            kit::Tone::Warn
+        } else {
+            kit::Tone::Neutral
+        }
+    }
+
     /// The album's page in the library, once the job filed it.
     fn filed(&self) -> Option<String> {
         self.j

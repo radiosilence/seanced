@@ -65,6 +65,24 @@ struct Peer {
 }
 
 impl Peers {
+    /// How fast the peer is taking files, empty while nothing moves.
+    fn speed(&self, p: &Peer) -> String {
+        if p.speed > 0 {
+            kit::rate(p.speed)
+        } else {
+            String::new()
+        }
+    }
+
+    fn about(&self, p: &Peer) -> String {
+        let waiting = format!("{} in progress or queued", p.files.len());
+        if p.done > 0 {
+            format!("{waiting} · {} sent", p.done)
+        } else {
+            waiting
+        }
+    }
+
     pub(in crate::web) fn now(app: &App) -> Self {
         let mut view = Self {
             peers: Vec::new(),
