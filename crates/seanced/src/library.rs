@@ -62,6 +62,10 @@ pub struct LibraryAlbum {
     pub tracks: usize,
     /// When the album's first file was indexed, in seconds since the epoch.
     pub added: Option<i64>,
+    /// When a file of it was last written, in seconds since the epoch.
+    pub changed: Option<i64>,
+    /// Files without a title, artist, album or track number.
+    pub untagged: usize,
 }
 
 impl From<&Album> for LibraryAlbum {
@@ -80,9 +84,23 @@ impl From<&Album> for LibraryAlbum {
             format: text("format").unwrap_or_default(),
             tracks: a.items.len(),
             added: a.items.iter().map(|i| i.added).min(),
+            changed: a.items.iter().map(|i| i.mtime / 1_000_000_000).max(),
+            untagged: a
+                .items
+                .iter()
+                .map(|i| &i.track)
+                .filter(|t| {
+                    let blank =
+                        |v: &Option<String>| v.as_deref().is_none_or(|v| v.trim().is_empty());
+                    blank(&t.title) || blank(&t.artist) || blank(&t.album) || t.track.is_none()
+                })
+                .count(),
         }
     }
 }
+
+/// How long after an album is converted it counts as recently so.
+const RECENT: i64 = 30 * 86_400;
 
 #[derive(SimpleObject, Clone)]
 pub struct SpareCopy {
@@ -1743,6 +1761,28 @@ impl Library {
         Ok((to, problems))
     }
 
+    /// The albums converted to FLAC after they were filed, within
+    /// [`RECENT`]: those written since they were added whose first file was
+    /// encoded here. Reads the header of one file of each album it considers.
+    pub async fn converted(&self) -> anyhow::Result<HashSet<String>> {
+        let all = self.all().await?;
+        let since = chrono::Utc::now().timestamp() - RECENT;
+        Ok(tokio::task::block_in_place(|| {
+            all.iter()
+                .filter(|a| {
+                    a.items.first().is_some_and(|i| {
+                        let written = i.mtime / 1_000_000_000;
+                        i.track.format == "FLAC"
+                            && written >= since
+                            && written > i.added + 60
+                            && crate::flac::encoded_here(&i.track.path)
+                    })
+                })
+                .map(|a| a.dir.to_string_lossy().into_owned())
+                .collect()
+        }))
+    }
+
     /// Those of `dirs` holding a WAV, AIFF or ALAC file, as the index has
     /// them: no file is read.
     pub async fn unconverted(&self, dirs: Vec<String>) -> anyhow::Result<Vec<String>> {
@@ -2324,6 +2364,9 @@ mod tests {
         );
         let again = library.convert(&path, true, false).await.unwrap();
         assert!(again.files.is_empty(), "a FLAC is left alone");
+        assert!(library.converted().await.unwrap().contains(&path));
+        let listed = library.albums(&[]).await.unwrap();
+        assert!(listed[0].changed > listed[0].added);
         let again = library.convert(&path, true, true).await.unwrap();
         assert_eq!(again.files, ["01.flac", "02.flac"]);
         assert!(again.error.is_none(), "{:?}", again.error);

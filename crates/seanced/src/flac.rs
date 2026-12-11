@@ -252,6 +252,17 @@ fn prepare(path: &Path) -> Result<Option<Made>> {
     Ok(Some(made))
 }
 
+/// Whether the FLAC at `path` was encoded here. [`encode`] writes a stream,
+/// which leaves the frame sizes in its header unknown; encoders writing a
+/// file fill them in.
+pub(crate) fn encoded_here(path: &Path) -> bool {
+    use std::io::Read as _;
+    let mut head = [0u8; 18];
+    std::fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok_and(|()| head.starts_with(b"fLaC") && head[12..] == [0; 6])
+}
+
 /// The MD5 of its samples that the FLAC at `path` states.
 pub(crate) fn md5(path: &Path) -> Result<Option<[u8; 16]>> {
     Ok(match open(path)?.params.verification_check {
