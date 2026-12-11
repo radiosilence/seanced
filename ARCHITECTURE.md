@@ -137,11 +137,12 @@ and week's uploads, and the search tabs (a tab's age in its title, and
 whether it is stale).
 
 A page opens its stream through `askama_datastar::reopen_on`, which opens it
-again when it ends or goes quiet, and afresh when `$url` changes. A stream
+again when it ends or goes quiet, and afresh when `$url` changes or the body is
+drawn again at the same address (`$_drawn`, new with each drawing). A stream
 therefore never tracks navigation: it draws the page its address names, and is
 replaced when the address moves. Ending after a minute bounds how long a page
 can sit on a connection that died without either end noticing. Every signal
-`reopen_on` names (`url`, `jobs`, `history`, `files`, `librows`) is declared on
+`reopen_on` names (`url`, `jobs`, `history`, `files`, `librows`, `_drawn`) is declared on
 every page: an undeclared one stops the stream reopening without a console
 message.
 
