@@ -130,7 +130,8 @@ pub(in crate::web) struct Filter {
     pub(in crate::web) since: String,
     #[serde(deserialize_with = "trimmed")]
     pub(in crate::web) from: String,
-    /// Empty for every album, `dups`, `formats` or `moves`.
+    /// Empty for every album, `dups`, `formats`, `moves`, `converted` or
+    /// `untagged`.
     #[serde(deserialize_with = "trimmed")]
     pub(in crate::web) show: String,
     /// Empty for every format, else one of [`FORMATS`].
@@ -360,6 +361,14 @@ async fn listing(s: &UiState, filter: &Filter) -> anyhow::Result<Vec<Row>> {
         let rows = found.into_iter().map(row);
         return Ok(match filter.show.as_str() {
             "moves" => rows.filter(|r| r.refile().is_some()).collect(),
+            "untagged" => rows.filter(|r| r.album.untagged > 0).collect(),
+            "converted" => {
+                let converted = library.converted().await?;
+                let mut rows: Vec<Row> =
+                    rows.filter(|r| converted.contains(&r.album.path)).collect();
+                rows.sort_by_key(|r| std::cmp::Reverse(r.album.changed));
+                rows
+            }
             _ => rows.collect(),
         });
     };
@@ -625,7 +634,10 @@ impl Rows {
         rel(&self.root, p)
     }
     fn imported(&self, a: &LibraryAlbum) -> Option<kit::Time<'static>> {
-        imported(a.added)
+        imported(match self.filter.show.as_str() {
+            "converted" => a.changed,
+            _ => a.added,
+        })
     }
     /// Keeps the copy on `r` and bins the rest.
     fn keep(&self, r: &Row) -> kit::Button<'static> {
