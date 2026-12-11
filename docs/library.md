@@ -102,6 +102,13 @@ by hand. Albums ticked in the list, or every album the filter finds, are
 re-filed, credited, enriched, re-tagged against their closest release, or have
 their spare copies binned together.
 
+An album holding a track twice cannot be re-filed, since both files would take
+one name. Opened, it offers to bin the spare files: together when their audio
+is identical to the file kept, one at a time when it is not. They go under
+`.files` in the bin.
+
+The results of the last run stay on the page until cleared.
+
 Converting to FLAC asks first and then starts: the index says which albums
 hold anything to convert, and each file is checked before its album changes.
 Every other write previews first, album by album: each field a re-tag or edit

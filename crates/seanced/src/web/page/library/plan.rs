@@ -35,6 +35,8 @@ pub(in crate::web) enum Action {
     SetArt,
     /// WAV, AIFF and ALAC files converted to FLAC.
     Convert,
+    /// Spare files of tracks an album holds twice, binned.
+    Doubles,
 }
 
 impl Action {
@@ -49,6 +51,7 @@ impl Action {
             "remove-art" => Self::RemoveArt,
             "set-art" => Self::SetArt,
             "convert" => Self::Convert,
+            "doubles" => Self::Doubles,
             _ => return None,
         })
     }
@@ -64,6 +67,7 @@ impl Action {
             Self::RemoveArt => "remove-art",
             Self::SetArt => "set-art",
             Self::Convert => "convert",
+            Self::Doubles => "doubles",
         }
     }
 
@@ -78,6 +82,7 @@ impl Action {
             Self::RemoveArt => "Remove art",
             Self::SetArt => "Set art",
             Self::Convert => "Convert to FLAC",
+            Self::Doubles => "Bin spare files",
         }
     }
 
@@ -92,6 +97,7 @@ impl Action {
             Self::RemoveArt => "Removing art from",
             Self::SetArt => "Setting art on",
             Self::Convert => "Converting",
+            Self::Doubles => "Binning spare files from",
         }
     }
 
@@ -106,6 +112,7 @@ impl Action {
             Self::RemoveArt => "Removed art from",
             Self::SetArt => "Set art on",
             Self::Convert => "Converted",
+            Self::Doubles => "Binned spare files from",
         }
     }
 
@@ -133,6 +140,9 @@ impl Action {
             Self::SetArt => {
                 "The image becomes the only picture embedded in each file, as an import embeds art, scaled down past the largest width imports embed. A cover file is written beside them when asked for, and cover images already there move to the bin."
             }
+            Self::Doubles => {
+                "The spare files move to the bin, nothing is deleted, and the album is re-filed."
+            }
             Self::Convert => {
                 "Each WAV, AIFF and ALAC file becomes a FLAC of the same samples and tags. An album converts whole or not at all: every FLAC is made and checked before any original goes."
             }
@@ -147,7 +157,12 @@ impl Action {
     /// preview every album selected.
     pub(in crate::web) fn cap(self) -> Option<usize> {
         match self {
-            Self::Refile | Self::Bin | Self::Edit | Self::SetArt | Self::Convert => None,
+            Self::Refile
+            | Self::Bin
+            | Self::Edit
+            | Self::SetArt
+            | Self::Convert
+            | Self::Doubles => None,
             Self::Credit | Self::Enrich | Self::Reimport | Self::RemoveArt => Some(50),
         }
     }
@@ -633,7 +648,7 @@ async fn plan_one(
                 };
                 p.body = Body::RemoveArt(r);
             }
-            Action::Convert => unreachable!("converted without a preview"),
+            Action::Convert | Action::Doubles => unreachable!("applied without a preview"),
             Action::SetArt => {
                 let Some((choice, image)) = &ask.art else {
                     p.note = Some("No image chosen.".into());
@@ -708,7 +723,9 @@ pub(in crate::web) async fn preview(
     Path(action): Path<String>,
     body: Bytes,
 ) -> Response {
-    let Some(action) = Action::parse(&action).filter(|a| *a != Action::Convert) else {
+    let Some(action) =
+        Action::parse(&action).filter(|a| !matches!(a, Action::Convert | Action::Doubles))
+    else {
         return failed(&anyhow::anyhow!("no such action"));
     };
     previewed(s, action, fields(&body)).await

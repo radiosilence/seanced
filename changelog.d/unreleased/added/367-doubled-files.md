@@ -1,0 +1,1 @@
+- **Spare files of tracks held twice can be binned.** An album holding a track as two files could not be re-filed, and its results named only the first pair. They now say how many tracks are doubled and link to the album, which offers to bin the spares.

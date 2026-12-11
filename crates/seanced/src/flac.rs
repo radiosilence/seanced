@@ -253,7 +253,7 @@ fn prepare(path: &Path) -> Result<Option<Made>> {
 }
 
 /// The MD5 of its samples that the FLAC at `path` states.
-fn md5(path: &Path) -> Result<Option<[u8; 16]>> {
+pub(crate) fn md5(path: &Path) -> Result<Option<[u8; 16]>> {
     Ok(match open(path)?.params.verification_check {
         Some(VerificationCheck::Md5(sum)) => Some(sum),
         _ => None,

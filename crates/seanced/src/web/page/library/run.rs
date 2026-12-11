@@ -8,7 +8,7 @@ use std::sync::Arc;
 use askama::Template;
 use askama_datastar::View;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::response::sse::Event;
 use axum::response::{IntoResponse, Response};
 use koan_kit_web as kit;
@@ -17,7 +17,7 @@ use super::plan::{Action, ArtChoice};
 use super::{ArtStash, copies, key, rel, selection, slot_in, stashed};
 use crate::library::{AlbumEdit, TagEdits, by_path};
 use crate::live::{Topic, Watched};
-use crate::web::{UiState, failed, field, fields, signals};
+use crate::web::{Draw, UiState, failed, field, fields, one, signals};
 
 /// The library's runs: the one going or the last, the slot each takes in
 /// turn, and the lock held while one joins the queue.
@@ -199,6 +199,17 @@ impl LibraryRun {
 }
 
 impl Outcome {
+    /// The library page showing this album, opened. The list's search splits
+    /// on spaces, so each word of the path is a term.
+    fn href(&self, root: &str) -> String {
+        let path = self.to.as_deref().unwrap_or(&self.path);
+        let q: Vec<String> = rel(root, path)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(|w| format!("path:{w}"))
+            .collect();
+        crate::web::place_url("/library", &[("q", &q.join(" ")), ("album", path)])
+    }
     fn trouble(&self) -> bool {
         !self.ok || !self.problems.is_empty()
     }
@@ -328,6 +339,54 @@ pub(in crate::web) async fn keep(State(s): State<UiState>, View(k): View<Keep>) 
             .await
             .map(|_| format!("Binning {n} album{}.", if n == 1 { "" } else { "s" })),
     )
+}
+
+/// Bin the files named of tracks the album holds twice.
+pub(in crate::web) async fn doubles(State(s): State<UiState>, body: Bytes) -> Response {
+    let form = fields(&body);
+    let path = field(&form, "path").unwrap_or_default().to_string();
+    let files: Vec<&str> = form
+        .iter()
+        .filter(|(k, _)| k == "file")
+        .map(|(_, v)| v.as_str())
+        .collect();
+    if path.is_empty() || files.is_empty() {
+        return confirmed(Err(anyhow::anyhow!("No files chosen.")));
+    }
+    let n = files.len();
+    let with = HashMap::from([(key(&path), serde_json::json!(files).to_string())]);
+    confirmed(
+        queue(&s, Action::Doubles, vec![path], with, String::new())
+            .await
+            .map(|_| format!("Binning {n} file{}.", if n == 1 { "" } else { "s" })),
+    )
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+pub(in crate::web) struct Clear {
+    id: u64,
+}
+
+/// Take the results of the run `id` off the page, once it is over. A run
+/// started since is left.
+pub(in crate::web) async fn clear(State(s): State<UiState>, Query(c): Query<Clear>) -> Response {
+    let root = s.app.library.root().to_string_lossy().into_owned();
+    let mut run = s.library.run.lock();
+    if run.id == c.id && !run.running {
+        *run = LibraryRun {
+            id: run.id,
+            waiting: std::mem::take(&mut run.waiting),
+            tickets: run.tickets,
+            ..Default::default()
+        };
+    }
+    let panel = RunPanel {
+        run: &run,
+        root: &root,
+    }
+    .draw();
+    one(panel)
 }
 
 /// Convert the albums ticked, or all the filter admits, to FLAC. The index
@@ -777,8 +836,8 @@ async fn run_albums(
                     }
                     let did = match c.files.len() {
                         0 => "nothing to convert".to_string(),
-                        1 => "1 file".to_string(),
-                        n => format!("{n} files"),
+                        1 => "1 file converted".to_string(),
+                        n => format!("{n} files converted"),
                     };
                     (did, c.problems, c.to)
                 }
@@ -801,6 +860,15 @@ async fn run_albums(
                         parts.push(format!("binned {}", set.binned.join(", ")));
                     }
                     (parts.join(" · "), set.problems, set.to)
+                }
+                Action::Doubles => {
+                    let files: Vec<String> = attached
+                        .and_then(|a| serde_json::from_str(a).ok())
+                        .ok_or_else(|| anyhow::anyhow!("no files chosen"))?;
+                    let (to, problems) = library.bin_doubles(path, &files).await?;
+                    let n = files.len();
+                    let did = format!("{n} file{} binned", if n == 1 { "" } else { "s" });
+                    (did, problems, to)
                 }
                 Action::Bin => {
                     let Some(keep) = attached else {
