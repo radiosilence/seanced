@@ -62,7 +62,12 @@ fails. The GraphQL operations named here are what the web UI's buttons call.
    MusicBrainz ID or URL. For a release MusicBrainz lacks, the files can be
    imported as they are by their own tags when those describe one album
    (`importAsIs`); a single file with no album tag, as a store's single comes,
-   is filed as its own album named by its title.
+   is filed as its own album named by its title. A job in review keeps its
+   files, so they can be put right and matched again rather than fetched
+   anew: `editJobTracks` corrects tags that lead the matcher to the wrong
+   tracks (a bonus disc ripped on its own and numbered as disc 1), and
+   `skipJobFiles` deletes files that do not belong (a folder holding the
+   album twice).
 
 While MusicBrainz is refusing requests, and Discogs is off or has nothing for
 the album, the job waits (`waiting`) and tries again after 30 seconds, a

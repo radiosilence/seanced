@@ -2268,6 +2268,141 @@ impl Jobs {
         Ok(())
     }
 
+    /// Correct the tags of a job waiting on a decision and match it again:
+    /// for files whose disc or track numbers, or titles, mislead the tagger
+    /// onto the wrong tracks of the right release. The job is claimed
+    /// before anything is written, and goes back as it was, with the
+    /// reason, if the edits cannot be written.
+    pub async fn edit_tracks_soon(self: &Arc<Self>, id: Uuid, edits: sift::Edits) -> Result<()> {
+        let (job, dir) = self.decided_with_files(id).await?;
+        let tracks = self.tagger.tracks(&dir).await?;
+        let writes = staged_changes(&dir, &tracks, &edits)?;
+        anyhow::ensure!(!writes.is_empty(), "the files already carry those tags");
+        // Every file is checked first, so a refusal leaves none edited.
+        for (path, _) in &writes {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(path)
+                .with_context(|| format!("{} cannot be written", path.display()))?;
+        }
+        let how = How::Match(None);
+        self.claim(id, &how, false).await?;
+        let written = tokio::task::spawn_blocking(move || {
+            for (i, (path, changes)) in writes.iter().enumerate() {
+                if let Err(e) = sift::meta::set(path, changes) {
+                    let mut msg = format!("could not write {}: {e}", path.display());
+                    if i > 0 {
+                        msg.push_str(&format!("; {i} files before it were edited"));
+                    }
+                    bail!(msg);
+                }
+            }
+            anyhow::Ok(())
+        })
+        .await
+        .map_err(anyhow::Error::from)
+        .and_then(|r| r);
+        if let Err(e) = written {
+            self.unclaim(id, &job.status, &e).await;
+            return Err(e);
+        }
+        self.import_in_background(id, how);
+        Ok(())
+    }
+
+    /// Put a claimed job back as it was, with the reason it was not
+    /// imported. A failure here is logged rather than returned, so the
+    /// caller still hears why the change was refused.
+    async fn unclaim(&self, id: Uuid, status: &str, why: &anyhow::Error) {
+        let msg = format!("{why:#}");
+        if let Err(e) = db::move_status(&self.db, id, &["importing"], status, Some(&msg)).await {
+            tracing::error!(%id, error = %e, "could not return a job to {status}; it reads importing");
+        }
+    }
+
+    /// A job waiting on a decision, and the folder its files have all
+    /// arrived in: the only state its files can be changed in.
+    async fn decided_with_files(&self, id: Uuid) -> Result<(Job, PathBuf)> {
+        let job = db::job(&self.db, id).await?.context("no such job")?;
+        anyhow::ensure!(
+            db::DECIDED.contains(&job.status.as_str()),
+            "job is {}; only a job in review, suspect or failed has its files changed",
+            job.status
+        );
+        let dir = self.complete_dir(&job);
+        anyhow::ensure!(
+            tokio::fs::try_exists(&dir).await.unwrap_or(false),
+            "its files have not all arrived; retry it, or remove it"
+        );
+        Ok((job, dir))
+    }
+
+    /// Leave out files of a downloading job, or delete them from a job
+    /// waiting on a decision and match the rest again.
+    pub async fn choose_files(
+        self: &Arc<Self>,
+        id: Uuid,
+        skip: &std::collections::HashSet<String>,
+        fetch: &std::collections::HashSet<String>,
+    ) -> Result<()> {
+        let job = db::job(&self.db, id).await?.context("no such job")?;
+        if !db::DECIDED.contains(&job.status.as_str()) {
+            return self.skip_files(id, skip, fetch).await;
+        }
+        anyhow::ensure!(
+            fetch.is_empty(),
+            "the download is over; retry the job to fetch its files again"
+        );
+        anyhow::ensure!(
+            !matches!(job.source.0, Source::Url { .. }),
+            "a job fetched from a URL has no files to choose"
+        );
+        let (job, dir) = self.decided_with_files(id).await?;
+        let rows = db::job_files(&self.db, id).await?;
+        if let Some(p) = skip
+            .iter()
+            .find(|p| !rows.iter().any(|f| &file_path(f) == *p))
+        {
+            bail!("{p} is not a file of this job");
+        }
+        anyhow::ensure!(
+            rows.iter().any(|f| f.state != "skipped"
+                && !skip.contains(&file_path(f))
+                && !self.optional(f)),
+            "that leaves no music; remove the job instead"
+        );
+        let staging = self.dir(id);
+        let mut drop = Vec::new();
+        for f in rows
+            .iter()
+            .filter(|f| f.state != "skipped" && skip.contains(&file_path(f)))
+        {
+            let dest = self.dest(f);
+            let within = dest
+                .strip_prefix(&staging)
+                .with_context(|| format!("{} is not in the job's folder", file_path(f)))?;
+            drop.push((f, dir.join(within)));
+        }
+        let how = How::Match(None);
+        self.claim(id, &how, false).await?;
+        for (f, path) in drop {
+            let removed = match tokio::fs::remove_file(&path).await {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(anyhow::anyhow!("could not delete {}: {e}", file_path(f)))
+                }
+                _ => db::set_file_skipped(&self.db, id, &f.peer, &f.remote, true)
+                    .await
+                    .map_err(anyhow::Error::from),
+            };
+            if let Err(e) = removed {
+                self.unclaim(id, &job.status, &e).await;
+                return Err(e);
+            }
+        }
+        self.import_in_background(id, how);
+        Ok(())
+    }
+
     /// Where a job's files are now: filed for a decision once they have
     /// all arrived, in staging while they are still coming.
     async fn files_dir(&self, id: Uuid) -> Result<PathBuf> {
@@ -2861,6 +2996,98 @@ pub(crate) fn common_folder<S: AsRef<str>>(paths: impl IntoIterator<Item = S>) -
     common.filter(|c| !c.is_empty()).map(|c| c.join("\\"))
 }
 
+/// The tag writes `edits` make to `tracks`, a job's files in `dir` as just
+/// read, keyed by path: every file for an album-wide field, and the one
+/// each track edit names for its own. A track edit names a file by its
+/// path within `dir` (`CD2/01.flac`), or by its file name alone when no
+/// other file shares it. An empty string clears a field. Fields that
+/// already read as edited are left out. A disc moved past the disc total
+/// the file carries clears that total, which would otherwise contradict it.
+fn staged_changes(
+    dir: &std::path::Path,
+    tracks: &[sift::meta::Track],
+    edits: &sift::Edits,
+) -> Result<Vec<(PathBuf, Vec<sift::meta::Change>)>> {
+    let value = |v: &str| (!v.is_empty()).then(|| v.to_string());
+    let within = |t: &sift::meta::Track| {
+        t.path
+            .strip_prefix(dir)
+            .unwrap_or(&t.path)
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+    let name = |t: &sift::meta::Track| {
+        t.path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let mut named: Vec<(usize, &sift::TrackEdit)> = Vec::new();
+    for e in &edits.tracks {
+        let by_path: Vec<usize> = (0..tracks.len())
+            .filter(|&i| within(&tracks[i]) == e.file)
+            .collect();
+        let found = if by_path.is_empty() {
+            (0..tracks.len())
+                .filter(|&i| name(&tracks[i]) == e.file)
+                .collect()
+        } else {
+            by_path
+        };
+        match found.as_slice() {
+            [i] => named.push((*i, e)),
+            [] => bail!("no file of this job is named {:?}", e.file),
+            many => bail!(
+                "{:?} names {} files; give its path in the job: {}",
+                e.file,
+                many.len(),
+                many.iter()
+                    .map(|&i| within(&tracks[i]))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+    let album = [
+        ("album", &edits.album),
+        ("albumartist", &edits.album_artist),
+        ("date", &edits.date),
+    ];
+    let mut out = Vec::new();
+    for (i, t) in tracks.iter().enumerate() {
+        let mut fields: Vec<(&str, Option<String>)> = album
+            .iter()
+            .filter_map(|(f, v)| v.as_deref().map(|v| (*f, value(v))))
+            .collect();
+        for (_, e) in named.iter().filter(|(n, _)| *n == i) {
+            fields.extend(
+                [
+                    ("title", e.title.as_deref().map(value)),
+                    ("artist", e.artist.as_deref().map(value)),
+                    ("track", e.track.map(|n| Some(n.to_string()))),
+                    ("disc", e.disc.map(|n| Some(n.to_string()))),
+                ]
+                .into_iter()
+                .filter_map(|(f, v)| v.map(|v| (f, v))),
+            );
+            if let (Some(disc), Some(total)) = (e.disc, t.disc_total)
+                && disc > total
+            {
+                fields.push(("disctotal", None));
+            }
+        }
+        let changes: Vec<sift::meta::Change> = fields
+            .into_iter()
+            .filter(|(f, v)| t.field(f) != *v)
+            .map(|(f, v)| (f.to_string(), v))
+            .collect();
+        if !changes.is_empty() {
+            out.push((t.path.clone(), changes));
+        }
+    }
+    Ok(out)
+}
+
 pub(crate) fn file_path(f: &JobFile) -> String {
     let name = RawStr(f.remote.clone().into()).to_string_lossy();
     let base = name.rsplit('\\').next().unwrap_or(&name);
@@ -3124,6 +3351,129 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::*;
+
+    fn staged(name: &str, disc: u32, title: &str) -> sift::meta::Track {
+        sift::meta::Track {
+            path: PathBuf::from("/staging/album").join(name),
+            title: Some(title.into()),
+            album: Some("What a time to be alive".into()),
+            disc: Some(disc),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn staged_edits_write_only_what_differs() {
+        let tracks = [
+            staged("01.flac", 1, "Hamlet"),
+            staged("02.flac", 2, "Director"),
+        ];
+        let edits = sift::Edits {
+            album: Some("For the First Time / What a Time to Be Alive".into()),
+            tracks: vec![
+                sift::TrackEdit {
+                    file: "01.flac".into(),
+                    disc: Some(2),
+                    title: Some("Hamlet".into()),
+                    ..Default::default()
+                },
+                sift::TrackEdit {
+                    file: "02.flac".into(),
+                    disc: Some(2),
+                    artist: Some(String::new()),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let writes = staged_changes(Path::new("/staging/album"), &tracks, &edits).unwrap();
+        let album = (
+            "album".to_string(),
+            Some("For the First Time / What a Time to Be Alive".to_string()),
+        );
+        assert_eq!(
+            writes,
+            [
+                (
+                    tracks[0].path.clone(),
+                    vec![album.clone(), ("disc".into(), Some("2".into()))]
+                ),
+                (tracks[1].path.clone(), vec![album]),
+            ],
+            "a title or disc already so, and an empty field cleared again, are not written"
+        );
+    }
+
+    #[test]
+    fn a_name_two_discs_share_needs_its_path() {
+        let tracks = [
+            staged("CD1/01.flac", 1, "Hamlet"),
+            staged("CD2/01.flac", 1, "Director"),
+        ];
+        let by_name = sift::Edits {
+            tracks: vec![sift::TrackEdit {
+                file: "01.flac".into(),
+                disc: Some(2),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let err = staged_changes(Path::new("/staging/album"), &tracks, &by_name).unwrap_err();
+        assert!(err.to_string().contains("CD2/01.flac"), "{err}");
+        let by_path = sift::Edits {
+            tracks: vec![sift::TrackEdit {
+                file: "CD2/01.flac".into(),
+                disc: Some(2),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let writes = staged_changes(Path::new("/staging/album"), &tracks, &by_path).unwrap();
+        assert_eq!(
+            writes,
+            [(
+                tracks[1].path.clone(),
+                vec![("disc".into(), Some("2".into()))]
+            )]
+        );
+    }
+
+    #[test]
+    fn a_disc_moved_past_its_total_clears_the_total() {
+        let mut track = staged("01.flac", 1, "Hamlet");
+        track.disc_total = Some(1);
+        let edits = sift::Edits {
+            tracks: vec![sift::TrackEdit {
+                file: "01.flac".into(),
+                disc: Some(2),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let writes = staged_changes(Path::new("/staging/album"), &[track], &edits).unwrap();
+        assert_eq!(
+            writes[0].1,
+            [
+                ("disc".to_string(), Some("2".to_string())),
+                ("disctotal".to_string(), None)
+            ]
+        );
+    }
+
+    #[test]
+    fn staged_edits_refuse_a_file_the_job_lacks() {
+        let tracks = [staged("01.flac", 1, "Hamlet")];
+        let edits = sift::Edits {
+            tracks: vec![sift::TrackEdit {
+                file: "99.flac".into(),
+                disc: Some(2),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let err = staged_changes(Path::new("/staging/album"), &tracks, &edits).unwrap_err();
+        assert!(err.to_string().contains("99.flac"), "{err}");
+    }
 
     #[test]
     fn a_full_queue_is_told_from_a_refusal_for_good() {

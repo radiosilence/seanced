@@ -2237,9 +2237,12 @@ impl Mutation {
         Ok(true)
     }
 
-    /// Leave out a downloading job's files at `paths` (each a file's
-    /// `path`), deleting what arrived of them; with `skip: false`, fetch
-    /// skipped ones again.
+    /// Leave out a job's files at `paths` (each a file's `path`). While it
+    /// downloads, what arrived of them is deleted, and `skip: false`
+    /// fetches skipped ones again. In review, suspect or failed, with every
+    /// file arrived, they are deleted and the rest matched again, as for a
+    /// folder that holds the album twice or an unrelated file: the job
+    /// reads `importing` at once; poll `job(id)` for the outcome.
     async fn skip_job_files(
         &self,
         ctx: &Context<'_>,
@@ -2256,9 +2259,35 @@ impl Mutation {
         };
         app(ctx)
             .jobs
-            .skip_files(parse_id(&id)?, skip, fetch)
+            .choose_files(parse_id(&id)?, skip, fetch)
             .await?;
         Ok(true)
+    }
+
+    /// Correct the tags of a job in review, suspect or failed, then match
+    /// it against MusicBrainz again: for files whose disc or track numbers
+    /// or titles lead the tagger to the wrong tracks, such as a bonus disc
+    /// ripped as disc 1. Fields as for `importAsIs`, each `file` as
+    /// `jobTracks` names it, or by its path in the job (`CD2/01.flac`)
+    /// when two files share a name, which is refused, listing the paths;
+    /// an empty string clears a field. A disc moved past the file's disc
+    /// total clears the total. Every file is checked writable before any
+    /// is edited. Unlike
+    /// `importAsIs`, the files are then matched, not filed as tagged.
+    /// Answers at once with the job `importing`; poll `job(id)` for the
+    /// outcome.
+    async fn edit_job_tracks(&self, ctx: &Context<'_>, id: ID, edits: TagEdits) -> Result<Job> {
+        let app = app(ctx);
+        let id = parse_id(&id)?;
+        app.jobs.edit_tracks_soon(id, edits.into()).await?;
+        job_view(
+            app,
+            db::job(&app.db, id)
+                .await?
+                .ok_or_else(|| Error::new("no such job"))?,
+            true,
+        )
+        .await
     }
 
     /// Stop waiting for a downloading job's missing files and import what
