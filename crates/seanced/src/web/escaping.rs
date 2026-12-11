@@ -211,6 +211,10 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         format!("/jobs/{}/files", job.id),
         format!("/jobs/{}/pick", job.id),
         format!("/chat/rooms?q={}", enc(HOSTILE)),
+        format!(
+            "/library/album/releases?path={}",
+            enc(&album_dir.to_string_lossy())
+        ),
     ] {
         let (status, text) = get(&router, &fragment, true, Duration::from_secs(5)).await;
         check(&fragment, status, &text);

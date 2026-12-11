@@ -1185,46 +1185,84 @@ fn picture(p: &crate::art::Picture) -> String {
     parts.join(", ")
 }
 
+/// What an album's re-tag form shows of the releases that fit its files.
+enum Search {
+    Unasked,
+    Asking,
+    Failed(String),
+    Found {
+        candidates: Vec<sift::Candidate>,
+        review: Option<String>,
+    },
+}
+
 #[derive(Template)]
 #[template(path = "library/releases.html")]
 struct ReleasesView<'a> {
     path: &'a str,
     slot: String,
     filter: &'a Filter,
-    candidates: Vec<sift::Candidate>,
-    review: Option<String>,
-    error: Option<String>,
     discogs: bool,
-    /// MusicBrainz is still being asked.
-    asking: bool,
+    search: Search,
 }
 
 impl ReleasesView<'_> {
-    fn paste_hint(&self) -> &'static str {
-        if self.discogs {
-            "Or paste a MusicBrainz or Discogs release id or link"
+    fn paste_input(&self) -> kit::Input<'static> {
+        let hint = if self.discogs {
+            "MusicBrainz or Discogs link"
         } else {
-            "Or paste a MusicBrainz release id or link"
-        }
+            "MusicBrainz link"
+        };
+        kit::Input::text("pasted")
+            .label(hint)
+            .placeholder(hint)
+            .autocomplete("off")
+            .class("basis-full")
     }
 }
 
-/// The releases MusicBrainz (and Discogs, when enabled) has for an album's
-/// files, closest first, to re-tag it from; or one pasted.
+/// The releases found for an album's files, inside its re-tag form: drawn
+/// alone while the search runs, so a link pasted meanwhile is kept.
+#[derive(Template)]
+#[template(path = "library/found.html")]
+struct FoundView {
+    slot: String,
+    discogs: bool,
+    search: Search,
+}
+
+/// The form to re-tag an album from a pasted release.
 pub(in crate::web) async fn releases(
     State(s): State<UiState>,
     Query(AlbumQuery { filter, path }): Query<AlbumQuery>,
 ) -> Response {
+    crate::web::one(
+        ReleasesView {
+            path: &path,
+            slot: slot_of(&path),
+            filter: &filter,
+            discogs: s.app.jobs.discogs(),
+            search: Search::Unasked,
+        }
+        .draw(),
+    )
+}
+
+/// The same form with the releases MusicBrainz (and Discogs, when enabled)
+/// has for the album's files, closest first, to pick from.
+pub(in crate::web) async fn find_releases(
+    State(s): State<UiState>,
+    Query(AlbumQuery { path, .. }): Query<AlbumQuery>,
+) -> Response {
     let slot = slot_of(&path);
     askama_datastar::stream(async_stream::stream! {
         let discogs = s.app.jobs.discogs();
-        let mut view = ReleasesView { path: &path, slot, filter: &filter, candidates: Vec::new(), review: None, error: None, discogs, asking: true };
+        let mut view = FoundView { slot, discogs, search: Search::Asking };
         yield Event::from(view.draw().patch());
-        view.asking = false;
-        match s.app.library.rematch(&path).await {
-            Ok(r) => (view.candidates, view.review) = (r.candidates, r.review),
-            Err(e) => view.error = Some(format!("{e:#}")),
-        }
+        view.search = match s.app.library.rematch(&path).await {
+            Ok(r) => Search::Found { candidates: r.candidates, review: r.review },
+            Err(e) => Search::Failed(format!("{e:#}")),
+        };
         yield Event::from(view.draw().patch());
     })
     .into_response()

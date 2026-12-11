@@ -36,7 +36,7 @@ fn nothing_waits_for_datastar_to_be_hidden() {
 mod library {
     use axum::extract::Query;
 
-    use crate::library::{AlbumMove, by_path, release_id};
+    use crate::library::{AlbumMove, by_path, discogs_master, release_id};
     use crate::web::page::library::plan::*;
     use crate::web::page::library::*;
 
@@ -739,6 +739,16 @@ mod library {
             release_id("https://www.discogs.com/master/123-Artist-Album"),
             None
         );
+        assert_eq!(
+            discogs_master("https://www.discogs.com/master/123-Artist-Album"),
+            Some(123)
+        );
+        assert_eq!(
+            discogs_master("https://www.discogs.com/fr/master/123"),
+            Some(123)
+        );
+        assert_eq!(discogs_master("https://www.discogs.com/release/123"), None);
+        assert_eq!(discogs_master("https://example.com/master/123"), None);
         assert_eq!(release_id("discogs:12a"), None);
         assert_eq!(release_id("discogs:"), None);
         assert_eq!(release_id("https://musicbrainz.org/release/123"), None);
