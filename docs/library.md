@@ -62,6 +62,8 @@ afterwards: `convertToFlac` (or "Convert to FLAC" on the Library page) makes
 each a FLAC of the same samples and tags exactly as an import does, checked
 before the original goes, and the album keeps its import date. Files FLAC
 cannot hold exactly, floating point or a lossy codec in the container, stay.
+It also encodes again a FLAC well past the size of its samples uncompressed,
+which séanced 0.37.0 and earlier made of some 24-bit audio.
 Each file's spectrum is read first, and a file that looks like a lossy source
 converts only once approved (`approve: true`, or ticking the album after its
 spectrograms in the preview): FLAC claims lossless, and the spectrum cannot
