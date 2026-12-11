@@ -86,7 +86,10 @@ The Library page lists every album, newest import first, narrowed by a search
 (beets' query terms), an import date (today, this week, this month, or since a
 date, from local midnight), a format (an album's is its first track's, as
 `format:=WAV` finds it) or what needs attention: albums held more than
-once, and albums not where the current naming rules file them. Each row says
+once or in more than one format, and albums not where the current naming rules
+file them. Copies are listed together, each with a button that keeps it and
+bins the others; copies in different formats are albums of one artist and title
+sharing at least half their tracks. Each row says
 when it was imported and carries those marks, with the reason a copy is spare
 and where the rules would put it. The list is not paged.
 

@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use askama::Template;
+use askama_datastar::View;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::response::sse::Event;
@@ -13,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use koan_kit_web as kit;
 
 use super::plan::{Action, ArtChoice};
-use super::{ArtStash, key, rel, slot_in, stashed};
+use super::{ArtStash, copies, key, rel, slot_in, stashed};
 use crate::library::{AlbumEdit, TagEdits, by_path};
 use crate::live::{Topic, Watched};
 use crate::web::{UiState, failed, field, fields, signals};
@@ -266,6 +267,55 @@ pub(in crate::web) async fn apply(
         .filter_map(|(k, v)| Some((k.strip_prefix("with-")?.to_string(), v.clone())))
         .collect();
     let split = field(&form, "split").unwrap_or_default().to_string();
+    queue(s, action, paths, with, split, from).await
+}
+
+/// The copies a list shows of an album: which to keep, and the rest, to bin.
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+pub(in crate::web) struct Keep {
+    show: String,
+    path: String,
+    bin: Vec<String>,
+}
+
+/// Keep one copy of an album and bin the others, as the list showed them.
+/// Refused when they are no longer the copies, so only an album another copy
+/// of which is kept goes.
+pub(in crate::web) async fn keep(State(s): State<UiState>, View(k): View<Keep>) -> Response {
+    let overview = match s.app.library.overview().await {
+        Ok(o) => o,
+        Err(e) => return failed(&e),
+    };
+    let mut asked = k.bin.clone();
+    asked.push(k.path);
+    asked.sort();
+    let held = copies(&overview, &k.show)
+        .unwrap_or_default()
+        .into_iter()
+        .any(|mut set| {
+            set.sort();
+            set == asked
+        });
+    if !held || k.bin.is_empty() {
+        return failed(&anyhow::anyhow!(
+            "The copies have changed since the list was drawn. Find them again."
+        ));
+    }
+    let with = HashMap::new();
+    queue(s, Action::Bin, k.bin, with, String::new(), "lib".into()).await
+}
+
+/// Queue an action, and follow it until it ends. `from` is the slot it was
+/// applied from.
+async fn queue(
+    s: UiState,
+    action: Action,
+    paths: Vec<String>,
+    with: HashMap<String, String>,
+    split: String,
+    from: String,
+) -> Response {
     // Held from the ticket to the queue, so actions queue in ticket order.
     let queueing = s.library.queueing.lock().await;
     let ticket = match crate::db::queue_library_action(

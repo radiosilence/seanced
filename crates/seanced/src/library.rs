@@ -6,6 +6,7 @@
 //! shares see what is in it, and on the same drive, so binning is a rename.
 //! Nothing here deletes a file.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -163,7 +164,74 @@ pub enum Preview {
 /// See [`Library::overview`].
 pub struct Overview {
     pub duplicates: Vec<DuplicateSet>,
+    /// Albums held in more than one format, each group the paths of one
+    /// album's copies.
+    pub formats: Vec<Vec<String>>,
     pub plan: Vec<AlbumMove>,
+}
+
+/// One copy of an album, as [`in_formats`] compares it.
+pub(crate) struct HeldCopy {
+    pub(crate) path: String,
+    pub(crate) artist: String,
+    pub(crate) album: String,
+    pub(crate) format: String,
+    pub(crate) titles: Vec<String>,
+}
+
+impl HeldCopy {
+    fn of(a: &Album) -> Option<Self> {
+        let held = LibraryAlbum::from(a);
+        Some(Self {
+            path: held.path,
+            artist: held.album_artist?,
+            album: held.album?,
+            format: held.format,
+            titles: a
+                .items
+                .iter()
+                .filter_map(|i| i.track.title.clone())
+                .collect(),
+        })
+    }
+}
+
+/// The albums held in more than one format: a lossy copy left behind by a
+/// lossless upgrade, which [`manage::duplicates`] misses when the track
+/// lists differ. Copies have the same artist and title (ignoring edition
+/// suffixes), and at least half the shorter one's tracks are on the other,
+/// so a yearly series under one title is not taken for copies of it.
+pub(crate) fn in_formats(copies: &[HeldCopy]) -> Vec<Vec<String>> {
+    use sift::matching::{base_title, normalise};
+    type Titles = HashSet<String>;
+    let mut titled: HashMap<(String, String), Vec<(&HeldCopy, Titles)>> = HashMap::new();
+    for c in copies {
+        titled
+            .entry((normalise(&c.artist), normalise(&base_title(&c.album))))
+            .or_default()
+            .push((c, c.titles.iter().map(|t| normalise(t)).collect()));
+    }
+    let copied = |(a, x): &(&HeldCopy, Titles), (b, y): &(&HeldCopy, Titles)| {
+        let fewer = x.len().min(y.len());
+        a.format != b.format && fewer > 0 && x.intersection(y).count() * 2 >= fewer
+    };
+    let mut out: Vec<Vec<String>> = Vec::new();
+    for mut left in titled.into_values() {
+        while let Some(first) = left.pop() {
+            let mut group = vec![first];
+            let mut at = 0;
+            while at < group.len() {
+                let (joins, rest) = left.into_iter().partition(|c| copied(&group[at], c));
+                left = rest;
+                group.extend::<Vec<_>>(joins);
+                at += 1;
+            }
+            if group.len() > 1 {
+                out.push(group.iter().map(|(c, _)| c.path.clone()).collect());
+            }
+        }
+    }
+    out
 }
 
 #[derive(SimpleObject, Clone)]
@@ -529,6 +597,7 @@ impl Library {
         let started = std::time::Instant::now();
         let overview = Arc::new(tokio::task::block_in_place(|| Overview {
             duplicates: self.duplicates_of(&albums),
+            formats: in_formats(&albums.iter().filter_map(HeldCopy::of).collect::<Vec<_>>()),
             plan: self.plan_of(&albums),
         }));
         tracing::debug!(albums = albums.len(), took = ?started.elapsed(), "library overview worked out");
