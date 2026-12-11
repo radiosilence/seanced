@@ -6,7 +6,7 @@
 //! purchase served as a zip of WAVs is the usual case, but a Soulseek copy
 //! in WAV is converted the same way, since nothing about where it came from
 //! makes WAV the better way to keep it. ALAC is about a FLAC's size, but its
-//! MP4 container keeps an index a player streaming it needs before it can
+//! MP4 file keeps an index that a player streaming it needs before it can
 //! seek, often at the end of the file; a FLAC seeks from its frames alone.
 //!
 //! The conversion is lossless and checked: each FLAC is decoded again and its
