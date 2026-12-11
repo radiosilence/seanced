@@ -1,0 +1,1 @@
+- **Keeping one copy of an album closes its question at once,** rather than when the other copies have been binned.
