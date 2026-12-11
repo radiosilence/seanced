@@ -1,0 +1,1 @@
+- **The tabs stay in view as the page scrolls.** They slid under the top bar.
