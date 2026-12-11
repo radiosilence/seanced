@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.37.0
+
+### Added
+
+- **ALAC converts to FLAC.** Imports convert ALAC to FLAC as they do WAV and AIFF, and `convertToFlac` ("Convert to FLAC" on the Library page) converts albums already filed: the same samples, checked before the original goes, with the tags and art carried across. A player streaming an `.m4a` can seek only once it has the file's index, which is often at the end. AAC in an `.m4a`, and ALAC in more than two channels, stay as they are.
+
+### Internal
+
+- **Shared release tasks.** `changelog`, `release` and a new `unreleased` (what is waiting to be released; exit 1 when nothing is) come from radiosilence/repo-tools at a pinned commit, in place of copies that had drifted.
+- **Shared tasks from repo-tools' main.** `changelog`, `unreleased`, `release`, `fmt`, `audit` and `setup:hooks` come from radiosilence/repo-tools as a whole directory, so new shared tasks arrive without a change here; a task of the same name here still wins.
+
 ## 0.36.0
 
 ### Added
