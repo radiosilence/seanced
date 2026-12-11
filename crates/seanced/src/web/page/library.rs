@@ -1252,7 +1252,7 @@ pub(in crate::web) async fn releases(
 /// has for the album's files, closest first, to pick from.
 pub(in crate::web) async fn find_releases(
     State(s): State<UiState>,
-    Query(AlbumQuery { filter, path }): Query<AlbumQuery>,
+    Query(AlbumQuery { path, .. }): Query<AlbumQuery>,
 ) -> Response {
     let slot = slot_of(&path);
     askama_datastar::stream(async_stream::stream! {
