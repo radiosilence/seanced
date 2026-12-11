@@ -19,8 +19,9 @@ bytes.workspace = true
 chacha20poly1305 = "0.11.0"
 chrono = { version = "0.4.45", features = ["serde"] }
 dashmap = "6.2.1"
-# WAV, AIFF and ALAC re-encoded as FLAC on import (`flac.rs`); the image has no encoder to call.
-flacenc = { version = "0.5.1", default-features = false }
+# WAV, AIFF and ALAC re-encoded as FLAC on import (`flac.rs`) by libFLAC, built from source and linked in, since the
+# image has nothing else in it.
+flac-bound = { version = "0.5.0", default-features = false, features = ["libflac-noogg"] }
 futures-util = "0.3.34"
 http = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
@@ -29,6 +30,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 koan-kit-web = "0.11.4"
 # Carries a WAV's or an ALAC's tags and art to the FLAC made from it; sift reads tags with the same version.
 lofty = "0.25.5"
+md-5 = "0.11.0"
 parking_lot = "0.13.0"
 percent-encoding = "2.3.2"
 png = "0.18.1"
