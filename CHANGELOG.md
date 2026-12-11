@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.40.1
+
+### Added
+
+- **The last run's results can be cleared** from the Library page.
+- **Spare files of tracks held twice can be binned.** An album holding a track as two files could not be re-filed, and its results named only the first pair. They now say how many tracks are doubled and link to the album, which offers to bin the spares.
+
+### Changed
+
+- **Converting to FLAC starts straight away.** It asks once instead of working out each album first, which took seconds an album. Other previews work out sixteen albums at a time.
+
+### Fixed
+
+- **Keeping one copy of an album closes its question at once,** rather than when the other copies have been binned.
+
 ## 0.40.0
 
 ### Added
