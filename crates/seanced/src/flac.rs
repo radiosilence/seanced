@@ -679,7 +679,8 @@ pub(crate) mod tests {
             ilst.insert(Atom::new(freeform(name), AtomData::UTF8(value.into())));
         }
         ilst.insert_picture(
-            lofty::picture::Picture::unchecked(vec![0xff, 0xd8, 0xff, 0xe0]).build(),
+            lofty::picture::Picture::unchecked(vec![0xff, 0xd8, 0xff, 0xe0, 0, 16, b'J', b'F'])
+                .build(),
         );
         ilst.save_to_path(&src, lofty::config::WriteOptions::default())
             .unwrap();
@@ -732,7 +733,10 @@ pub(crate) mod tests {
         tag.set_album("Untrue".into());
         tag.set_title("Archangel".into());
         tag.set_track(2);
-        tag.push_picture(lofty::picture::Picture::unchecked(vec![0xff, 0xd8, 0xff, 0xe0]).build());
+        tag.push_picture(
+            lofty::picture::Picture::unchecked(vec![0xff, 0xd8, 0xff, 0xe0, 0, 16, b'J', b'F'])
+                .build(),
+        );
         tagged.insert_tag(tag);
         let mut info = Tag::new(TagType::RiffInfo);
         info.set_genre("Garage".into());
