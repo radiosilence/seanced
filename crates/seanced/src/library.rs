@@ -1250,6 +1250,12 @@ impl Library {
         Ok(self.tagger.compare(Path::new(dir), release_id).await?)
     }
 
+    /// The release named by what was pasted for the album at `dir`, as
+    /// [`release_from`] reads it.
+    pub async fn release_from(&self, dir: &str, pasted: &str) -> anyhow::Result<String> {
+        release_from(&self.tagger, Path::new(dir), pasted).await
+    }
+
     /// The release re-importing the album at `dir` would match, and how its
     /// files line up against it. Changes nothing.
     pub async fn rematch(&self, dir: &str) -> anyhow::Result<sift::Rematch> {
@@ -2007,7 +2013,7 @@ fn writable(path: &Path) -> anyhow::Result<()> {
 /// A release id from what was pasted: a MusicBrainz id, `discogs:<number>`,
 /// or a link to a release on either site (any of its pages, any language).
 /// Links to anything else, such as a release group or a Discogs master, are
-/// refused.
+/// refused; [`release_from`] takes a master.
 pub fn release_id(s: &str) -> Option<String> {
     let s = s.trim();
     let discogs = |n: &str| {
@@ -2043,6 +2049,92 @@ pub fn release_id(s: &str) -> Option<String> {
         discogs(id)
     } else {
         uuid(id).then(|| id.to_ascii_lowercase())
+    }
+}
+
+/// The number of the Discogs master release `s` links to.
+pub(crate) fn discogs_master(s: &str) -> Option<u64> {
+    let path = s.trim().split(['?', '#']).next()?;
+    let mut segments = path.split('/');
+    segments
+        .clone()
+        .take(3)
+        .any(|seg| seg.to_ascii_lowercase().ends_with("discogs.com"))
+        .then_some(())?;
+    segments.find(|seg| *seg == "master")?;
+    segments.next()?.split('-').next()?.parse().ok()
+}
+
+/// How many of a Discogs master's pressings are compared; each is a request
+/// to a service that allows about one a second.
+const PRESSINGS: usize = 20;
+
+/// The release named by what was pasted for the files in `dir`: an id or
+/// link [`release_id`] takes, or a Discogs master, for which it is the
+/// pressing closest to the files.
+pub async fn release_from(
+    tagger: &sift::Importer,
+    dir: &Path,
+    pasted: &str,
+) -> anyhow::Result<String> {
+    if let Some(id) = release_id(pasted) {
+        return Ok(id);
+    }
+    let Some(master) = discogs_master(pasted) else {
+        anyhow::bail!("{pasted:?} is not a MusicBrainz or Discogs release id or link");
+    };
+    let Some(discogs) = &tagger.cfg.discogs else {
+        anyhow::bail!("Discogs is not enabled; it needs DISCOGS_TOKEN set");
+    };
+    #[derive(serde::Deserialize)]
+    struct Versions {
+        versions: Vec<Version>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Version {
+        id: u64,
+    }
+    let found: Versions = reqwest::Client::new()
+        .get(format!(
+            "https://api.discogs.com/masters/{master}/versions?per_page={PRESSINGS}"
+        ))
+        .header(
+            reqwest::header::USER_AGENT,
+            concat!(
+                "seanced/",
+                env!("CARGO_PKG_VERSION"),
+                " +https://github.com/radiosilence/seanced"
+            ),
+        )
+        .header(
+            reqwest::header::AUTHORIZATION,
+            format!("Discogs token={}", discogs.token),
+        )
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let mut best: Option<(f64, String)> = None;
+    let mut failure = None;
+    for v in found.versions {
+        let id = format!("discogs:{}", v.id);
+        match tagger.compare(dir, &id).await {
+            // A release without a tracklist has nothing to tag from.
+            Ok(c) if c.release.tracks == 0 => {}
+            Ok(c) => {
+                if best.as_ref().is_none_or(|(d, _)| c.release.distance < *d) {
+                    best = Some((c.release.distance, id));
+                }
+            }
+            Err(e) => failure = Some(e),
+        }
+    }
+    match (best, failure) {
+        (Some((_, id)), _) => Ok(id),
+        (None, Some(e)) => Err(e.into()),
+        (None, None) => anyhow::bail!("Discogs lists no pressing of that master with a tracklist"),
     }
 }
 

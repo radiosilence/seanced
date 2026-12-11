@@ -194,6 +194,10 @@ fn routes(state: UiState) -> Router {
         .route("/library/more", post(library::more))
         .route("/library/album", get(library::album))
         .route("/library/album/releases", get(library::releases))
+        .route(
+            "/library/album/releases/search",
+            get(library::find_releases),
+        )
         .route("/library/album/edit", get(library::edit_form))
         .route("/library/album/cover", get(library::cover))
         .route("/library/dismiss", get(library::dismiss))
