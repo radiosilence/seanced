@@ -2439,6 +2439,12 @@ impl Jobs {
         Ok(())
     }
 
+    /// The release named by what was pasted for a job, as
+    /// [`crate::library::release_from`] reads it.
+    pub async fn release_from(&self, id: Uuid, pasted: &str) -> Result<String> {
+        crate::library::release_from(&self.tagger, &self.files_dir(id).await?, pasted).await
+    }
+
     /// The job's files against one release, track by track.
     pub async fn compare(&self, id: Uuid, release: &str) -> Result<sift::Comparison> {
         self.check_release(release)?;

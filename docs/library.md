@@ -97,9 +97,11 @@ when it was imported and carries those marks, with the reason a copy is spare
 and where the rules would put it. The list is not paged.
 
 Opening an album shows its files with every tag sift reads, its cover, where
-the rules file it, and what can be done to it. Re-tagging lists the releases
-that fit the files, closest first, or takes a release id or link pasted from
-MusicBrainz or Discogs, and retags the files in place: nothing is downloaded.
+the rules file it, and what can be done to it. Re-tagging takes a release id or
+link pasted from MusicBrainz or Discogs, or finds the releases that fit the
+files, closest first, and retags the files in place: nothing is downloaded.
+The search waits to be asked for, so a slow or unavailable MusicBrainz does not
+hold up a pasted release.
 Editing takes album-wide fields and each file's disc, track, title and artist
 by hand. Albums ticked in the list, or every album the filter finds, are
 re-filed, credited, enriched, re-tagged against their closest release, or have

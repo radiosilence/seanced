@@ -759,16 +759,6 @@ struct Tagger {
     acoustid: bool,
 }
 
-/// A release id from what was given: a MusicBrainz id, `discogs:<number>`,
-/// or a link to either.
-fn release_arg(s: &str) -> Result<String> {
-    crate::library::release_id(s).ok_or_else(|| {
-        Error::new(format!(
-            "{s:?} is not a MusicBrainz id, a discogs:<number> id or a link to either"
-        ))
-    })
-}
-
 pub struct Query;
 
 #[Object]
@@ -1173,11 +1163,10 @@ impl Query {
         id: ID,
         release_id: String,
     ) -> Result<Comparison> {
-        Ok(app(ctx)
-            .jobs
-            .compare(parse_id(&id)?, &release_arg(&release_id)?)
-            .await?
-            .into())
+        let jobs = &app(ctx).jobs;
+        let id = parse_id(&id)?;
+        let release = jobs.release_from(id, &release_id).await?;
+        Ok(jobs.compare(id, &release).await?.into())
     }
 
     async fn bans(&self, ctx: &Context<'_>) -> Result<Vec<String>> {
@@ -1697,10 +1686,6 @@ impl Mutation {
                 "give a query; this retags every album it matches",
             ));
         }
-        let release_id = release_id.as_deref().map(release_arg).transpose()?;
-        if let Some(r) = &release_id {
-            app(ctx).jobs.check_release(r)?;
-        }
         let library = &app(ctx).library;
         let albums = library.albums(&query).await?;
         if release_id.is_some() && albums.len() > 1 {
@@ -1708,6 +1693,13 @@ impl Mutation {
                 "releaseId applies to one album; the query matches {}",
                 albums.len()
             )));
+        }
+        let release_id = match (release_id, albums.first()) {
+            (Some(r), Some(a)) => Some(library.release_from(&a.path, &r).await?),
+            _ => None,
+        };
+        if let Some(r) = &release_id {
+            app(ctx).jobs.check_release(r)?;
         }
         if !preview {
             return Ok(library
@@ -2166,7 +2158,11 @@ impl Mutation {
         let app = app(ctx);
         let id = parse_id(&id)?;
         app.jobs
-            .import_soon(id, false, Some(release_arg(&release_id)?))
+            .import_soon(
+                id,
+                false,
+                Some(app.jobs.release_from(id, &release_id).await?),
+            )
             .await?;
         job_view(
             app,

@@ -15,7 +15,7 @@ use koan_kit_web as kit;
 
 use super::{AlbumQuery, Dup, Filter, Row, key, rel, selection, slot_in, slot_of, stashed};
 use crate::art::{ArtRemoved, ArtSet, Image, Target};
-use crate::library::{CreditWrite, LibraryAlbum, Preview, TagEdits, by_path, release_id};
+use crate::library::{CreditWrite, LibraryAlbum, Preview, TagEdits, by_path};
 use crate::web::{Draw, UiState, failed, field, fields, insert};
 
 /// What can be done to the albums ticked in the list.
@@ -129,7 +129,7 @@ impl Action {
                 "Genres, lyrics and artist credits as listed. ReplayGain is measured from the audio as it is applied, so it is not shown here."
             }
             Self::Reimport => {
-                "Each album is retagged in place from the MusicBrainz release shown, every field listed as it is and as it would be, and re-filed if its new tags put it elsewhere. Nothing is downloaded. Albums the tagger would not match on its own are left unticked."
+                "Each album is retagged in place from the release shown, every field listed as it is and as it would be, and re-filed if its new tags put it elsewhere. Nothing is downloaded. Albums the tagger would not match on its own are left unticked."
             }
             Self::Edit => {
                 "The fields typed, as each file has them and as they would be, and where the new tags file the album. The albums ticked are edited together: if any file cannot be written, none keep the edit."
@@ -1174,11 +1174,12 @@ async fn ask(
     match action {
         Action::Reimport => {
             let release = match field(form, "pasted") {
-                Some(p) => Some(release_id(p).ok_or_else(|| {
-                    anyhow::anyhow!("{p:?} is not a MusicBrainz or Discogs release id or link")
-                })?),
+                Some(p) => Some(s.app.library.release_from(one()?, p).await?),
                 None => field(form, "release").map(str::to_string),
             };
+            if release.is_none() && field(form, "named").is_some() {
+                anyhow::bail!("Paste a release link, or find releases and pick one.");
+            }
             if let Some(r) = &release {
                 s.app.jobs.check_release(r)?;
                 one()?;

@@ -317,10 +317,9 @@ pub(in crate::web) async fn resolve_pasted(
     Path(id): Path<Uuid>,
     axum::Form(form): axum::Form<ReleaseForm>,
 ) -> Response {
-    let Some(release) = crate::library::release_id(&form.release) else {
-        return failed(&anyhow::anyhow!(
-            "That is not a MusicBrainz or Discogs release id or link."
-        ));
+    let release = match s.app.jobs.release_from(id, &form.release).await {
+        Ok(release) => release,
+        Err(e) => return failed(&e),
     };
     match s.app.jobs.import_soon(id, false, Some(release)).await {
         Ok(()) => accepted(),
