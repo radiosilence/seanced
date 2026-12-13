@@ -23,6 +23,7 @@
         }}
         {% if r.spare().is_some() %}{{ crate::web::state("spare", "spare") }}{% endif %}
         {% if r.kept() %}{{ crate::web::state("keep", "kept") }}{% endif %}
+        {% if r.album.untagged > 0 %}{{ kit::Status::warn("{} without full tags"|format(r.album.untagged)) }}{% endif %}
         {% if let Some((_, to)) = r.refile() %}{% if to.is_ok() %}{{ kit::Status::neutral("would move") }}{% else %}{{ kit::Status::neutral("can't file") }}{% endif %}{% endif %}
       </div>
       <div class="text-meta text-muted wrap-anywhere">{% if let Some(a) = r.album.album_artist %}{{ a }}{% endif %}{% if let Some(y) = r.album.year %} · {{ y }}{% endif %} · {% if r.album.format.is_empty() %}?{% else %}{{ r.album.format }}{% endif %} · {{ r.album.tracks }} track{% if r.album.tracks != 1 %}s{% endif %}</div>

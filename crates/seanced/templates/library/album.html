@@ -48,12 +48,7 @@
       {% include "library/filter.html" %}
     </form>
     <div class="controls">
-      {{
-          kit::Button::bordered("Re-tag from MusicBrainz")
-              .get("/library/album/releases")
-              .sends(one)
-              .busy_key(slot)
-      }}
+      {{ kit::Button::bordered("Re-tag").get("/library/album/releases").sends(one).busy_key(slot) }}
       {{ kit::Button::bordered("Edit tags").get("/library/album/edit").sends(one).busy_key(slot) }}
       {% if row.refile().is_some() %}{{ kit::Button::bordered("Re-file").post("/library/preview/refile").sends(one).busy_key(slot) }}{% endif %}
       {{

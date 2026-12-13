@@ -62,6 +62,10 @@ pub struct LibraryAlbum {
     pub tracks: usize,
     /// When the album's first file was indexed, in seconds since the epoch.
     pub added: Option<i64>,
+    /// When a file of it was last written, in seconds since the epoch.
+    pub changed: Option<i64>,
+    /// Files without a title, artist, album or track number.
+    pub untagged: usize,
 }
 
 impl From<&Album> for LibraryAlbum {
@@ -80,9 +84,23 @@ impl From<&Album> for LibraryAlbum {
             format: text("format").unwrap_or_default(),
             tracks: a.items.len(),
             added: a.items.iter().map(|i| i.added).min(),
+            changed: a.items.iter().map(|i| i.mtime / 1_000_000_000).max(),
+            untagged: a
+                .items
+                .iter()
+                .map(|i| &i.track)
+                .filter(|t| {
+                    let blank =
+                        |v: &Option<String>| v.as_deref().is_none_or(|v| v.trim().is_empty());
+                    blank(&t.title) || blank(&t.artist) || blank(&t.album) || t.track.is_none()
+                })
+                .count(),
         }
     }
 }
+
+/// How long after an album is converted it counts as recently so.
+const RECENT: i64 = 30 * 86_400;
 
 #[derive(SimpleObject, Clone)]
 pub struct SpareCopy {
@@ -1232,6 +1250,12 @@ impl Library {
         Ok(self.tagger.compare(Path::new(dir), release_id).await?)
     }
 
+    /// The release named by what was pasted for the album at `dir`, as
+    /// [`release_from`] reads it.
+    pub async fn release_from(&self, dir: &str, pasted: &str) -> anyhow::Result<String> {
+        release_from(&self.tagger, Path::new(dir), pasted).await
+    }
+
     /// The release re-importing the album at `dir` would match, and how its
     /// files line up against it. Changes nothing.
     pub async fn rematch(&self, dir: &str) -> anyhow::Result<sift::Rematch> {
@@ -1743,6 +1767,28 @@ impl Library {
         Ok((to, problems))
     }
 
+    /// The albums converted to FLAC after they were filed, within
+    /// [`RECENT`]: those written since they were added whose first file was
+    /// encoded here. Reads the header of one file of each album it considers.
+    pub async fn converted(&self) -> anyhow::Result<HashSet<String>> {
+        let all = self.all().await?;
+        let since = chrono::Utc::now().timestamp() - RECENT;
+        Ok(tokio::task::block_in_place(|| {
+            all.iter()
+                .filter(|a| {
+                    a.items.first().is_some_and(|i| {
+                        let written = i.mtime / 1_000_000_000;
+                        i.track.format == "FLAC"
+                            && written >= since
+                            && written > i.added + 60
+                            && crate::flac::encoded_here(&i.track.path)
+                    })
+                })
+                .map(|a| a.dir.to_string_lossy().into_owned())
+                .collect()
+        }))
+    }
+
     /// Those of `dirs` holding a WAV, AIFF or ALAC file, as the index has
     /// them: no file is read.
     pub async fn unconverted(&self, dirs: Vec<String>) -> anyhow::Result<Vec<String>> {
@@ -1967,7 +2013,7 @@ fn writable(path: &Path) -> anyhow::Result<()> {
 /// A release id from what was pasted: a MusicBrainz id, `discogs:<number>`,
 /// or a link to a release on either site (any of its pages, any language).
 /// Links to anything else, such as a release group or a Discogs master, are
-/// refused.
+/// refused; [`release_from`] takes a master.
 pub fn release_id(s: &str) -> Option<String> {
     let s = s.trim();
     let discogs = |n: &str| {
@@ -2004,6 +2050,131 @@ pub fn release_id(s: &str) -> Option<String> {
     } else {
         uuid(id).then(|| id.to_ascii_lowercase())
     }
+}
+
+/// The number of the Discogs master release `s` links to.
+pub(crate) fn discogs_master(s: &str) -> Option<u64> {
+    let path = s.trim().split(['?', '#']).next()?;
+    let mut segments = path.split('/');
+    segments
+        .clone()
+        .take(3)
+        .any(|seg| seg.to_ascii_lowercase().ends_with("discogs.com"))
+        .then_some(())?;
+    segments.find(|seg| *seg == "master")?;
+    segments.next()?.split('-').next()?.parse().ok()
+}
+
+/// How many of a Discogs master's pressings are compared; each is a request
+/// to a service that allows about one a second.
+const PRESSINGS: usize = 20;
+
+/// The release named by what was pasted for the files in `dir`: an id or
+/// link [`release_id`] takes, or a Discogs master, for which it is the
+/// pressing closest to the files.
+pub async fn release_from(
+    tagger: &sift::Importer,
+    dir: &Path,
+    pasted: &str,
+) -> anyhow::Result<String> {
+    if let Some(id) = release_id(pasted) {
+        return Ok(id);
+    }
+    let Some(master) = discogs_master(pasted) else {
+        anyhow::bail!("{pasted:?} is not a MusicBrainz or Discogs release id or link");
+    };
+    let Some(discogs) = &tagger.cfg.discogs else {
+        anyhow::bail!("Discogs is not enabled; it needs DISCOGS_TOKEN set");
+    };
+    #[derive(serde::Deserialize)]
+    struct Versions {
+        versions: Vec<Version>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Version {
+        id: u64,
+    }
+    // sift's client keeps the pace Discogs allows but offers no masters, so
+    // this one request backs off on its own when it is refused for going
+    // too fast.
+    let http = reqwest::Client::new();
+    let mut attempt = 0;
+    let found: Versions = loop {
+        attempt += 1;
+        let resp = http
+            .get(format!(
+                "https://api.discogs.com/masters/{master}/versions?per_page={PRESSINGS}"
+            ))
+            .header(
+                reqwest::header::USER_AGENT,
+                concat!(
+                    "seanced/",
+                    env!("CARGO_PKG_VERSION"),
+                    " +https://github.com/radiosilence/seanced"
+                ),
+            )
+            .header(
+                reqwest::header::AUTHORIZATION,
+                format!("Discogs token={}", discogs.token),
+            )
+            .timeout(std::time::Duration::from_secs(30))
+            .send()
+            .await?;
+        let status = resp.status();
+        if attempt < 5
+            && (status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error())
+        {
+            let wait = resp
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok()?.trim().parse().ok())
+                .unwrap_or(2u64 << attempt);
+            tokio::time::sleep(std::time::Duration::from_secs(wait.min(30))).await;
+            continue;
+        }
+        break resp.error_for_status()?.json().await?;
+    };
+    let mut best: Option<sift::Candidate> = None;
+    for v in found.versions {
+        let id = format!("discogs:{}", v.id);
+        match tagger.compare(dir, &id).await {
+            // A release without a tracklist has nothing to tag from.
+            Ok(c) if c.release.tracks == 0 => {}
+            Ok(c) => {
+                if best
+                    .as_ref()
+                    .is_none_or(|b| c.release.distance < b.distance)
+                {
+                    best = Some(c.release);
+                }
+            }
+            // A pressing Discogs no longer serves cannot be the one meant.
+            Err(sift::ImportError::Discogs(sift::discogs::DiscogsError::Http(e)))
+                if e.status() == Some(reqwest::StatusCode::NOT_FOUND) => {}
+            // Any other failure may be the closest pressing's; choosing among
+            // the rest could apply the wrong one.
+            Err(e) => {
+                return Err(anyhow::Error::new(e).context(format!(
+                    "pressing {id} of that master could not be compared"
+                )));
+            }
+        }
+    }
+    let Some(best) = best else {
+        anyhow::bail!("Discogs lists no pressing of that master with a tracklist");
+    };
+    // A master names an album, not these files: a pressing is taken only
+    // when it fits them as closely as an import would take one on its own.
+    if best.distance > tagger.cfg.strong_threshold || best.missing > 0 || best.extra > 0 {
+        anyhow::bail!(
+            "no pressing of that master fits these files closely; the closest, {}, is distance {:.3} with {} tracks missing and {} files unmatched. Paste its release link to use it anyway",
+            release_link(&best.id).1,
+            best.distance,
+            best.missing,
+            best.extra
+        );
+    }
+    Ok(best.id)
 }
 
 /// Where a release id is shown on its own site, with the site's name.
@@ -2324,6 +2495,9 @@ mod tests {
         );
         let again = library.convert(&path, true, false).await.unwrap();
         assert!(again.files.is_empty(), "a FLAC is left alone");
+        assert!(library.converted().await.unwrap().contains(&path));
+        let listed = library.albums(&[]).await.unwrap();
+        assert!(listed[0].changed > listed[0].added);
         let again = library.convert(&path, true, true).await.unwrap();
         assert_eq!(again.files, ["01.flac", "02.flac"]);
         assert!(again.error.is_none(), "{:?}", again.error);

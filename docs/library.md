@@ -86,17 +86,22 @@ The Library page lists every album, newest import first, narrowed by a search
 (beets' query terms), an import date (today, this week, this month, or since a
 date, from local midnight), a format (an album's is its first track's, as
 `format:=WAV` finds it) or what needs attention: albums held more than
-once or in more than one format, and albums not where the current naming rules
-file them. Copies are listed together, each with a button that keeps it and
+once or in more than one format, albums not where the current naming rules
+file them, albums converted to FLAC after they were filed in the last 30 days,
+latest first, and albums with a file missing its title, artist, album or track
+number. Conversions are recognised from the files, so those made before the
+list existed are in it; editing one's tags moves it to the top. Copies are listed together, each with a button that keeps it and
 bins the others; copies in different formats are albums of one artist and title
 sharing at least half their tracks. Each row says
 when it was imported and carries those marks, with the reason a copy is spare
 and where the rules would put it. The list is not paged.
 
 Opening an album shows its files with every tag sift reads, its cover, where
-the rules file it, and what can be done to it. Re-tagging lists the releases
-that fit the files, closest first, or takes a release id or link pasted from
-MusicBrainz or Discogs, and retags the files in place: nothing is downloaded.
+the rules file it, and what can be done to it. Re-tagging takes a release id or
+link pasted from MusicBrainz or Discogs, or finds the releases that fit the
+files, closest first, and retags the files in place: nothing is downloaded.
+The search waits to be asked for, so a slow or unavailable MusicBrainz does not
+hold up a pasted release.
 Editing takes album-wide fields and each file's disc, track, title and artist
 by hand. Albums ticked in the list, or every album the filter finds, are
 re-filed, credited, enriched, re-tagged against their closest release, or have

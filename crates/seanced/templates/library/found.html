@@ -1,0 +1,26 @@
+<div id="{{ slot }}-found">
+  {% match search %}
+    {% when Search::Unasked %}
+    {% when Search::Asking %}
+      <p class="mt-2 text-meta text-muted">{{ kit::Spinner::new() }} Asking for releases that fit these files…</p>
+    {% when Search::Failed with (e) %}
+      {{ kit::Notice::bad(e).class("mt-2 wrap-anywhere") }}
+    {% when Search::Found with { candidates, review } %}
+      {% if candidates.is_empty() %}<p class="mt-2 text-meta text-muted">{% if discogs %}Neither MusicBrainz nor Discogs has{% else %}MusicBrainz has{% endif %} nothing that fits these files.</p>{% else %}
+        <p class="mt-2 text-meta text-muted">Releases that fit these files, closest first.{% if let Some(r) = review %} The tagger would not choose on its own: {{ r }}.{% endif %}</p>
+        <ul class="rows">
+          {% for c in candidates %}
+            <li>
+              {{
+                  kit::Check::radio("release", c.id, "{} — {}"|format(c.artist, c.title))
+                      .checked(loop.first)
+                      .class("min-w-0 flex-[1_1_60%] wrap-anywhere")
+              }}
+              <span class="text-meta text-muted wrap-anywhere">{% if let Some(d) = c.date %}{{ d }} · {% endif %}{% if let Some(co) = c.country %}{{ co }} · {% endif %}{% if let Some(m) = c.media %}{{ m }} · {% endif %}{{ c.tracks }} tracks · distance {{ c.distance }}{% if c.missing > 0 %} · {{ c.missing }} missing{% endif %}{% if c.extra > 0 %} · {{ c.extra }} unmatched{% endif %}{% if let Some(d) = c.disambiguation %} · {{ d }}{% endif %}</span>
+              {% let (site, href) = crate::library::release_link(c.id) %}<a class="text-meta" href="{{ href }}" target="_blank" rel="noopener">{{ site }}</a>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+  {% endmatch %}
+</div>
