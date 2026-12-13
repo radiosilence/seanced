@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.41.2
+
+### Internal
+
+- Uses card component from kit
+
 ## 0.41.1
 
 ### Changed
