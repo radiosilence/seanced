@@ -1,12 +1,14 @@
-<article
-  id="job-{{ j.id.as_str() }}"
-  class="panel{% if warn %} border-l-2 border-l-warn{% endif %}"
->
-  <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-    <strong class="min-w-0 flex-auto wrap-anywhere" title="{% match j.folder %}{% when Some with (f) %}{{ f }}{% when None %}{% endmatch %}">{% if full %}{{ self.heading() }}{% else %}<a class="text-ink" href="/jobs/{{ j.id.as_str() }}">{{ self.heading() }}</a>{% endif %}</strong>
-    {{ crate::web::state(j.status, self.label()).busy_with(j.id.as_str()) }}
-  </div>
-  <div class="text-meta text-muted wrap-anywhere">
+{%
+    filter kit::wrap(
+        kit::Card::new(self.heading())
+            .id(format!("job-{}", self.j.id.as_str()))
+            .href(self.page())
+            .hint(self.j.folder.as_deref().unwrap_or_default())
+            .status(crate::web::state(self.j.status, self.label()).busy_with(self.j.id.as_str()))
+            .tone(self.tone()),
+    )
+%}
+  <div class="about">
     {% match self.asked() %}{% when Some with (q) %}asked for “{{ q }}” · {% when None %}{% endmatch %}{% match j.username %}{% when Some with (u) %}from <a class="wrap-anywhere" href="{{ crate::web::profile_href(u) }}">{{ u }}</a>{% when None %}{% match j.host %}{% when Some with (h) %}from {{ h }}{% when None %}{% endmatch %}{% endmatch %}
     {% if j.status == "downloading" %}{% if let Some(w) = self.wait() %} · {{ w }}{% endif %}{% endif %}
     {% if j.status == "importing" %} · {% match j.stage %}{% when Some with (st) %}{{ st }}{% if let Some(since) = j.stage_since %} for {{ kit::Time::millis(self.at(since)).elapsed() }}{% endif %}{% match j.stage_until %}{% when Some with (u) %}, retrying in {{ kit::Time::millis(self.at(u)).remaining() }}{% when None %}{% endmatch %}{% when None %}waiting its turn to be filed{% endmatch %}{% match j.musicbrainz_requests %}{% when Some with (n) %}{% if *n > 0 %} · {{ n }} MusicBrainz request{% if *n != 1 %}s{% endif %}{% match j.musicbrainz_remaining %}{% when Some with (r) %}, budget {{ r }} of {{ j.musicbrainz_limit.unwrap_or_default() }} left{% when None %}{% endmatch %}{% endif %}{% when None %}{% endmatch %}{% endif %}
@@ -147,4 +149,4 @@
             .confirm("Remove this album and delete its downloaded files?", "Remove")
     }}{% endif %}
   </div>
-</article>
+{% endfilter %}

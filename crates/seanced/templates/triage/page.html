@@ -11,15 +11,14 @@
       {% if causes.is_empty() %}{{ kit::Empty::new("Everything in the last {} days landed cleanly."|format(days)) }}{% endif %}
       <div class="grid gap-3">
         {% for c in causes %}
-          <article class="panel">
-            <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5"><strong class="min-w-0 flex-auto wrap-anywhere">{{ self.label(c.cause) }}</strong><span class="text-ink">{{ c.count }}</span></div>
+          {% filter kit::wrap(kit::Card::new(self.label(c.cause)).trailing(c.count.to_string())) %}
             <ul class="rows tight">
               {% for e in c.examples %}
                 <li><span class="min-w-0 flex-[1_1_60%] truncate">{{ e.title }}</span><span class="text-meta text-muted wrap-anywhere">{{ self.ago(e.at) }} · {{ e.outcome }} · {{ e.version }}{% match e.detail %}{% when Some with (d) %} · {{ d }}{% when None %}{% endmatch %}</span></li>
               {% endfor %}
               {% if c.count > c.examples.len() %}<li class="text-meta text-muted">and {{ c.count - c.examples.len() }} earlier</li>{% endif %}
             </ul>
-          </article>
+          {% endfilter %}
         {% endfor %}
       </div>
   {% endmatch %}

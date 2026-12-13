@@ -3,12 +3,14 @@
   {% if peers.is_empty() %}{{ kit::Empty::new("Nobody is taking anything from you right now.") }}{% endif %}
   <div class="grid gap-3">
     {% for p in peers %}
-      <article class="panel">
-        <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-          <strong class="min-w-0 flex-auto wrap-anywhere"><a class="wrap-anywhere" href="{{ crate::web::profile_href(p.username) }}">{{ p.username }}</a></strong>
-          {% if p.speed > 0 %}<span class="text-meta text-muted wrap-anywhere">{{ kit::rate(p.speed) }}</span>{% endif %}
-        </div>
-        <div class="text-meta text-muted wrap-anywhere">{{ p.files.len() }} in progress or queued{% if p.done > 0 %} · {{ p.done }} sent{% endif %}</div>
+      {%
+          filter kit::wrap(
+              kit::Card::new(p.username.as_str())
+                  .href(crate::web::profile_href(p.username))
+                  .trailing(self.speed(p))
+                  .about(self.about(p)),
+          )
+      %}
         <ul class="mt-2">
           {% for t in p.files %}
             <li class="flex min-w-0 items-center gap-2 py-1">
@@ -23,7 +25,7 @@
           <span class="flex-1 max-sm:hidden"></span>
           {{ crate::web::peer::ban_button(p.username, false) }}
         </div>
-      </article>
+      {% endfilter %}
     {% endfor %}
   </div>
 </div>
