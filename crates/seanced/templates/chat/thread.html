@@ -1,9 +1,5 @@
 {% if !kind.is_empty() %}
-  <article class="panel">
-    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-      <strong class="min-w-0 flex-auto wrap-anywhere">{% if kind == "pm" %}<a href="{{ crate::web::profile_href(name) }}">{{ name }}</a>{% else %}{{ name }}{% endif %}</strong>
-      <span class="text-meta text-muted">{% if kind == "room" %}room{% else %}private{% endif %}</span>
-    </div>
+  {% filter kit::wrap(self.card()) %}
     {% if kind == "pm" %}
       <div class="mt-2.5 flex flex-wrap items-center gap-2">
         {{ kit::Button::quiet("Profile").href(crate::web::profile_href(name)) }}
@@ -36,5 +32,5 @@
       {{ composer.submit(kit::Button::primary("Send")) }}
     </form>
     {% if let Some(l) = lines %}{{ l }}{% endif %}
-  </article>
+  {% endfilter %}
 {% endif %}

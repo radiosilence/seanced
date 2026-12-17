@@ -1,7 +1,7 @@
 {% macro section(heading, tone, cards) %}
   {% if !cards.is_empty() %}
     <section class="mt-5 min-w-0">
-      <h2 class="{{ tone }}">{{ heading }} <span class="text-ink">{{ cards.len() }}</span></h2>
+      <h2 class="section-title {{ tone }}">{{ heading }} <span class="text-ink">{{ cards.len() }}</span></h2>
       <div class="grid gap-3">{% for c in cards %}{{ c.draw() }}{% endfor %}</div>
     </section>
   {% endif %}

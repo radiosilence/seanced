@@ -1,12 +1,8 @@
 <div id="profile">
-  <article class="panel">
-    <div class="flex min-w-0 flex-wrap items-start gap-3">
-      {% if let Some(src) = picture %}<img class="size-32 flex-none object-cover" src="{{ src }}" alt="{{ username }}'s picture">{% endif %}
+  {% filter kit::wrap(self.card()) %}
+    <div class="mt-2 flex min-w-0 flex-wrap items-start gap-3">
+      {% if let Some(src) = picture %}{{ kit::Artwork::new(src).alt("{}'s picture"|format(username)).class("size-32 flex-none") }}{% endif %}
       <div class="grid min-w-0 flex-auto gap-1.5">
-        <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-          <strong class="min-w-0 flex-auto wrap-anywhere">{{ username }}{% if mine %} (you){% endif %}</strong>
-          {% if let Some(st) = status %}{{ crate::web::state(st, st) }}{% endif %}{% if banned %}{{ kit::Status::bad("banned") }}{% endif %}
-        </div>
         {% if !description.is_empty() %}<p class="whitespace-pre-wrap wrap-anywhere">{{ description }}</p>{% else if !mine && note.is_none() %}<p class="text-meta text-muted">No description.</p>{% endif %}
         {% if let Some(n) = note %}<p class="text-meta text-muted wrap-anywhere">{% if asking %}{{ kit::Spinner::new() }} {% endif %}{{ n }}</p>{% endif %}
       </div>
@@ -26,5 +22,5 @@
     {% if !stats.is_empty() %}{{ self.pairs().class("mt-2.5") }}{% endif %}
     {% if !likes.is_empty() %}<p class="mt-2.5 text-meta text-muted">Likes</p>{{ kit::List::new(likes.iter()).class("text-meta") }}{% endif %}
     {% if !hates.is_empty() %}<p class="mt-2.5 text-meta text-muted">Dislikes</p>{{ kit::List::new(hates.iter()).class("text-meta") }}{% endif %}
-  </article>
+  {% endfilter %}
 </div>

@@ -28,7 +28,7 @@
                       .in_place()
                       .class("wrap-anywhere")
               }}{% endif %}
-              {% if c.unread > 0 %}<span class="text-meta text-brand">{{ c.unread }} new</span>{% endif %}
+              {% if c.unread > 0 %}{{ kit::Status::ok("{} new"|format(c.unread)) }}{% endif %}
               <span class="text-meta text-muted wrap-anywhere">{{ self.ago(c) }}</span>
             </div>
             <div class="min-w-0 basis-full truncate text-meta text-muted">{% if c.ours %}you: {% endif %}{{ c.last }}</div>

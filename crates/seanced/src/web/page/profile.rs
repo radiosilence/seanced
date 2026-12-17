@@ -150,6 +150,21 @@ pub(in crate::web) struct Card {
 }
 
 impl Card {
+    /// Headed by the name and whether they are online, or that they are
+    /// banned, with whether they are online beside it.
+    fn card(&self) -> kit::Card<'_> {
+        let card = kit::Card::new(if self.mine {
+            format!("{} (you)", self.username)
+        } else {
+            self.username.clone()
+        });
+        match (self.banned, self.status) {
+            (true, online) => card.trailing(online).status(kit::Status::bad("banned")),
+            (false, Some(online)) => card.status(crate::web::state(online, online)),
+            (false, None) => card,
+        }
+    }
+
     fn pairs(&self) -> kit::Pairs<'_> {
         self.stats
             .iter()
