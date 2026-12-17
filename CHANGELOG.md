@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.41.3
+
+### Changed
+
+- **The web UI takes koan-kit-web 0.22.0.** Fields stand on a ground of their own with no outline, tabs lose the rule under their row, and the top bar blurs what scrolls beneath it. Search results, profiles and conversations are drawn as the same cards as downloads: a search result is headed by its folder and says at the far end whether the peer has a free slot, with its buttons at the foot. The filters over a list clear by a mark in the field or with Escape, which replaces Browse's Clear button, and an album's tracks are edited in place in their table.
+- **Icons answer a press.** A control's icon moves as its verb means once it is let go, and stands still with reduced motion. A sheet's and a question's buttons are now in its head, in reach above long content (koan-kit-web 0.24).
+
+### Internal
+
+- **Pull requests run the checks and build nothing.** The release binaries and the container image are built on `main` alone, where they were already built again after every merge, so a pull request no longer holds the arm64 runners.
+
 ## 0.41.2
 
 ### Internal
