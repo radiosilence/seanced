@@ -1,7 +1,7 @@
 <div class="grid min-w-0 gap-6 *:min-w-0">
   {{ peers }}
   <section class="min-w-0">
-    <h3>History</h3>
+    <h2 class="section-title">History</h2>
     {#- Outside the region the stream sends again, so a redraw never undoes what is being typed. -#}
     {% let narrow = kit::Form::get("/uploads").live() %}
     <form {{ narrow.attrs() }} class="mt-2 flex">
