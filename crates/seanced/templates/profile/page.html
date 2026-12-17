@@ -15,7 +15,7 @@
   {% if let Some(html) = card %}{{ html }}{% else %}{{ kit::Empty::new("Sign in to Soulseek first.") }}{% endif %}
   {#- Outside the card, which the stream redraws as answers arrive, so nothing being typed is redrawn over. -#}
   {% if let Some((description, picture)) = edit %}
-    <h3>Edit</h3>
+    <h2 class="section-title">Edit</h2>
     <p class="text-meta text-muted">Peers see this when they look you up.</p>
     {% let edit = kit::Form::post("/profile") %}
     <form {{ edit.attrs() }} class="my-2.5 flex flex-col gap-2" enctype="multipart/form-data">

@@ -334,6 +334,16 @@ struct ThreadView {
 }
 
 impl ThreadView {
+    fn card(&self) -> kit::Card<'_> {
+        let card = kit::Card::new(&self.name);
+        if self.kind == "pm" {
+            card.href(crate::web::profile_href(&self.name))
+                .trailing("private")
+        } else {
+            card.trailing("room")
+        }
+    }
+
     async fn of(app: &App, t: Option<&Thread>) -> Self {
         let Some(t) = t else {
             return Self {

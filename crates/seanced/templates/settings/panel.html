@@ -1,12 +1,12 @@
 <div id="settings" class="grid min-w-0 gap-3 *:min-w-0">
   {% if !connected %}<p class="text-meta text-muted">Sign in to Soulseek first.</p>{% else %}
-    <h3>Shares</h3>
+    <h2 class="section-title">Shares</h2>
     <p class="text-meta text-muted">{{ files }} files in {{ folders }} folders.</p>
     <div class="mt-2.5 flex flex-wrap items-center gap-2">
       {{ kit::Button::bordered("Rescan shares").post("/settings/rescan") }}
       {{ kit::Button::bordered("Reconnect").post("/reconnect") }}
     </div>
-    <h3>Uploads</h3>
+    <h2 class="section-title">Uploads</h2>
     {% let slots_form = kit::Form::post("/settings/slots") %}
     <form {{ slots_form.attrs() }} class="my-1.5 flex flex-wrap items-end gap-2">
       {{
@@ -49,7 +49,7 @@
       {{ limits_form.submit(kit::Button::primary("Save")) }}
     </form>
     <p class="text-meta text-muted">Now: {{ slots }} slots, up {{ self.rate(up_kb) }}, down {{ self.rate(down_kb) }}. 0 is unlimited. These hold until the service restarts, which returns to the deployment's settings.</p>
-    <h3>Interests</h3>
+    <h2 class="section-title">Interests</h2>
     <p class="text-meta text-muted">What you like and dislike drives the server's recommendations and similar users.</p>
     {% let interest = kit::Form::post("/settings/interest") %}
     <form {{ interest.attrs() }} class="my-1.5 flex flex-wrap items-center gap-2">
@@ -71,7 +71,7 @@
       {% endfor %}
     </ul>
   {% endif %}
-  <h3>Matching</h3>
+  <h2 class="section-title">Matching</h2>
   {% if discogs %}<p class="text-meta text-muted">MusicBrainz and Discogs searched together, closest release first. A release from either can be pasted on a job in review or a library album, by id (<code>discogs:123</code>) or link.</p>{% else %}<p class="text-meta text-muted">MusicBrainz only. Setting <code>DISCOGS_TOKEN</code> to a Discogs personal access token adds Discogs, searched beside MusicBrainz for every import.</p>{% endif %}
   {% if acoustid %}<p class="text-meta text-muted">Folders no release matches strongly are identified by their audio on AcoustID.</p>{% else %}<p class="text-meta text-muted">Setting <code>ACOUSTID_CLIENT</code> to an AcoustID application key identifies folders no release matches strongly by their audio.</p>{% endif %}
 </div>

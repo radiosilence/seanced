@@ -515,9 +515,8 @@ pub(in crate::web) struct Shares {
     /// The open folder's rows, drawn by [`Nodes`], or what the filter
     /// found, drawn by [`Found`].
     rows: Option<Html>,
-    /// The filter's words, and the place without them.
+    /// The filter's words.
     filter: String,
-    unfiltered: String,
     /// The folders expanded in the tree, relative to the open one, which the
     /// filter's form carries so emptying it gives the tree back as it was.
     opens: Vec<String>,
@@ -575,11 +574,6 @@ impl Shares {
                 .draw()
             }),
             filter: p.filter.clone(),
-            unfiltered: Place {
-                filter: String::new(),
-                ..p.clone()
-            }
-            .href(),
             opens: p.open.iter().map(|o| p.rel(o)).collect(),
             info,
             note: None,
@@ -624,7 +618,6 @@ impl Shares {
             has_files: false,
             rows: None,
             filter: String::new(),
-            unfiltered: String::new(),
             opens: Vec::new(),
             info: None,
             note: Some(note),

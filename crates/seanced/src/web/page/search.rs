@@ -417,6 +417,25 @@ impl Results {
             .into_iter()
     }
 
+    /// A folder's card: what it is called, and whether its peer can send it
+    /// now. A lossless one is marked along its edge.
+    fn card(&self, f: &Folder) -> kit::Card<'static> {
+        let path = f.remote_path.to_string_lossy();
+        let card =
+            kit::Card::new(crate::web::folder_heading(&path).unwrap_or_else(|| f.username.clone()))
+                .id(format!("r-{}", self.id(f)))
+                .status(if f.free_slot {
+                    kit::Status::ok("free slot")
+                } else {
+                    kit::Status::wait(format!("queue {}", f.queue_length))
+                });
+        if f.lossless {
+            card.class("border-l-2 border-l-brand")
+        } else {
+            card
+        }
+    }
+
     fn status(&self, f: &Folder) -> Option<&'static str> {
         self.statuses.get(&f.username).copied()
     }

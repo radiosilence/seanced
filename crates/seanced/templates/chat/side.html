@@ -1,6 +1,6 @@
 <div id="chat">
   {% match error %}{% when Some with (e) %}{{ kit::Notice::bad(e).class("wrap-anywhere") }}{% when None %}
-      <h3>Rooms</h3>
+      <h2 class="section-title">Rooms</h2>
       {% if rooms.is_empty() %}{{ kit::Empty::new("In no rooms.").compact() }}{% endif %}
       <ul class="rows">
         {% for r in rooms %}
@@ -11,7 +11,7 @@
           }}<span class="text-meta text-muted wrap-anywhere">{{ r.1 }} in the room</span></li>
         {% endfor %}
       </ul>
-      <h3>Messages</h3>
+      <h2 class="section-title">Messages</h2>
       {% if conversations.is_empty() %}{{ kit::Empty::new("No private messages.").compact() }}{% endif %}
       <ul class="rows">
         {% for c in conversations %}
@@ -28,14 +28,14 @@
                       .in_place()
                       .class("wrap-anywhere")
               }}{% endif %}
-              {% if c.unread > 0 %}<span class="text-meta text-brand">{{ c.unread }} new</span>{% endif %}
+              {% if c.unread > 0 %}{{ kit::Status::ok("{} new"|format(c.unread)) }}{% endif %}
               <span class="text-meta text-muted wrap-anywhere">{{ self.ago(c) }}</span>
             </div>
             <div class="min-w-0 basis-full truncate text-meta text-muted">{% if c.ours %}you: {% endif %}{{ c.last }}</div>
           </li>
         {% endfor %}
       </ul>
-      <h3>Buddies</h3>
+      <h2 class="section-title">Buddies</h2>
       {% if buddies.is_empty() %}{{ kit::Empty::new("No buddies.").compact() }}{% endif %}
       <ul class="rows">
         {% for b in buddies %}
