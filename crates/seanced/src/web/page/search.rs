@@ -625,8 +625,22 @@ pub(in crate::web) async fn download(State(s): State<UiState>, body: Bytes) -> R
         queue_length: 0,
         score: 0.0,
     };
+    let files = match s.app.jobs.folder_files(&folder).await {
+        Ok(files) => files,
+        Err(e) => return failed(&e),
+    };
+    if let Some(prompt) =
+        super::browse::confirm_download("/download", &form, files.iter().map(|f| f.1))
+    {
+        return prompt;
+    }
     let title = field(&form, "title").map(str::to_string);
-    match s.app.jobs.from_folder(&folder, title, Vec::new()).await {
+    match s
+        .app
+        .jobs
+        .queue_folder(&folder, title, Vec::new(), &files)
+        .await
+    {
         Ok(_) => {
             let name = crate::web::folder_heading(&folder.path).unwrap_or(folder.path.clone());
             askama_datastar::events([

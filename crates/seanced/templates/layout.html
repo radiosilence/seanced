@@ -25,6 +25,7 @@
         )
     %}{{ status }}{{ nav }}{% endfilter %}
     {{ main }}
+    <div id="download-confirm"></div>
     {{ kit::Confirm::new("Cancel") }}
     {{
         kit::Flash::region()

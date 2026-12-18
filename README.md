@@ -9,6 +9,7 @@ from its web UI, its GraphQL API, or an assistant over MCP.
 
 - **A full Soulseek client in the browser.** Search, downloads, uploads,
   chat, the wishlist, browsing shares and profiles, from a phone or a desk.
+  Downloads over 50 files show the estimated size and ask for confirmation. Search downloads count the full folder listing when the peer supplies it.
 - **Albums, not files.** Asked for an album, it picks the best lossless copy
   from a peer with a free slot and moves to another peer if that one stalls.
 - **Tagged and filed.** Matches against MusicBrainz, Discogs and AcoustID
