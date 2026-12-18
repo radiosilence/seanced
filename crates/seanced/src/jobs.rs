@@ -440,11 +440,16 @@ impl Jobs {
         title: Option<String>,
         alternates: Vec<Alternate>,
     ) -> Result<Job> {
-        let engine = self.session.require()?.clone();
         if let Some(job) = self.in_hand(&folder.username, &folder.path).await? {
             return Ok(job);
         }
-        let files = self
+        let files = self.folder_files(folder).await?;
+        self.queue_folder(folder, title, alternates, &files).await
+    }
+
+    pub(crate) async fn folder_files(&self, folder: &Folder) -> Result<Vec<(RawStr, u64, String)>> {
+        let engine = self.session.require()?.clone();
+        let mut files = self
             .listing(
                 &engine,
                 &folder.username,
@@ -456,7 +461,21 @@ impl Jobs {
                     .collect::<Vec<_>>(),
             )
             .await?;
-        ensure_audio(&files, &folder.path)?;
+        let mut seen = std::collections::HashSet::new();
+        files.retain(|(path, ..)| seen.insert(path.clone()));
+        Ok(files)
+    }
+
+    /// Queue exactly the listing used for the download estimate.
+    pub(crate) async fn queue_folder(
+        &self,
+        folder: &Folder,
+        title: Option<String>,
+        alternates: Vec<Alternate>,
+        files: &[(RawStr, u64, String)],
+    ) -> Result<Job> {
+        let engine = self.session.require()?;
+        ensure_audio(files, &folder.path)?;
         let title = title.unwrap_or_else(|| {
             folder
                 .path
@@ -475,7 +494,7 @@ impl Jobs {
             },
             alternates,
         );
-        let rows = Self::rows(job.id, &folder.username, &files);
+        let rows = Self::rows(job.id, &folder.username, files);
         // Checked again under the lock, so two requests at once make one job.
         let _creating = self.creating.lock().await;
         if let Some(job) = self.in_hand(&folder.username, &folder.path).await? {
