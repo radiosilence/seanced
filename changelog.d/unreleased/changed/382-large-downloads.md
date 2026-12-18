@@ -1,0 +1,1 @@
+- **Confirm large downloads.** Search results, shared folders and ticked selections show the estimated size before downloading more than 50 files.

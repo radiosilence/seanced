@@ -41,7 +41,6 @@
                   kit::Button::primary("Download folder · {} files"|format(tree_files)),
                   username,
                   here_key,
-                  tree_files,
               )
           }}
           {% if has_files %}{% let ticked = kit::Form::post("/browse/files").id("browse-files") %}<form {{ ticked.attrs() }}>

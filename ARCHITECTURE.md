@@ -220,7 +220,7 @@ where the server sends a region again, declared once in its template:
 
 | Where | Ids |
 |---|---|
-| Layout | `title`, `status`, `nav`, `main` |
+| Layout | `title`, `status`, `nav`, `main`, `download-confirm` |
 | Downloads | `jobs-live`, `jobs-settled`, each card's `job-<id>`, a card disclosure's own id |
 | Job | `job` |
 | Search | `search-tabs`, `results`, each result's `r-<id>` and its peer status `peer-<id>` |

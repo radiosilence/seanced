@@ -1,0 +1,21 @@
+{%
+    filter kit::wrap(
+        kit::Sheet::new("download-confirm", "Download these files?")
+            .close("Cancel")
+            .datastar("on:submit", "el.close()"),
+    )
+%}
+  <p>{{ count }} files, about {{ size }} GB in total.</p>
+  {% let download = kit::Form::post(action).datastar("init", "el.closest('dialog').showModal()") %}
+  <form {{ download.attrs() }}>
+    {% for (name, value) in fields %}
+      {%
+          if name == "username" || name == "key" || name == "f" || name == "title" || name == "file"
+      %}
+        {{ kit::Input::hidden(name, value) }}
+      {% endif %}
+    {% endfor %}
+    {{ kit::Input::hidden("confirmed", confirmation) }}
+    {{ download.submit(kit::Button::primary("Download")) }}
+  </form>
+{% endfilter %}

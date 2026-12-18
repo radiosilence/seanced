@@ -625,6 +625,11 @@ pub(in crate::web) async fn download(State(s): State<UiState>, body: Bytes) -> R
         queue_length: 0,
         score: 0.0,
     };
+    if let Some(prompt) =
+        super::browse::confirm_download("/download", &form, folder.files.iter().map(|f| f.size))
+    {
+        return prompt;
+    }
     let title = field(&form, "title").map(str::to_string);
     match s.app.jobs.from_folder(&folder, title, Vec::new()).await {
         Ok(_) => {

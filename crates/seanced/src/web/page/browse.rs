@@ -745,6 +745,9 @@ pub(in crate::web) async fn download_files(
     if files.is_empty() {
         return failed(&anyhow::anyhow!("Tick the files to download."));
     }
+    if let Some(prompt) = confirm_download("/browse/files", &form, files.iter().map(|f| f.1)) {
+        return prompt;
+    }
     let title = dir
         .name
         .to_string_lossy()
@@ -760,25 +763,62 @@ pub(in crate::web) async fn download_files(
     }
 }
 
-/// A folder's download: everything under it, one job per album. A folder of
-/// more than a hundred files asks first.
+#[derive(Template)]
+#[template(path = "downloads/confirm.html")]
+struct DownloadConfirm<'a> {
+    action: &'static str,
+    fields: &'a [(String, String)],
+    count: usize,
+    size: String,
+    confirmation: String,
+}
+
+/// Ask about the files the handler will queue, including artwork and nested albums.
+/// A refreshed listing can change the total between the two requests.
+pub(super) fn confirm_download(
+    action: &'static str,
+    fields: &[(String, String)],
+    sizes: impl Iterator<Item = u64>,
+) -> Option<Response> {
+    let (count, bytes) = sizes.fold((0usize, 0u128), |(n, sum), size| {
+        (n + 1, sum + u128::from(size))
+    });
+    if count <= 50 {
+        return None;
+    }
+    let confirmation = format!("{count}-{bytes}");
+    if field(fields, "confirmed") == Some(confirmation.as_str()) {
+        return None;
+    }
+    let size = if bytes < 10_000_000 {
+        "<0.01".to_owned()
+    } else {
+        format!("{:.2}", bytes as f64 / 1e9)
+    };
+    let sheet = DownloadConfirm {
+        action,
+        fields,
+        count,
+        size,
+        confirmation,
+    }
+    .draw();
+    Some(askama_datastar::events([crate::web::insert(
+        "#download-confirm",
+        askama_datastar::ElementPatchMode::Replace,
+        &sheet,
+    )]))
+}
+
 pub(in crate::web) fn tree_download<'a>(
     button: kit::Button<'a>,
     username: &str,
     key: &str,
-    files: &usize,
 ) -> kit::Button<'a> {
-    let button = button.post(crate::web::place_url(
+    button.post(crate::web::place_url(
         "/browse/tree",
         &[("username", username), ("key", key)],
-    ));
-    if *files > 100 {
-        button
-            .confirm("Download everything under this folder?", "Download")
-            .detail(format!("It is {files} files, one job per album."))
-    } else {
-        button
-    }
+    ))
 }
 
 /// A file's download, as an album of its own.
@@ -892,6 +932,13 @@ pub(in crate::web) async fn download_tree(
             albums.len()
         ));
     }
+    if let Some(prompt) = confirm_download(
+        "/browse/tree",
+        &form,
+        albums.values().flatten().map(|f| f.1),
+    ) {
+        return prompt;
+    }
     let count = albums.len();
     let mut started = Vec::new();
     for (root, files) in albums {
@@ -917,4 +964,46 @@ pub(in crate::web) async fn download_tree(
         kit::Flash::ok(&msg).patch().into(),
         kit::Confirm::close().into(),
     ])
+}
+
+#[cfg(test)]
+mod confirmation_tests {
+    use super::*;
+
+    #[test]
+    fn large_downloads_require_confirmation_of_the_current_total() {
+        let ask = |count, fields: &[(String, String)]| {
+            confirm_download(
+                "/browse/files",
+                fields,
+                std::iter::repeat_n(20_000_000, count),
+            )
+            .is_some()
+        };
+        assert!(!ask(50, &[]));
+        assert!(ask(51, &[]));
+        let fields = [("confirmed".to_string(), "51-1020000000".to_string())];
+        assert!(!ask(51, &fields));
+        assert!(ask(52, &fields));
+    }
+
+    #[test]
+    fn confirmation_keeps_repeated_fields_and_escapes_the_peer() {
+        let sheet = DownloadConfirm {
+            action: "/browse/files",
+            fields: &[
+                ("username".into(), "<peer>".into()),
+                ("f".into(), "one".into()),
+                ("f".into(), "two".into()),
+            ],
+            count: 51,
+            size: "1.02".into(),
+            confirmation: "51-1020000000".into(),
+        }
+        .render()
+        .unwrap();
+        assert!(sheet.contains("1.02 GB"));
+        assert!(sheet.contains("&lt;peer&gt;"));
+        assert_eq!(sheet.matches("name=\"f\"").count(), 2);
+    }
 }
