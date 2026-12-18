@@ -34,6 +34,7 @@ struct State {
 
 pub struct TestServer {
     pub addr: SocketAddr,
+    state: Arc<Mutex<State>>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -47,12 +48,23 @@ impl TestServer {
         let listener = TcpListener::bind(addr).await.expect("bind");
         let addr = listener.local_addr().unwrap();
         let state = Arc::new(Mutex::new(State::default()));
+        let clients = state.clone();
         let task = tokio::spawn(async move {
             while let Ok((stream, peer)) = listener.accept().await {
-                tokio::spawn(client(state.clone(), stream, peer));
+                tokio::spawn(client(clients.clone(), stream, peer));
             }
         });
-        Self { addr, task }
+        Self { addr, task, state }
+    }
+
+    /// Login and advertising a listening port are separate protocol messages.
+    pub fn has_port(&self, name: &str) -> bool {
+        self.state
+            .lock()
+            .unwrap()
+            .online
+            .get(name)
+            .is_some_and(|user| user.port != 0)
     }
 
     /// `host:port`, as a client's server setting wants it.

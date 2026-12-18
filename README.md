@@ -120,6 +120,8 @@ keep it on loopback or behind an authenticating proxy.
 
 ## Reference
 
+Run `cargo test -p slsk-engine --test network` to check peer communication against a local test server without a Soulseek account.
+
 - [Configuration](docs/configuration.md): every setting, and sign-in.
 - [GraphQL](docs/graphql.md) and [MCP](docs/mcp.md): the API and the assistant's tools.
 - [Deploying](docs/deploying.md): compose, systemd, Kubernetes, Windows, state.
