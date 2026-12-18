@@ -1003,7 +1003,7 @@ mod confirmation_tests {
         .render()
         .unwrap();
         assert!(sheet.contains("1.02 GB"));
-        assert!(sheet.contains("&lt;peer&gt;"));
+        assert!(sheet.contains(&askama_datastar::escaping::escaped("<peer>")));
         assert_eq!(sheet.matches("name=\"f\"").count(), 2);
     }
 }
