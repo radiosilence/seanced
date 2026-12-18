@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.42.0
+
+### Changed
+
+- **Confirm large downloads.** Search results, shared folders and ticked selections show the estimated size before downloading more than 50 files.
+
 ## 0.41.3
 
 ### Changed
