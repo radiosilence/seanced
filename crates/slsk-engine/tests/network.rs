@@ -160,6 +160,13 @@ async fn a_profile_set_at_runtime_is_what_peers_see() {
         description: "dub techno, mostly".into(),
         picture: Some(picture.clone()),
     });
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !server.has_port("alice") {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("Alice did not advertise a listening port");
     let info = tokio::time::timeout(Duration::from_secs(10), bob.user_info("alice"))
         .await
         .expect("no user info")
