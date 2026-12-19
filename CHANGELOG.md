@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.43.0
+
+### Internal
+
+- **Peer profile test.** Wait for the test server to receive the listening port before requesting a profile.
+
 ## 0.42.0
 
 ### Changed
