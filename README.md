@@ -131,3 +131,5 @@ Run `cargo test -p slsk-engine --test network` to check peer communication again
 - [The engine](docs/engine.md) and [benchmarks](docs/benchmarks.md).
 - [Monitoring](docs/monitoring.md) and [security](docs/security.md).
 - [Development](docs/development.md), with [ARCHITECTURE.md](ARCHITECTURE.md).
+
+The web UI and GraphQL read the same job and transfer views so both report progress from the same byte samples.

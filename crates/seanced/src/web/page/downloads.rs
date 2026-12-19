@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::{Body, Page, Tab, View};
 use crate::App;
-use crate::graphql;
+use crate::jobs::views;
 use crate::web::{Draw, MOST, UiState, failed, fields, place_url};
 
 pub(in crate::web) mod card;
@@ -183,7 +183,7 @@ impl Live {
                 failed = true;
                 Vec::new()
             });
-        let jobs = graphql::job_views(app, active, true)
+        let jobs = views::job_views(app, active, true)
             .await
             .unwrap_or_else(|e| {
                 tracing::warn!(error = ?e, "could not show jobs");
@@ -256,7 +256,7 @@ pub(in crate::web) async fn act(
 ) -> Response {
     let jobs = &s.app.jobs;
     if action == "scam" {
-        return match graphql::mark_scam(&s.app, id).await {
+        return match views::mark_scam(&s.app, id).await {
             Ok(scam) => {
                 let moved = scam.jobs.iter().filter(|j| j.moved_to.is_some()).count();
                 let msg = format!(
@@ -269,7 +269,7 @@ pub(in crate::web) async fn act(
                     kit::Confirm::close().into(),
                 ])
             }
-            Err(e) => failed(&anyhow::anyhow!("{}", e.message)),
+            Err(e) => failed(&e),
         };
     }
     let result = match action.as_str() {
@@ -570,13 +570,13 @@ pub(in crate::web) async fn files(State(s): State<UiState>, Path(id): Path<Uuid>
 struct Pick {
     id: Uuid,
     error: Option<String>,
-    files: Vec<graphql::JobFile>,
+    files: Vec<views::JobFile>,
 }
 
 impl Pick {
     async fn of(app: &App, id: Uuid, error: Option<String>) -> Self {
         let files = match crate::db::job(&app.db, id).await {
-            Ok(Some(job)) => graphql::job_view(app, job, true)
+            Ok(Some(job)) => views::job_view(app, job, true)
                 .await
                 .map(|j| j.files)
                 .unwrap_or_default(),

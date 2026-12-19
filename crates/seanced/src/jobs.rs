@@ -2684,8 +2684,7 @@ impl Jobs {
         let query = wanted.query();
         let stalled = self.recently_stalled();
         let search = async |filter: &crate::folders::Filter| -> Result<Vec<Folder>> {
-            let responses =
-                crate::graphql::responses(engine, &query, SEARCH_WAIT.as_secs()).await?;
+            let responses = crate::search::responses(engine, &query, SEARCH_WAIT.as_secs()).await?;
             Ok(crate::folders::relevant_complete_first(
                 crate::folders::group(responses.iter().map(Arc::as_ref), filter),
                 &query,
@@ -3891,7 +3890,7 @@ mod tests {
             "example.com/a.zip",
             "",
             "https://",
-            "http://127.0.0.1:8081/graphql",
+            "http://127.0.0.1:8081/search",
             "http://[::1]/",
             "http://10.0.0.5/a.zip",
             "http://169.254.169.254/latest/meta-data",
@@ -3983,3 +3982,5 @@ mod tests {
         assert_eq!(file_name(None, &bare), None);
     }
 }
+
+pub(crate) mod views;
