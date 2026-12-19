@@ -40,7 +40,7 @@ from its web UI, its GraphQL API, or an assistant over MCP.
 | Transcode detection | Yes | No | No | No |
 | Wishlist | Yes; can download what it finds | No ([requested][slskd-957]) | Yes; searches only | Yes |
 | Upload slots and speed by default | 500, unlimited | 10, unlimited | 3, unlimited | Not documented |
-| Distributed search children | Up to 10 | Up to 25, configurable | Up to 10, by upload speed | Takes part; limits not documented |
+| Distributed search children | Up to 25, configurable | Up to 25, configurable | Up to 10, by upload speed | Takes part; limits not documented |
 | Chat (rooms, private messages) | Yes | Yes | Yes | Yes |
 | Platforms | Linux (amd64, arm64), Windows (amd64), container | Linux, macOS, Windows (x64, arm64), container | Linux, *BSD, Haiku, illumos, macOS, Windows | Windows, macOS 13+, Linux (AppImage) |
 | Licence | MIT | AGPL-3.0 | GPL-3.0-or-later | Free; no source published |

@@ -36,6 +36,7 @@ impl Page for Settings {
 #[derive(Template)]
 #[template(path = "settings/panel.html")]
 struct Panel {
+    limits: std::sync::Arc<crate::config::Config>,
     connected: bool,
     slots: usize,
     /// Kilobytes per second; 0 is unlimited.
@@ -51,6 +52,7 @@ struct Panel {
 impl Panel {
     async fn of(app: &App) -> Self {
         let mut view = Self {
+            limits: app.cfg.clone(),
             connected: false,
             slots: 0,
             up_kb: 0,
