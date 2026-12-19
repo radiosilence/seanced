@@ -115,8 +115,10 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         .await
         .unwrap();
     app.social.add_wish(HOSTILE, true, false).await.unwrap();
-    crate::graphql::set_ban(&app, HOSTILE, true).await.unwrap();
-    crate::graphql::set_ban_pattern(&app, HOSTILE, true)
+    crate::social::bans::set_ban(&app, HOSTILE, true)
+        .await
+        .unwrap();
+    crate::social::bans::set_ban_pattern(&app, HOSTILE, true)
         .await
         .unwrap();
     app.social.set_interest(HOSTILE, Some(true)).await.unwrap();

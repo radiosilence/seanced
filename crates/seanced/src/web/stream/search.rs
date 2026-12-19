@@ -11,8 +11,8 @@ use tokio::sync::watch;
 
 use super::{Changed, Live, Shown};
 use crate::db::SearchTab;
-use crate::graphql::Heard;
 use crate::live::Topic;
+use crate::search::Heard;
 use crate::web::page::Tab;
 use crate::web::page::search::{Results, SearchQuery, Tabs};
 use crate::web::{Draw, UiState};
@@ -38,7 +38,7 @@ impl Live for Search {
             .ok()
             .flatten()
             .filter(|t| t.searched_at.is_none())
-            .and_then(|t| crate::graphql::listening(&t.query));
+            .and_then(|t| crate::search::listening(&t.query));
         Self {
             view,
             strip: Last::new(),

@@ -44,6 +44,11 @@ pub struct Config {
     /// See `EngineConfig::max_inbound_connections`.
     pub max_inbound_connections: usize,
     pub max_inbound_per_address: usize,
+    pub max_queued_bytes_per_user: u64,
+    pub max_queued_files_per_user: usize,
+    pub max_search_responders: usize,
+    pub max_search_results: usize,
+    pub max_children: usize,
     /// MCP, GraphQL and metrics. Trusts credential headers, so it must only
     /// be reachable from the gateway and the metrics scraper.
     pub internal_addr: String,
@@ -170,6 +175,11 @@ impl Config {
                 "UI_INSECURE_NO_AUTH serves the UI with no sign-in; UI_ADDR must then be loopback, not {ui_addr}"
             );
         }
+        let responders = v.num("MAX_SEARCH_RESPONDERS", 64)?;
+        anyhow::ensure!(
+            responders <= tokio::sync::Semaphore::MAX_PERMITS,
+            "MAX_SEARCH_RESPONDERS exceeds the semaphore capacity"
+        );
         Ok(Self {
             seal_key,
             account,
@@ -186,6 +196,11 @@ impl Config {
             searches_per_hour: v.num("SEARCHES_PER_HOUR", 600)?,
             max_inbound_connections: v.num("MAX_INBOUND_CONNECTIONS", 512)?,
             max_inbound_per_address: v.num("MAX_INBOUND_PER_ADDRESS", 32)?,
+            max_queued_bytes_per_user: v.num("MAX_QUEUED_BYTES_PER_USER", 50 << 30)?,
+            max_queued_files_per_user: v.num("MAX_QUEUED_FILES_PER_USER", 2000)?,
+            max_search_responders: responders,
+            max_search_results: v.num("MAX_SEARCH_RESULTS", 300)?,
+            max_children: v.num("MAX_CHILDREN", 25)?,
             internal_addr: v.or("INTERNAL_ADDR", "0.0.0.0:8081"),
             metrics_addr: v.or("METRICS_ADDR", "0.0.0.0:9464"),
             ui_addr,
@@ -251,6 +266,22 @@ mod tests {
         })
     }
 
+    #[test]
+    fn network_limits_accept_zero_and_large_overrides() {
+        let cfg = Config::from_vars(|k| match k {
+            "SEAL_KEY" => Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into()),
+            "UI_INSECURE_NO_AUTH" => Some("1".into()),
+            "UI_ADDR" => Some("127.0.0.1:0".into()),
+            "MAX_CHILDREN" => Some("0".into()),
+            "MAX_QUEUED_BYTES_PER_USER" => Some("1099511627776".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(cfg.max_children, 0);
+        assert_eq!(cfg.max_queued_bytes_per_user, 1 << 40);
+        assert_eq!(cfg.max_search_results, 300);
+        assert_eq!(with_patterns("").unwrap().max_children, 25);
+    }
     #[test]
     fn ban_patterns_are_one_per_line() {
         let cfg = with_patterns("^bot\\d+$\n\n  ^spam  \n").unwrap();

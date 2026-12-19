@@ -1,21 +1,25 @@
 //! The GraphQL schema: what the MCP tool, the web UI and the gateway's
 //! credential check all speak.
 
+use crate::search::responses;
 use std::sync::Arc;
-use std::time::Duration;
 
 use async_graphql::{
     Context, EmptySubscription, Enum, Error, ID, Object, Result, Schema, SimpleObject,
 };
+use slsk_engine::Status;
 use slsk_engine::slsk_proto::RawStr;
-use slsk_engine::slsk_proto::peer::SearchResponse;
-use slsk_engine::{Status, TransferView};
 use uuid::Uuid;
 
+mod views;
 use crate::App;
-use crate::db::{self, Alternate, Source};
+use crate::db::{self, Alternate};
 use crate::folders::{self, Filter, Folder};
+use crate::jobs::views::{
+    Candidate, Job, Scam, Transfer, TriageCause, job_view, job_views, mark_scam, triage,
+};
 use crate::library::within;
+use crate::social::bans::{BanPattern, ban_patterns, set_ban, set_ban_pattern};
 
 pub type SlskSchema = Schema<Query, Mutation, EmptySubscription>;
 
@@ -49,16 +53,6 @@ enum SessionState {
     Disconnected,
 }
 
-/// A pattern banning every user whose name it matches, case ignored and
-/// anywhere in the name unless anchored with `^` and `$`.
-#[derive(SimpleObject)]
-pub(crate) struct BanPattern {
-    pub pattern: String,
-    /// Set by the deployment (`BAN_PATTERNS`), so `unbanPattern` cannot
-    /// remove it.
-    pub configured: bool,
-}
-
 #[derive(SimpleObject)]
 struct SessionStatus {
     state: SessionState,
@@ -69,306 +63,6 @@ struct SessionStatus {
     /// Our parent in the distributed search network, if adopted.
     distributed_parent: Option<String>,
     distributed_children: usize,
-}
-
-#[derive(SimpleObject)]
-pub(crate) struct Transfer {
-    pub id: ID,
-    pub username: String,
-    pub filename: String,
-    pub size: u64,
-    /// Bytes moved, as last measured.
-    pub bytes: u64,
-    /// Bytes per second, as last measured.
-    pub speed: u64,
-    /// When `bytes` and `speed` were measured. The same until either
-    /// changes, so a client drawing progress between measurements can tell a
-    /// new one from the last.
-    pub measured_at: chrono::DateTime<chrono::Utc>,
-    pub state: String,
-    /// Position in the uploader's queue, when they have said.
-    pub place: Option<u32>,
-    pub error: Option<String>,
-}
-
-/// A measurement's instant, from milliseconds since the Unix epoch.
-fn instant(ms: i64) -> chrono::DateTime<chrono::Utc> {
-    chrono::DateTime::from_timestamp_millis(ms).unwrap_or_default()
-}
-
-impl From<TransferView> for Transfer {
-    fn from(t: TransferView) -> Self {
-        Self {
-            id: ID(t.id.to_string()),
-            username: t.username,
-            filename: t.filename.to_string_lossy(),
-            size: t.size,
-            bytes: t.reading.bytes,
-            speed: t.reading.speed,
-            measured_at: instant(t.reading.at),
-            state: t.state.into(),
-            place: t.place,
-            error: t.error,
-        }
-    }
-}
-
-#[derive(SimpleObject)]
-pub(crate) struct JobFile {
-    pub name: String,
-    /// The file's path within the album, which `skipJobFiles` takes.
-    pub path: String,
-    pub size: u64,
-    /// Bytes arrived, as last measured.
-    pub bytes: u64,
-    /// Bytes a second, as last measured, while it transfers.
-    pub bytes_per_sec: u64,
-    /// When `bytes` and `bytes_per_sec` were measured; the same until either
-    /// changes.
-    pub measured_at: chrono::DateTime<chrono::Utc>,
-    /// Its place in the peer's upload queue, while it waits there.
-    pub place: Option<u32>,
-    pub state: String,
-    pub error: Option<String>,
-}
-
-#[derive(SimpleObject)]
-pub(crate) struct TriageCause {
-    /// peer_failed, peer_queue_full, url_failed, stalled_peer, corrupt_copy, no_audio, requested, untagged, no_candidates,
-    /// incomplete, extra_files, weak_match, lossy_source, upsampled,
-    /// mb_unavailable, discogs_unavailable or import_error.
-    pub cause: String,
-    pub count: usize,
-    pub examples: Vec<TriageEvent>,
-}
-
-#[derive(SimpleObject)]
-pub(crate) struct TriageEvent {
-    /// The job, if it still exists; its history outlives it.
-    pub job_id: ID,
-    pub title: String,
-    pub at: chrono::DateTime<chrono::Utc>,
-    /// The release that produced this outcome.
-    pub version: String,
-    pub outcome: String,
-    pub detail: Option<String>,
-}
-
-#[derive(SimpleObject)]
-pub(crate) struct Job {
-    pub id: ID,
-    pub title: String,
-    /// downloading, importing, waiting (the import is put off until MusicBrainz
-    /// or Discogs answers again; `error` says which), imported, review (the
-    /// tagger could not choose a release), suspect (the audio looks
-    /// transcoded), failed, cancelled, or removing (on its way out after
-    /// `removeJob`).
-    pub status: String,
-    pub error: Option<String>,
-    pub username: Option<String>,
-    /// The folder on the peer it is fetched from: the album's, for one
-    /// downloaded from a browse; null for a fetch from a URL, and for files
-    /// picked from more than one folder.
-    pub folder: Option<String>,
-    /// For a downloading job asking nothing of its peer yet, why: as much
-    /// of ours as the per-peer limits allow is already with that peer, or
-    /// the peer refused files for a full queue and is asked again once what
-    /// it is sending has arrived.
-    pub held: Option<String>,
-    /// For a job started by `importUrl`, the host its file comes from. The
-    /// URL itself is not given back: download links carry access tokens.
-    pub host: Option<String>,
-    /// Other sources that matched the same request, tried if this one fails;
-    /// `nextSource` moves to the next one on request.
-    pub alternates: usize,
-    pub total_bytes: u64,
-    pub downloaded_bytes: u64,
-    /// Bytes a second across its files, as last measured.
-    pub bytes_per_sec: u64,
-    /// When `downloaded_bytes` and `bytes_per_sec` were measured: the latest
-    /// of its files' measurements, so the same until one changes, for a
-    /// client drawing progress between them.
-    pub measured_at: chrono::DateTime<chrono::Utc>,
-    /// Why it last moved to another source (peer_failed, peer_queue_full,
-    /// stalled_peer, corrupt_copy, requested, …) and the peer it left; null
-    /// if it never moved.
-    pub moved_because: Option<String>,
-    pub moved_from: Option<String>,
-    /// For a downloading job: some of its music has arrived, so
-    /// `finishDownload` would import it.
-    pub finishable: bool,
-    pub files: Vec<JobFile>,
-    /// For a job in review, or waiting on MusicBrainz when Discogs has
-    /// releases close but not close enough to apply: releases to choose
-    /// from. Resolve with `resolveJob(id, releaseId)`.
-    pub candidates: Vec<Candidate>,
-    pub library_path: Option<String>,
-    /// Per-track spectral analysis, taken before import. A job held as
-    /// `suspect` failed it; `approveJob` imports it anyway.
-    pub analysis: Vec<crate::analysis::TrackAnalysis>,
-    pub import_log: Option<String>,
-    /// For a job in review: why `importAsIs` would be refused, or empty when
-    /// it would be accepted; null when not yet checked.
-    pub as_is_blocker: Option<String>,
-    /// For a waiting job, when its import is tried again.
-    pub retry_at: Option<chrono::DateTime<chrono::Utc>>,
-    /// While importing, what the import is doing now: "checking the audio",
-    /// "searching MusicBrainz", "waiting on MusicBrainz (HTTP 503)",
-    /// "writing tags", "moving into the library" and so on.
-    pub stage: Option<String>,
-    /// When the current stage began, to tell a slow step from a stuck one.
-    pub stage_since: Option<chrono::DateTime<chrono::Utc>>,
-    /// When a wait the stage is ends.
-    pub stage_until: Option<chrono::DateTime<chrono::Utc>>,
-    /// Bytes of the stage's work done and in all, when it is counted (the
-    /// spectral check).
-    pub stage_done: Option<u64>,
-    pub stage_total: Option<u64>,
-    /// MusicBrainz requests made since this import began, retries included.
-    pub musicbrainz_requests: Option<u64>,
-    /// MusicBrainz's rate-limit budget, remaining and in all, as the service
-    /// last reported it.
-    pub musicbrainz_remaining: Option<u64>,
-    pub musicbrainz_limit: Option<u64>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-}
-
-pub(crate) async fn job_view(app: &App, job: db::Job, with_files: bool) -> Result<Job> {
-    let rows = db::job_files(&app.db, job.id).await?;
-    let moved = db::last_moves(&app.db, &[job.id]).await?.remove(&job.id);
-    Ok(view_of(app, job, rows, moved, with_files))
-}
-
-/// Jobs for a list: one query for every job's files.
-pub(crate) async fn job_views(app: &App, jobs: Vec<db::Job>, with_files: bool) -> Result<Vec<Job>> {
-    let ids: Vec<_> = jobs.iter().map(|j| j.id).collect();
-    let mut files = db::files_of_jobs(&app.db, &ids).await?;
-    let mut moves = db::last_moves(&app.db, &ids).await?;
-    Ok(jobs
-        .into_iter()
-        .map(|j| {
-            let rows = files.remove(&j.id).unwrap_or_default();
-            let moved = moves.remove(&j.id);
-            view_of(app, j, rows, moved, with_files)
-        })
-        .collect())
-}
-
-fn view_of(
-    app: &App,
-    job: db::Job,
-    rows: Vec<db::JobFile>,
-    moved: Option<(Option<String>, Option<String>)>,
-    with_files: bool,
-) -> Job {
-    let engine = app.session.engine();
-    let mut measured_at = 0;
-    let mut files = Vec::with_capacity(rows.len());
-    // For a job written before its folder was kept.
-    let rows_paths: Vec<String> = match &job.source.0 {
-        Source::Files { folder: None, .. } => rows
-            .iter()
-            .map(|f| String::from_utf8_lossy(&f.remote).into_owned())
-            .collect(),
-        _ => Vec::new(),
-    };
-    let (mut total, mut done, mut rate) = (0u64, 0u64, 0u64);
-    let music = rows.iter().any(|f| !app.jobs.optional(f));
-    let mut finishable = false;
-    for f in rows {
-        let remote = RawStr(f.remote.clone().into());
-        let live = engine.and_then(|e| e.download_view(&f.peer, &remote));
-        let bytes = match (&live, f.state.as_str()) {
-            (Some(v), _) => v.reading.bytes,
-            (None, "completed") => f.size as u64,
-            _ => 0,
-        };
-        if f.state != "skipped" {
-            total += f.size as u64;
-            done += bytes;
-            rate += live.as_ref().map_or(0, |v| v.speed);
-            measured_at = measured_at.max(live.as_ref().map_or(0, |v| v.reading.at));
-        }
-        finishable |= job.status == "downloading"
-            && !(music && app.jobs.optional(&f))
-            && live.as_ref().map_or(f.state.as_str(), |v| v.state) == "completed";
-        if with_files {
-            let name = remote.to_string_lossy();
-            files.push(JobFile {
-                path: crate::jobs::file_path(&f),
-                name: name.rsplit('\\').next().unwrap_or(&name).to_string(),
-                size: f.size as u64,
-                bytes,
-                bytes_per_sec: live.as_ref().map_or(0, |v| v.speed),
-                measured_at: instant(live.as_ref().map_or(0, |v| v.reading.at)),
-                place: live.as_ref().and_then(|v| v.place).filter(|p| *p > 0),
-                state: live
-                    .as_ref()
-                    .map_or(f.state.clone(), |v| v.state.to_string()),
-                error: live.and_then(|v| v.error).or(f.error),
-            });
-        }
-    }
-    // A fetch from a URL has no files to count until it is unpacked.
-    if let Some((reading, size)) = app.jobs.fetched(job.id) {
-        (done, total, rate, measured_at) = (reading.bytes, size, reading.speed, reading.at);
-    }
-    let (username, folder, host) = match &job.source.0 {
-        Source::Soulseek {
-            username, folder, ..
-        } => (Some(username.clone()), Some(folder.clone()), None),
-        Source::Files {
-            username, folder, ..
-        } => (
-            Some(username.clone()),
-            folder
-                .clone()
-                .or_else(|| crate::jobs::common_folder(rows_paths.iter().map(String::as_str))),
-            None,
-        ),
-        Source::Url { url } => (None, None, Some(crate::jobs::host(url))),
-    };
-    let retry_at = job.retry_at.filter(|_| job.status == "waiting");
-    let stage = app.jobs.stage(job.id);
-    Job {
-        id: ID(job.id.to_string()),
-        title: job.title,
-        status: job.status,
-        error: job.error,
-        username,
-        folder,
-        held: app.jobs.held(job.id).map(str::to_string),
-        host,
-        alternates: job.alternates.0.len(),
-        total_bytes: total,
-        downloaded_bytes: done,
-        bytes_per_sec: rate,
-        measured_at: instant(measured_at),
-        moved_because: moved.as_ref().and_then(|m| m.0.clone()),
-        moved_from: moved.and_then(|m| m.1),
-        finishable,
-        files,
-        candidates: job
-            .candidates
-            .map(|c| c.0.into_iter().map(Candidate::from).collect())
-            .unwrap_or_default(),
-        library_path: job.library_path,
-        analysis: job.analysis.map(|a| a.0).unwrap_or_default(),
-        import_log: job.import_log,
-        as_is_blocker: job.as_is_blocker,
-        retry_at,
-        stage_since: stage.as_ref().map(|s| s.since),
-        stage_until: stage.as_ref().and_then(|s| s.until),
-        stage_done: stage.as_ref().and_then(|s| s.progress.map(|p| p.0)),
-        stage_total: stage.as_ref().and_then(|s| s.progress.map(|p| p.1)),
-        musicbrainz_requests: stage.as_ref().map(|s| s.mb_requests),
-        musicbrainz_remaining: stage.as_ref().and_then(|s| s.mb_budget.map(|b| b.0)),
-        musicbrainz_limit: stage.as_ref().and_then(|s| s.mb_budget.map(|b| b.1)),
-        stage: stage.map(|s| s.label),
-        created_at: job.created_at,
-        updated_at: job.updated_at,
-    }
 }
 
 /// A file in a job or a library album and the tags it carries now.
@@ -636,46 +330,6 @@ impl From<sift::Comparison> for Comparison {
     }
 }
 
-/// A release the tagger considered: a MusicBrainz id, or `discogs:<number>`.
-#[derive(SimpleObject)]
-pub(crate) struct Candidate {
-    pub release_id: String,
-    /// The release's page on MusicBrainz or Discogs.
-    pub url: String,
-    pub title: String,
-    pub artist: String,
-    pub date: Option<String>,
-    pub country: Option<String>,
-    pub media: Option<String>,
-    pub disambiguation: Option<String>,
-    pub tracks: usize,
-    /// 0 is a perfect match; the tagger applies matches below 0.04 itself.
-    pub distance: f64,
-    /// Release tracks with no file.
-    pub missing: usize,
-    /// Files with no release track.
-    pub extra: usize,
-}
-
-impl From<sift::Candidate> for Candidate {
-    fn from(c: sift::Candidate) -> Self {
-        Self {
-            url: crate::library::release_link(&c.id).1,
-            release_id: c.id,
-            title: c.title,
-            artist: c.artist,
-            date: c.date,
-            country: c.country,
-            media: c.media,
-            disambiguation: c.disambiguation,
-            tracks: c.tracks,
-            distance: c.distance,
-            missing: c.missing,
-            extra: c.extra,
-        }
-    }
-}
-
 #[derive(SimpleObject)]
 struct Directory {
     path: String,
@@ -888,12 +542,12 @@ impl Query {
         #[graphql(default = 50)] first: i64,
     ) -> Result<Vec<Job>> {
         let app = app(ctx);
-        job_views(
+        Ok(job_views(
             app,
             db::jobs(&app.db, status.as_deref(), first.clamp(1, 500)).await?,
             false,
         )
-        .await
+        .await?)
     }
 
     async fn job(&self, ctx: &Context<'_>, id: ID) -> Result<Option<Job>> {
@@ -1138,7 +792,7 @@ impl Query {
         #[graphql(default = 7)] days: i64,
         #[graphql(default = 5)] examples: usize,
     ) -> Result<Vec<TriageCause>> {
-        triage(app(ctx), days, examples).await
+        Ok(triage(app(ctx), days, examples).await?)
     }
 
     /// A job's files and the tags they carry now: the evidence for a
@@ -1180,40 +834,6 @@ impl Query {
     }
 }
 
-/// Why albums did not land cleanly over the last `days`, by cause, most
-/// frequent first, each with up to `examples` of its most recent events.
-pub(crate) async fn triage(app: &App, days: i64, examples: usize) -> Result<Vec<TriageCause>> {
-    let since = chrono::Utc::now() - chrono::Duration::days(days.clamp(1, 365));
-    let events = db::events_since(&app.db, since).await?;
-    let mut by_cause: std::collections::BTreeMap<String, TriageCause> = Default::default();
-    for e in events {
-        let Some(cause) = e.cause.clone() else {
-            continue;
-        };
-        let entry = by_cause
-            .entry(cause.clone())
-            .or_insert_with(|| TriageCause {
-                cause,
-                count: 0,
-                examples: Vec::new(),
-            });
-        entry.count += 1;
-        if entry.examples.len() < examples {
-            entry.examples.push(TriageEvent {
-                job_id: ID(e.job_id.to_string()),
-                title: e.title,
-                at: e.at,
-                version: e.version,
-                outcome: e.outcome,
-                detail: e.detail,
-            });
-        }
-    }
-    let mut causes: Vec<TriageCause> = by_cause.into_values().collect();
-    causes.sort_by_key(|c| std::cmp::Reverse(c.count));
-    Ok(causes)
-}
-
 pub(crate) async fn search(
     app: &App,
     query: &str,
@@ -1222,216 +842,6 @@ pub(crate) async fn search(
 ) -> Result<Vec<Folder>> {
     let responses = responses(app.session.require()?, query, wait).await?;
     Ok(folders::group(responses.iter().map(Arc::as_ref), filter))
-}
-
-/// How long one search's answers stand in for another of the same words.
-/// Every search is relayed to thousands of peers; an agent rephrasing,
-/// retrying, or re-filtering within minutes, or a page opened again, gets
-/// what the network already said.
-const SEARCH_REUSE: Duration = Duration::from_secs(600);
-
-/// The most peers' answers one search keeps.
-const MOST_RESPONSES: usize = 1000;
-
-/// What a search has heard so far.
-#[derive(Clone, Default)]
-pub(crate) struct Heard {
-    /// Each response shared, so a snapshot each second copies pointers.
-    pub responses: Arc<Vec<Arc<SearchResponse>>>,
-    /// It has stopped listening, or could not be sent.
-    pub done: bool,
-    /// When it stopped.
-    pub finished: Option<chrono::DateTime<chrono::Utc>>,
-    /// Why it could not be sent.
-    pub error: Option<Arc<str>>,
-}
-
-/// The network's answers to `query`, from the last ten minutes if anything
-/// asked it, else from a new search listening `wait` seconds (1 to 30).
-pub(crate) async fn responses(
-    engine: &slsk_engine::Engine,
-    query: &str,
-    wait: u64,
-) -> anyhow::Result<Arc<Vec<Arc<SearchResponse>>>> {
-    let mut heard = listen(engine, query, wait);
-    let heard = heard.wait_for(|h| h.done).await?;
-    match &heard.error {
-        Some(e) => Err(anyhow::anyhow!("{e}")),
-        None => Ok(unbanned(engine, &heard.responses)),
-    }
-}
-
-/// The answers without those from peers banned since they arrived: answers
-/// are reused for minutes, and a ban made meanwhile still counts.
-pub(crate) fn unbanned(
-    engine: &slsk_engine::Engine,
-    responses: &Arc<Vec<Arc<SearchResponse>>>,
-) -> Arc<Vec<Arc<SearchResponse>>> {
-    if responses.iter().all(|r| !engine.is_banned(&r.username)) {
-        return responses.clone();
-    }
-    Arc::new(
-        responses
-            .iter()
-            .filter(|r| !engine.is_banned(&r.username))
-            .cloned()
-            .collect(),
-    )
-}
-
-/// A search: when it was asked for, how long it listens, and what it has
-/// heard.
-type Search = (
-    tokio::time::Instant,
-    u64,
-    tokio::sync::watch::Receiver<Heard>,
-);
-
-/// Searches by their words, lowercased.
-static SEARCHES: std::sync::LazyLock<
-    parking_lot::Mutex<std::collections::HashMap<String, Search>>,
-> = std::sync::LazyLock::new(Default::default);
-
-/// Drop the finished answers to `query`, so the next search of those words
-/// asks the network again rather than reusing them. One still listening is
-/// left to be joined.
-pub(crate) fn forget_answers(query: &str) {
-    SEARCHES
-        .lock()
-        .retain(|key, (_, _, heard)| key != &query.trim().to_lowercase() || !heard.borrow().done);
-}
-
-/// The answers to `query` as they arrive. A search of the same words from
-/// the last ten minutes, finished, still listening or still waiting its
-/// turn, is joined rather than sent again, so a page reopened mid-search
-/// spends nothing.
-pub(crate) fn listen(
-    engine: &slsk_engine::Engine,
-    query: &str,
-    wait: u64,
-) -> tokio::sync::watch::Receiver<Heard> {
-    let engine = engine.clone();
-    let words = query.to_string();
-    hear(query, wait, move || async move {
-        engine.pace().await?;
-        Ok(engine.search(&words)?)
-    })
-}
-
-/// The answers to a search of `query` already under way, to follow it
-/// without sending another: `None` when no search of those words is
-/// listening.
-pub(crate) fn listening(query: &str) -> Option<tokio::sync::watch::Receiver<Heard>> {
-    let key = query.trim().to_lowercase();
-    SEARCHES
-        .lock()
-        .get(&key)
-        .map(|(_, _, heard)| heard.clone())
-        .filter(|heard| !heard.borrow().done && heard.has_changed().is_ok())
-}
-
-/// Registers the search before it is paced, under the same lock as the
-/// look-up, and paces and listens in a task of its own: two callers of the
-/// same words, or a caller that goes away while the search waits its turn,
-/// never send it twice.
-fn hear<F, Fut>(query: &str, wait: u64, start: F) -> tokio::sync::watch::Receiver<Heard>
-where
-    F: FnOnce() -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = anyhow::Result<tokio::sync::mpsc::Receiver<SearchResponse>>>
-        + Send,
-{
-    use tokio::sync::watch;
-    use tokio::time::Instant;
-    // Answers stand in for ten minutes from when the listening ended. A
-    // search whose task ended without finishing, as a panic does, answers
-    // nobody and is replaced.
-    let fresh = |at: &Instant, listens: u64, heard: &watch::Receiver<Heard>| {
-        at.elapsed() < SEARCH_REUSE + Duration::from_secs(listens)
-            && (heard.has_changed().is_ok() || heard.borrow().done)
-    };
-    let key = query.trim().to_lowercase();
-    let wait = wait.clamp(1, 30);
-    let (tx, heard) = watch::channel(Heard::default());
-    {
-        let mut searches = SEARCHES.lock();
-        // A shorter listen hears fewer peers, so it stands in only for one
-        // as short or shorter.
-        if let Some((at, listens, heard)) = searches.get(&key)
-            && fresh(at, *listens, heard)
-            && *listens >= wait
-        {
-            return heard.clone();
-        }
-        searches.retain(|_, (at, listens, heard)| fresh(at, *listens, heard));
-        searches.insert(key.clone(), (Instant::now(), wait, heard.clone()));
-    }
-    // It listens to the end whoever is still watching: what it hears is
-    // kept for the next page or caller that asks.
-    tokio::spawn(async move {
-        let forget = || {
-            let mut searches = SEARCHES.lock();
-            if searches
-                .get(&key)
-                .is_some_and(|(_, _, h)| h.same_channel(&tx.subscribe()))
-            {
-                searches.remove(&key);
-            }
-        };
-        let mut rx = match start().await {
-            Ok(rx) => rx,
-            Err(e) => {
-                // Not kept: the next caller may find the budget or the
-                // connection back.
-                forget();
-                tx.send_replace(Heard {
-                    done: true,
-                    finished: Some(chrono::Utc::now()),
-                    error: Some(format!("{e:#}").into()),
-                    ..Default::default()
-                });
-                return;
-            }
-        };
-        let deadline = Instant::now() + Duration::from_secs(wait);
-        let mut responses = Vec::new();
-        let mut open = true;
-        loop {
-            let tick = (Instant::now() + Duration::from_secs(1)).min(deadline);
-            let before = responses.len();
-            while open {
-                match tokio::time::timeout_at(tick, rx.recv()).await {
-                    Ok(Some(r)) => {
-                        responses.push(Arc::new(r));
-                        // Enough to choose from: the rest would only grow
-                        // what every watcher is sent each second.
-                        if responses.len() >= MOST_RESPONSES {
-                            open = false;
-                        }
-                    }
-                    Ok(None) => open = false,
-                    Err(_) => break,
-                }
-            }
-            let done = !open || Instant::now() >= deadline;
-            // Silence is not kept: it is as likely a connection that had
-            // not settled as a network without the album.
-            if done && responses.is_empty() {
-                forget();
-            }
-            if done || responses.len() > before {
-                tx.send_replace(Heard {
-                    responses: Arc::new(responses.clone()),
-                    done,
-                    finished: done.then(chrono::Utc::now),
-                    error: None,
-                });
-            }
-            if done {
-                break;
-            }
-        }
-    });
-    heard
 }
 
 /// Peers holding downloads of ours in their queue while sending none.
@@ -2086,7 +1496,7 @@ impl Mutation {
     ) -> Result<Job> {
         let app = app(ctx);
         let job = grab(app, &query, wait_seconds, filter, refetch).await?;
-        job_view(app, job, true).await
+        Ok(job_view(app, job, true).await?)
     }
 
     /// Fetch an album from an http or https URL, such as a Bandcamp
@@ -2099,7 +1509,7 @@ impl Mutation {
     async fn import_url(&self, ctx: &Context<'_>, url: String) -> Result<Job> {
         let app = app(ctx);
         let job = app.jobs.from_url(&url).await?;
-        job_view(app, job, true).await
+        Ok(job_view(app, job, true).await?)
     }
 
     /// Fetch one folder from one user, as found by `search` or `browse`.
@@ -2129,7 +1539,7 @@ impl Mutation {
             score: 0.0,
         };
         let job = app.jobs.from_folder(&f, title, Vec::new()).await?;
-        job_view(app, job, true).await
+        Ok(job_view(app, job, true).await?)
     }
 
     /// Fetch individual files (full paths as `search` or `browse` gave them)
@@ -2148,7 +1558,7 @@ impl Mutation {
         let app = app(ctx);
         let list = files.into_iter().map(RawStr::from).zip(sizes).collect();
         let job = app.jobs.from_files(&username, list, title).await?;
-        job_view(app, job, true).await
+        Ok(job_view(app, job, true).await?)
     }
 
     /// Import a job in review as the given release: a MusicBrainz id,
@@ -2164,14 +1574,14 @@ impl Mutation {
                 Some(app.jobs.release_from(id, &release_id).await?),
             )
             .await?;
-        job_view(
+        Ok(job_view(
             app,
             db::job(&app.db, id)
                 .await?
                 .ok_or_else(|| Error::new("no such job"))?,
             true,
         )
-        .await
+        .await?)
     }
 
     /// File a job in review by its files' own tags, without MusicBrainz: for
@@ -2191,14 +1601,14 @@ impl Mutation {
         app.jobs
             .import_as_is_soon(id, edits.map(Into::into).unwrap_or_default())
             .await?;
-        job_view(
+        Ok(job_view(
             app,
             db::job(&app.db, id)
                 .await?
                 .ok_or_else(|| Error::new("no such job"))?,
             true,
         )
-        .await
+        .await?)
     }
 
     /// Import a job held as `suspect` despite its analysis. Answers at once
@@ -2207,14 +1617,14 @@ impl Mutation {
         let app = app(ctx);
         let id = parse_id(&id)?;
         app.jobs.import_soon(id, true, None).await?;
-        job_view(
+        Ok(job_view(
             app,
             db::job(&app.db, id)
                 .await?
                 .ok_or_else(|| Error::new("no such job"))?,
             true,
         )
-        .await
+        .await?)
     }
 
     async fn retry_job(&self, ctx: &Context<'_>, id: ID) -> Result<bool> {
@@ -2276,14 +1686,14 @@ impl Mutation {
         let app = app(ctx);
         let id = parse_id(&id)?;
         app.jobs.edit_tracks_soon(id, edits.into()).await?;
-        job_view(
+        Ok(job_view(
             app,
             db::job(&app.db, id)
                 .await?
                 .ok_or_else(|| Error::new("no such job"))?,
             true,
         )
-        .await
+        .await?)
     }
 
     /// Stop waiting for a downloading job's missing files and import what
@@ -2322,11 +1732,11 @@ impl Mutation {
     /// `grab`, a job's fallbacks, `nextSource` or the wishlist, and their
     /// folders are left out of `search`.
     async fn ban(&self, ctx: &Context<'_>, username: String) -> Result<bool> {
-        set_ban(app(ctx), &username, true).await
+        Ok(set_ban(app(ctx), &username, true).await?)
     }
 
     async fn unban(&self, ctx: &Context<'_>, username: String) -> Result<bool> {
-        set_ban(app(ctx), &username, false).await
+        Ok(set_ban(app(ctx), &username, false).await?)
     }
 
     /// Ban every user whose name matches a regular expression, as `ban`
@@ -2334,13 +1744,13 @@ impl Mutation {
     /// and anywhere in the name, so anchor it (`^bot\d+$`) to match whole
     /// names. Kept per account, beside the deployment's `BAN_PATTERNS`.
     async fn ban_pattern(&self, ctx: &Context<'_>, pattern: String) -> Result<bool> {
-        set_ban_pattern(app(ctx), &pattern, true).await
+        Ok(set_ban_pattern(app(ctx), &pattern, true).await?)
     }
 
     /// Remove a pattern saved for this account. One set in the deployment's
     /// `BAN_PATTERNS` is removed there; this refuses a pattern not saved.
     async fn unban_pattern(&self, ctx: &Context<'_>, pattern: String) -> Result<bool> {
-        set_ban_pattern(app(ctx), &pattern, false).await
+        Ok(set_ban_pattern(app(ctx), &pattern, false).await?)
     }
 
     /// Mark a job's download as a scam: its peer listed an album and sent
@@ -2354,7 +1764,7 @@ impl Mutation {
     /// (`reason`; the job is then `failed`). Refused for a job being filed or
     /// already filed, and for one fetched from a URL.
     async fn mark_scam(&self, ctx: &Context<'_>, id: ID) -> Result<Scam> {
-        mark_scam(app(ctx), parse_id(&id)?).await
+        Ok(mark_scam(app(ctx), parse_id(&id)?).await?)
     }
 
     async fn rescan_shares(&self, ctx: &Context<'_>) -> Result<bool> {
@@ -2511,208 +1921,9 @@ impl Mutation {
     }
 }
 
-/// What `markScam` did.
-#[derive(SimpleObject)]
-pub(crate) struct Scam {
-    /// The peer now banned.
-    pub(crate) peer: String,
-    /// Every job taken off the peer, as each now stands.
-    pub(crate) jobs: Vec<ScamJob>,
-}
-
-#[derive(SimpleObject)]
-pub(crate) struct ScamJob {
-    job: Job,
-    /// The peer the album now downloads from, when another copy was found.
-    pub(crate) moved_to: Option<String>,
-    /// Why it was not moved, when it was not.
-    pub(crate) reason: Option<String>,
-}
-
-pub(crate) async fn mark_scam(app: &App, id: Uuid) -> Result<Scam> {
-    let job = db::job(&app.db, id)
-        .await?
-        .ok_or_else(|| Error::new("no such job"))?;
-    let Some(peer) = crate::jobs::peer_of(&job).map(str::to_string) else {
-        return Err(Error::new("an album fetched from a URL has no peer to ban"));
-    };
-    if matches!(job.status.as_str(), "importing" | "imported") {
-        return Err(Error::new(format!(
-            "job is {}; what it downloaded is being or has been filed, so bin the album from the library and ban {peer} instead",
-            job.status
-        )));
-    }
-    set_ban(app, &peer, true).await?;
-    let mut jobs = Vec::new();
-    for r in app.jobs.leave_peer(&peer, id).await? {
-        if let Some(j) = db::job(&app.db, r.id).await? {
-            jobs.push(ScamJob {
-                job: job_view(app, j, false).await?,
-                moved_to: r.to,
-                reason: r.why,
-            });
-        }
-    }
-    Ok(Scam { peer, jobs })
-}
-
-/// The deployment's patterns, then those saved for this account.
-pub(crate) async fn ban_patterns(app: &App) -> anyhow::Result<Vec<BanPattern>> {
-    let engine = app.session.require()?;
-    let configured = app.session.configured_ban_patterns();
-    let saved = db::ban_patterns(&app.db, &engine.username()).await?;
-    Ok(configured
-        .iter()
-        .map(|p| BanPattern {
-            pattern: p.clone(),
-            configured: true,
-        })
-        .chain(saved.into_iter().map(|pattern| BanPattern {
-            pattern,
-            configured: false,
-        }))
-        .collect())
-}
-
-pub(crate) async fn set_ban_pattern(app: &App, pattern: &str, banned: bool) -> Result<bool> {
-    let pattern = pattern.trim();
-    if pattern.is_empty() {
-        return Err(Error::new("the pattern is empty"));
-    }
-    let engine = app.session.require()?;
-    let account = engine.username();
-    if !banned {
-        if !db::set_ban_pattern(&app.db, &account, pattern, false).await? {
-            return Err(Error::new("no such pattern is saved"));
-        }
-        app.session.apply_bans(engine, &account).await?;
-        return Ok(true);
-    }
-    if app
-        .session
-        .configured_ban_patterns()
-        .iter()
-        .any(|p| p == pattern)
-    {
-        return Err(Error::new(
-            "that pattern is already set by the deployment's BAN_PATTERNS",
-        ));
-    }
-    slsk_engine::Bans::check_pattern(pattern).map_err(Error::new)?;
-    app.session
-        .save_ban_pattern(engine, &account, pattern)
-        .await
-        .map_err(|e| Error::new(format!("{e:#}")))?;
-    Ok(true)
-}
-
-pub(crate) async fn set_ban(app: &App, username: &str, banned: bool) -> Result<bool> {
-    let engine = app.session.require()?;
-    let account = engine.username();
-    db::set_ban(&app.db, &account, username, banned).await?;
-    app.session.apply_bans(engine, &account).await?;
-    Ok(true)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    fn answer(username: &str) -> SearchResponse {
-        SearchResponse {
-            username: username.into(),
-            token: 1,
-            files: Vec::new(),
-            slot_free: true,
-            avg_speed: 0,
-            queue_length: 0,
-            private_files: Vec::new(),
-        }
-    }
-
-    /// A search that waits its turn, then answers once, counting how often
-    /// it is sent.
-    fn search(
-        query: &str,
-        wait: u64,
-        sent: &Arc<AtomicUsize>,
-    ) -> tokio::sync::watch::Receiver<Heard> {
-        let sent = sent.clone();
-        hear(query, wait, move || async move {
-            tokio::time::sleep(Duration::from_secs(3)).await;
-            sent.fetch_add(1, Ordering::SeqCst);
-            let (tx, rx) = tokio::sync::mpsc::channel(1);
-            tx.send(answer("peer")).await?;
-            Ok(rx)
-        })
-    }
-
-    async fn finished(heard: &mut tokio::sync::watch::Receiver<Heard>) -> Heard {
-        heard.wait_for(|h| h.done).await.unwrap().clone()
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_same_words_join_the_earlier_search() {
-        let sent = Arc::new(AtomicUsize::new(0));
-        let mut first = search("Reuse Test", 2, &sent);
-        // Asked again while the first waits its turn, as a page reopened
-        // mid-search does, from a caller that then goes away, and once it
-        // has finished.
-        let mut during = search(" reuse test", 2, &sent);
-        drop(search("reuse test", 2, &sent));
-        finished(&mut first).await;
-        let mut after = search("REUSE TEST", 2, &sent);
-        assert_eq!(sent.load(Ordering::SeqCst), 1);
-        for heard in [&mut during, &mut after] {
-            assert_eq!(finished(heard).await.responses.len(), 1);
-        }
-        // A longer listen, or one after the reuse window, searches again.
-        finished(&mut search("reuse test", 5, &sent)).await;
-        assert_eq!(sent.load(Ordering::SeqCst), 2);
-        tokio::time::advance(SEARCH_REUSE + Duration::from_secs(5)).await;
-        finished(&mut search("reuse test", 5, &sent)).await;
-        assert_eq!(sent.load(Ordering::SeqCst), 3);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn silence_and_failures_are_not_kept() {
-        let sent = Arc::new(AtomicUsize::new(0));
-        let quiet = |sent: Arc<AtomicUsize>| {
-            move || async move {
-                sent.fetch_add(1, Ordering::SeqCst);
-                let (_tx, rx) = tokio::sync::mpsc::channel(1);
-                Ok(rx)
-            }
-        };
-        finished(&mut hear("nobody has this", 1, quiet(sent.clone()))).await;
-        finished(&mut hear("nobody has this", 1, quiet(sent.clone()))).await;
-        assert_eq!(sent.load(Ordering::SeqCst), 2);
-
-        let refused = finished(&mut hear("over budget", 1, || async {
-            anyhow::bail!("no searches left this hour")
-        }))
-        .await;
-        assert_eq!(refused.error.as_deref(), Some("no searches left this hour"));
-        finished(&mut hear("over budget", 1, quiet(sent.clone()))).await;
-        assert_eq!(sent.load(Ordering::SeqCst), 3);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_search_whose_task_died_is_replaced() {
-        let sent = Arc::new(AtomicUsize::new(0));
-        let mut dead = hear("panics", 1, || async {
-            if true {
-                panic!("search task died");
-            }
-            Ok(tokio::sync::mpsc::channel(1).1)
-        });
-        assert!(dead.wait_for(|h| h.done).await.is_err());
-        let heard = finished(&mut search("panics", 1, &sent)).await;
-        assert_eq!(sent.load(Ordering::SeqCst), 1);
-        assert_eq!(heard.responses.len(), 1);
-    }
-
     #[test]
     fn album_edits_are_only_what_differs() {
         let tracks = [

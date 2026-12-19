@@ -1,0 +1,1 @@
+- **Network limits.** The service accepts 25 distributed search children by default. Settings lists the deployment limits for search replies, connections and upload queues.

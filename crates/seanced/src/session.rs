@@ -144,6 +144,12 @@ impl Session {
         ec.searches_per_hour = self.cfg.searches_per_hour;
         ec.max_inbound_connections = self.cfg.max_inbound_connections;
         ec.max_inbound_per_address = self.cfg.max_inbound_per_address;
+        ec.max_queued_bytes_per_user = self.cfg.max_queued_bytes_per_user;
+        ec.max_queued_files_per_user = self.cfg.max_queued_files_per_user;
+        ec.max_search_responders = self.cfg.max_search_responders;
+        ec.max_search_results = self.cfg.max_search_results;
+        ec.max_children = self.cfg.max_children;
+        ec.accept_children = ec.max_children > 0;
         ec.description = self.cfg.description.clone();
         let engine = Engine::start(ec)
             .await

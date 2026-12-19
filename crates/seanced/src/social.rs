@@ -1223,3 +1223,5 @@ mod tests {
         assert!(nonces.confirm(&token, "pm", "bob", "hi").is_err());
     }
 }
+
+pub(crate) mod bans;

@@ -47,9 +47,7 @@ impl JobPage {
                 title,
             ));
         };
-        let view = crate::graphql::job_view(app, job, true)
-            .await
-            .map_err(|e| anyhow::anyhow!("{}", e.message))?;
+        let view = crate::jobs::views::job_view(app, job, true).await?;
         let import_log = view.import_log.clone().filter(|l| !l.trim().is_empty());
         let card = Card::of(app, view, true, true);
         let title = card.heading();

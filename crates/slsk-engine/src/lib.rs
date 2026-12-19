@@ -90,7 +90,7 @@ impl EngineConfig {
             upload_limit: 0,
             download_limit: 0,
             accept_children: true,
-            max_children: 10,
+            max_children: 25,
             max_search_results: 300,
             max_search_responders: 64,
             max_inbound_connections: 512,

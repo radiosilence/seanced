@@ -5,7 +5,7 @@ use askama::Template;
 use koan_kit_web as kit;
 
 use super::{Body, Page, Tab, View};
-use crate::graphql::TriageCause;
+use crate::jobs::views::TriageCause;
 use crate::web::UiState;
 
 /// The newest events drawn for each cause; the count covers the rest.
@@ -45,9 +45,9 @@ impl Page for Triage {
 
     async fn body(s: &UiState, View(q): View<Days>) -> anyhow::Result<Body> {
         let days = q.days.unwrap_or(7).clamp(1, 365);
-        let (causes, error) = match crate::graphql::triage(&s.app, days, EXAMPLES).await {
+        let (causes, error) = match crate::jobs::views::triage(&s.app, days, EXAMPLES).await {
             Ok(causes) => (causes, None),
-            Err(e) => (Vec::new(), Some(e.message)),
+            Err(e) => (Vec::new(), Some(e.to_string())),
         };
         Ok(Body::of(&TriagePage {
             days,

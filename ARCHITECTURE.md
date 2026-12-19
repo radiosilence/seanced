@@ -262,3 +262,5 @@ spliced in as text, which shows a page of raw HTML), the text escaped twice,
 or the text left as markup. Where a page shows the text, the test checks it
 is there as `escaping::escaped` writes it. The seeding and the addresses are
 séanced's own; a new page, stream or field a person controls belongs in it.
+
+Job projections and triage live in `jobs::views`, account bans in `social::bans`, and shared searches in `search`. The GraphQL adapter owns field names and ID conversion so templates can use the domain types directly.

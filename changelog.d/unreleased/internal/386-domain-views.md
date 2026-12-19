@@ -1,0 +1,1 @@
+- **Shared job views.** The web UI and GraphQL now read transfer progress and apply bans through the same service modules, keeping schema changes local to the API.
