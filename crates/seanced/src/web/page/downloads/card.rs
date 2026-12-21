@@ -176,6 +176,9 @@ impl Card {
     }
 
     fn label(&self) -> &'static str {
+        if self.j.status == "importing" && self.j.stage.is_none() {
+            return "queued to file";
+        }
         status_label(&self.j.status)
     }
 
