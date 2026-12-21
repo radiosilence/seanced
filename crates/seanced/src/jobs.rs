@@ -1868,6 +1868,7 @@ impl Jobs {
             db::set_analysis(&self.db, id, &tracks).await?;
         }
         tracing::info!(%id, title = %job.title, dir = %dir.display(), "import started");
+        let files = crate::library::audio_files(&dir).await;
         let mut outcome = self
             .staged(id, async {
                 match &how {
@@ -1974,7 +1975,8 @@ impl Jobs {
                 let _ = tokio::fs::remove_dir_all(&dir).await;
                 // Gain, genres and lyrics, off the import path: an album is
                 // playable as soon as it is filed, and these only add to it.
-                self.library.changed_in(&path);
+                let under = self.library.filed_under(path.clone(), files).await;
+                self.library.changed_in(&under);
                 let jobs = self.clone();
                 tokio::spawn(async move {
                     let known = jobs.library.known_artists().await.unwrap_or_else(|e| {
@@ -1996,7 +1998,7 @@ impl Jobs {
                             tracing::warn!(album = %path.display(), error = %e, "could not enrich")
                         }
                     }
-                    jobs.library.changed_in(&path);
+                    jobs.library.changed_in(&under);
                     jobs.reshare.ask();
                 });
             }

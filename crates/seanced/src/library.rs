@@ -527,6 +527,25 @@ fn check_editable(edits: &TagEdits) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// How many music files are under `dir`, at any depth.
+pub async fn audio_files(dir: &Path) -> usize {
+    let mut n = 0;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(mut entries) = tokio::fs::read_dir(&d).await else {
+            continue;
+        };
+        while let Ok(Some(e)) = entries.next_entry().await {
+            match e.file_type().await {
+                Ok(t) if t.is_dir() => stack.push(e.path()),
+                Ok(_) if crate::folders::is_audio_name(&e.file_name().to_string_lossy()) => n += 1,
+                _ => {}
+            }
+        }
+    }
+    n
+}
+
 /// How many reads of the index may run at once.
 const READERS: usize = 4;
 
@@ -588,13 +607,12 @@ impl Library {
         if dirs.is_empty() {
             return self.refresh(index);
         }
-        let mut changes = 0;
         for dir in dirs {
             let dir = Path::new(dir);
             if !dir.starts_with(&self.cfg.directory) {
                 return self.refresh(index);
             }
-            changes += tokio::task::block_in_place(|| -> anyhow::Result<usize> {
+            let changes = tokio::task::block_in_place(|| -> anyhow::Result<usize> {
                 if dir.is_dir() {
                     let r = index.update(dir)?;
                     return Ok(r.added + r.changed + r.removed);
@@ -607,9 +625,11 @@ impl Library {
                 index.forget_all(gone.iter().map(PathBuf::as_path))?;
                 Ok(gone.len())
             })?;
-        }
-        if changes > 0 {
-            self.bump();
+            // For each folder, so an error on a later one leaves no change
+            // unannounced.
+            if changes > 0 {
+                self.bump();
+            }
         }
         Ok(())
     }
@@ -754,16 +774,29 @@ impl Library {
         self.stale.notify_one();
     }
 
-    /// [`Self::changed`] for the album at `dir` alone, without a walk of the
-    /// rest of the library. A disc's folder stands for its album's, whose
-    /// other discs are beside it.
+    /// [`Self::changed`] for the files under `dir` alone, without a walk of
+    /// the rest of the library.
     pub fn changed_in(&self, dir: &Path) {
+        self.stale_dirs.lock().insert(dir.to_path_buf());
+        self.stale.notify_one();
+    }
+
+    /// The folder holding every one of the `files` music files an import
+    /// filed, given the one its first file went to, which is all sift names.
+    /// A path template can give each disc or artist a folder: a disc's stands
+    /// for the album's above it, and otherwise, with files elsewhere, it is
+    /// the whole library.
+    pub async fn filed_under(&self, dir: PathBuf, files: usize) -> PathBuf {
+        if audio_files(&dir).await >= files {
+            return dir;
+        }
         let disc = dir
             .file_name()
             .is_some_and(|n| crate::folders::is_disc(&n.to_string_lossy()));
-        let album = dir.parent().filter(|_| disc).unwrap_or(dir);
-        self.stale_dirs.lock().insert(album.to_path_buf());
-        self.stale.notify_one();
+        match dir.parent() {
+            Some(album) if disc && audio_files(album).await >= files => album.to_path_buf(),
+            _ => self.cfg.directory.clone(),
+        }
     }
 
     /// The writer, after bringing the index up to date for the albums at
@@ -2370,11 +2403,17 @@ mod tests {
 
         file("Artist/Set/CD1");
         file("Artist/Set/CD2");
-        library.changed_in(&root.join("Artist/Set/CD1"));
+        file("Artist/Sides/A");
+        file("Artist/Sides/B");
+        let under = async |dir: &str, files| library.filed_under(root.join(dir), files).await;
+        assert_eq!(under("Artist/Filed", 1).await, root.join("Artist/Filed"));
+        assert_eq!(under("Artist/Set/CD1", 2).await, root.join("Artist/Set"));
+        assert_eq!(under("Artist/Sides/A", 2).await, root, "files elsewhere");
+        library.changed_in(&root.join("Artist/Set"));
         assert_eq!(indexed(&["Artist/Set/CD1", "Artist/Set/CD2"]).await, 4);
 
         library.changed();
-        assert_eq!(indexed(&["Artist/Unannounced"]).await, 5);
+        assert_eq!(indexed(&["Artist/Unannounced"]).await, 7);
         following.abort();
         let _ = std::fs::remove_dir_all(&tmp);
     }
