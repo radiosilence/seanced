@@ -6,7 +6,7 @@
 //! shares see what is in it, and on the same drive, so binning is a rename.
 //! Nothing here deletes a file.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,6 +30,8 @@ pub struct Library {
     writer: Mutex<sift::library::Library>,
     /// Wakes the refresh loop.
     stale: tokio::sync::Notify,
+    /// The folders it is to read again: the root for the whole library.
+    stale_dirs: parking_lot::Mutex<BTreeSet<PathBuf>>,
     /// Bumped whenever the index changes: by a refresh that found changes,
     /// or a change made through the writer.
     generation: AtomicU64,
@@ -525,6 +527,25 @@ fn check_editable(edits: &TagEdits) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// How many music files are under `dir`, at any depth.
+pub async fn audio_files(dir: &Path) -> usize {
+    let mut n = 0;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(mut entries) = tokio::fs::read_dir(&d).await else {
+            continue;
+        };
+        while let Ok(Some(e)) = entries.next_entry().await {
+            match e.file_type().await {
+                Ok(t) if t.is_dir() => stack.push(e.path()),
+                Ok(_) if crate::folders::is_audio_name(&e.file_name().to_string_lossy()) => n += 1,
+                _ => {}
+            }
+        }
+    }
+    n
+}
+
 /// How many reads of the index may run at once.
 const READERS: usize = 4;
 
@@ -541,6 +562,7 @@ impl Library {
                 .collect::<anyhow::Result<_>>()?,
             next_reader: AtomicU64::new(0),
             stale: tokio::sync::Notify::new(),
+            stale_dirs: Default::default(),
             generation: AtomicU64::new(0),
             overview: Mutex::new(None),
             last_overview: parking_lot::Mutex::new(None),
@@ -585,13 +607,12 @@ impl Library {
         if dirs.is_empty() {
             return self.refresh(index);
         }
-        let mut changes = 0;
         for dir in dirs {
             let dir = Path::new(dir);
             if !dir.starts_with(&self.cfg.directory) {
                 return self.refresh(index);
             }
-            changes += tokio::task::block_in_place(|| -> anyhow::Result<usize> {
+            let changes = tokio::task::block_in_place(|| -> anyhow::Result<usize> {
                 if dir.is_dir() {
                     let r = index.update(dir)?;
                     return Ok(r.added + r.changed + r.removed);
@@ -604,24 +625,43 @@ impl Library {
                 index.forget_all(gone.iter().map(PathBuf::as_path))?;
                 Ok(gone.len())
             })?;
-        }
-        if changes > 0 {
-            self.bump();
+            // For each folder, so an error on a later one leaves no change
+            // unannounced.
+            if changes > 0 {
+                self.bump();
+            }
         }
         Ok(())
     }
 
     /// Keep the index following the files: at startup, whenever
-    /// [`Self::changed`] is called, and every so often for changes made
-    /// outside this service. Requests that arrive during a refresh coalesce
-    /// into one more.
+    /// [`Self::changed`] or [`Self::changed_in`] is called, and every so
+    /// often for changes made outside this service. Requests that arrive
+    /// during a refresh coalesce into one more.
     pub async fn follow(&self) {
         const EVERY: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+        // When the whole library is next due a walk, however many albums are
+        // refreshed on their own before then.
+        let mut due = tokio::time::Instant::now();
         loop {
-            {
+            let dirs = std::mem::take(&mut *self.stale_dirs.lock());
+            let mut whole =
+                dirs.contains(&self.cfg.directory) || tokio::time::Instant::now() >= due;
+            if whole || !dirs.is_empty() {
                 let mut index = self.writer.lock().await;
-                if let Err(e) = self.refresh(&mut index) {
-                    tracing::warn!(error = %e, "library index update failed");
+                if !whole {
+                    let dirs: Vec<_> = dirs.iter().map(|d| d.to_string_lossy()).collect();
+                    let dirs: Vec<_> = dirs.iter().map(AsRef::as_ref).collect();
+                    if let Err(e) = self.refresh_in(&mut index, &dirs) {
+                        tracing::warn!(error = %e, "album index update failed; reading the whole library");
+                        whole = true;
+                    }
+                }
+                if whole {
+                    if let Err(e) = self.refresh(&mut index) {
+                        tracing::warn!(error = %e, "library index update failed");
+                    }
+                    due = tokio::time::Instant::now() + EVERY;
                 }
             }
             // Worked out now, so the next look at the library does not wait.
@@ -630,7 +670,7 @@ impl Library {
             }
             tokio::select! {
                 () = self.stale.notified() => {}
-                () = tokio::time::sleep(EVERY) => {}
+                () = tokio::time::sleep_until(due) => {}
             }
         }
     }
@@ -730,7 +770,33 @@ impl Library {
 
     /// The files changed under the index: have it read them again soon.
     pub fn changed(&self) {
+        self.stale_dirs.lock().insert(self.cfg.directory.clone());
         self.stale.notify_one();
+    }
+
+    /// [`Self::changed`] for the files under `dir` alone, without a walk of
+    /// the rest of the library.
+    pub fn changed_in(&self, dir: &Path) {
+        self.stale_dirs.lock().insert(dir.to_path_buf());
+        self.stale.notify_one();
+    }
+
+    /// The folder holding every one of the `files` music files an import
+    /// filed, given the one its first file went to, which is all sift names.
+    /// A path template can give each disc or artist a folder: a disc's stands
+    /// for the album's above it, and otherwise, with files elsewhere, it is
+    /// the whole library.
+    pub async fn filed_under(&self, dir: PathBuf, files: usize) -> PathBuf {
+        if audio_files(&dir).await >= files {
+            return dir;
+        }
+        let disc = dir
+            .file_name()
+            .is_some_and(|n| crate::folders::is_disc(&n.to_string_lossy()));
+        match dir.parent() {
+            Some(album) if disc && audio_files(album).await >= files => album.to_path_buf(),
+            _ => self.cfg.directory.clone(),
+        }
     }
 
     /// The writer, after bringing the index up to date for the albums at
@@ -2278,6 +2344,78 @@ mod tests {
         .iter()
         .map(|a| a.dir.to_string_lossy().into_owned())
         .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_changed_album_is_indexed_without_a_walk_of_the_library() {
+        let tmp = std::env::temp_dir().join(format!("slsk-changed-in-{}", uuid::Uuid::new_v4()));
+        let root = tmp.join("music");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = |dir: &str| {
+            let dir = root.join(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let flac = include_bytes!("../tests/fixtures/silence.flac");
+            std::fs::write(dir.join("01.flac"), flac).unwrap();
+        };
+        let cfg = sift::Config {
+            directory: root.clone(),
+            ..Default::default()
+        };
+        let library = Arc::new(
+            Library::open(
+                &tmp.join("library.db"),
+                Arc::new(sift::Importer::new(cfg)),
+                tmp.join("music-bin"),
+            )
+            .unwrap(),
+        );
+        let indexed = async |want: &[&str]| {
+            tokio::time::timeout(std::time::Duration::from_secs(20), async {
+                loop {
+                    let held: BTreeSet<PathBuf> = library
+                        .read(&[])
+                        .await
+                        .unwrap()
+                        .into_iter()
+                        .map(|a| a.dir.strip_prefix(&root).unwrap().to_path_buf())
+                        .collect();
+                    if want.iter().all(|d| held.contains(Path::new(d))) {
+                        return held.len();
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("indexed")
+        };
+
+        file("Artist/First");
+        let following = tokio::spawn({
+            let library = library.clone();
+            async move { library.follow().await }
+        });
+        assert_eq!(indexed(&["Artist/First"]).await, 1);
+
+        file("Artist/Unannounced");
+        file("Artist/Filed");
+        library.changed_in(&root.join("Artist/Filed"));
+        assert_eq!(indexed(&["Artist/Filed"]).await, 2, "only the album named");
+
+        file("Artist/Set/CD1");
+        file("Artist/Set/CD2");
+        file("Artist/Sides/A");
+        file("Artist/Sides/B");
+        let under = async |dir: &str, files| library.filed_under(root.join(dir), files).await;
+        assert_eq!(under("Artist/Filed", 1).await, root.join("Artist/Filed"));
+        assert_eq!(under("Artist/Set/CD1", 2).await, root.join("Artist/Set"));
+        assert_eq!(under("Artist/Sides/A", 2).await, root, "files elsewhere");
+        library.changed_in(&root.join("Artist/Set"));
+        assert_eq!(indexed(&["Artist/Set/CD1", "Artist/Set/CD2"]).await, 4);
+
+        library.changed();
+        assert_eq!(indexed(&["Artist/Unannounced"]).await, 7);
+        following.abort();
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[tokio::test(flavor = "multi_thread")]

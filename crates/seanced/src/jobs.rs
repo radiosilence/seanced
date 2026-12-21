@@ -33,6 +33,7 @@ use crate::session::Session;
 
 #[cfg(test)]
 mod network_tests;
+mod spaced;
 
 /// Why a job did not land cleanly: a fixed set, so outcomes can be counted
 /// and a cause traced to a fix.
@@ -284,6 +285,10 @@ const STARTUP_GRACE: Duration = Duration::from_secs(3 * 60);
 /// The most a fetch from a URL may download, and the most its zip may
 /// unpack to: well above a hi-res album, well below a full disk.
 const URL_MAX_BYTES: u64 = 8 << 30;
+/// The least time between the share scans imports ask for. Each walks the
+/// whole share and rewrites the probe cache, so a queue of imports shares
+/// them; an album filed just after one is shared by the next.
+const RESHARE_GAP: Duration = Duration::from_secs(10 * 60);
 /// How long a fetch from a URL may go without a byte before it fails.
 const URL_IDLE: Duration = Duration::from_secs(60);
 /// How long a fetch from a URL may take in all.
@@ -311,6 +316,8 @@ pub struct Jobs {
     /// Imports touch the library tree; one at a time keeps two albums from
     /// racing for the same destination.
     import_lock: Mutex<()>,
+    /// Scans the shares for what imports filed, [`RESHARE_GAP`] apart.
+    reshare: spaced::Spaced,
     /// Set once the jobs a previous process left are picked up again.
     resumed: std::sync::atomic::AtomicBool,
     /// Rounds of retrying a job's failed files from the same peer, and when
@@ -379,6 +386,7 @@ impl Jobs {
             spectrograms: cfg.state_dir.join("spectrograms"),
             tagger,
             import_lock: Mutex::new(()),
+            reshare: Default::default(),
             resumed: Default::default(),
             retried: Default::default(),
             closing: Default::default(),
@@ -1049,6 +1057,16 @@ impl Jobs {
     pub fn spawn(self: &Arc<Self>) {
         let jobs = self.clone();
         tokio::spawn(async move {
+            jobs.reshare
+                .run(RESHARE_GAP, || async {
+                    if let Some(engine) = jobs.session.engine() {
+                        engine.rescan().await;
+                    }
+                })
+                .await;
+        });
+        let jobs = self.clone();
+        tokio::spawn(async move {
             loop {
                 tokio::select! {
                     _ = jobs.wake.notified() => {}
@@ -1695,6 +1713,8 @@ impl Jobs {
         if !db::move_status(&self.db, id, &["importing"], "importing", None).await? {
             return Ok(());
         }
+        // An importing job with no stage is one still waiting for the lock.
+        self.set_stage(id, "checking the audio".into(), None, None);
         // Out of incomplete/ and into complete/ first, so what is left for a
         // person to look at is in one findable place whatever happens next.
         // A fresh download replaces what an earlier attempt left there.
@@ -1848,6 +1868,7 @@ impl Jobs {
             db::set_analysis(&self.db, id, &tracks).await?;
         }
         tracing::info!(%id, title = %job.title, dir = %dir.display(), "import started");
+        let files = crate::library::audio_files(&dir).await;
         let mut outcome = self
             .staged(id, async {
                 match &how {
@@ -1954,18 +1975,15 @@ impl Jobs {
                 let _ = tokio::fs::remove_dir_all(&dir).await;
                 // Gain, genres and lyrics, off the import path: an album is
                 // playable as soon as it is filed, and these only add to it.
-                self.library.changed();
-                let (tagger, engine, library) = (
-                    self.tagger.clone(),
-                    self.session.engine().cloned(),
-                    self.library.clone(),
-                );
+                let under = self.library.filed_under(path.clone(), files).await;
+                self.library.changed_in(&under);
+                let jobs = self.clone();
                 tokio::spawn(async move {
-                    let known = library.known_artists().await.unwrap_or_else(|e| {
+                    let known = jobs.library.known_artists().await.unwrap_or_else(|e| {
                         tracing::warn!(error = %e, "could not list the library's artists");
                         Default::default()
                     });
-                    match tagger.enrich(&path, &known).await {
+                    match jobs.tagger.enrich(&path, &known).await {
                         Ok(e) => tracing::info!(
                             album = %path.display(),
                             gain_db = ?e.gain_db,
@@ -1980,10 +1998,8 @@ impl Jobs {
                             tracing::warn!(album = %path.display(), error = %e, "could not enrich")
                         }
                     }
-                    library.changed();
-                    if let Some(engine) = engine {
-                        engine.rescan().await;
-                    }
+                    jobs.library.changed_in(&under);
+                    jobs.reshare.ask();
                 });
             }
             // MusicBrainz is down and Discogs has only releases too far

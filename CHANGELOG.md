@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.43.1
+
+### Changed
+
+- **Less disk IO after imports.** Imports finishing close together share one scan of the shares, at most every ten minutes, where each used to walk the whole share; an album imported on its own is still shared at once. The library index reads only the album just filed rather than the whole library.
+- **Queued imports are told apart.** A job waiting for another import to finish says "queued to file" on its card rather than "filing". In the API it is still `importing`, with a null `stage`.
+
 ## 0.43.0
 
 ### Internal

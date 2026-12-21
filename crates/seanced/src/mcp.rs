@@ -120,7 +120,8 @@ impl ServerHandler for SeancedMcp {
                  album tag, as a store's single comes, is its own album named by its title); it is \
                  refused, with the reason, when they do not describe one album. \
                  `resolveJob`, `importAsIs` and `approveJob` answer at once with the job `importing`; poll `job(id)` \
-                 for how it ends.\n\n\
+                 for how it ends. Albums are filed one at a time: an `importing` job whose `stage` is null is \
+                 waiting its turn, not stuck.\n\n\
                  Working the review queue, when the user asks you to deal with what is waiting: for each job in \
                  `review`, read `jobTracks(id)` (the files' tags) and `compareRelease(id, releaseId)` for the best \
                  candidate (track by track: title and length differences, missing tracks, extra files). A candidate \
