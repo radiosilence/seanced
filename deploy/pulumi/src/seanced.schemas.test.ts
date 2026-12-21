@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SeancedConfSchema, insideMediaRoot } from "./seanced.schemas.ts";
+import { SeancedConfSchema, insideMediaRoot, networkEnv } from "./seanced.schemas.ts";
 
 const base = { mediaRoot: "/mnt/kontent", library: "/mnt/kontent/music", downloads: "/mnt/kontent/slsk" };
 
@@ -23,5 +23,21 @@ describe("SeancedConfSchema", () => {
   it("refuses privileged ports and unknown keys", () => {
     expect(() => SeancedConfSchema.parse({ ...base, listenPort: 80 })).toThrow();
     expect(() => SeancedConfSchema.parse({ ...base, roots: [] })).toThrow();
+  });
+
+  it("passes on only the network limits that are set, zero included", () => {
+    expect(networkEnv(SeancedConfSchema.parse(base))).toEqual([]);
+    expect(
+      networkEnv(SeancedConfSchema.parse({ ...base, network: { maxChildren: 0, peerMaxJobs: 2 } })),
+    ).toEqual([
+      { name: "MAX_CHILDREN", value: "0" },
+      { name: "PEER_MAX_JOBS", value: "2" },
+    ]);
+  });
+
+  it("refuses a network limit the service would not start with", () => {
+    for (const network of [{ maxChildren: -1 }, { maxChildren: 1.5 }, { maxChild: 10 }]) {
+      expect(() => SeancedConfSchema.parse({ ...base, network })).toThrow();
+    }
   });
 });
