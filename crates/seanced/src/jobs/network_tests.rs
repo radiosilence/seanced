@@ -80,6 +80,11 @@ fn config(server: &TestServer, root: &Path, peer_limits: PeerLimits) -> Config {
         searches_per_hour: 0,
         max_inbound_connections: 512,
         max_inbound_per_address: usize::MAX,
+        max_queued_bytes_per_user: 50 << 30,
+        max_queued_files_per_user: 2000,
+        max_search_responders: 64,
+        max_search_results: 300,
+        max_children: 25,
         internal_addr: "127.0.0.1:0".into(),
         metrics_addr: "127.0.0.1:0".into(),
         ui_addr: "127.0.0.1:0".into(),
@@ -207,7 +212,7 @@ async fn a_banned_peer_is_never_a_source() {
     let engine = jobs.session.engine().unwrap().clone();
 
     let job = jobs.from_folder(&album(0), None, Vec::new()).await.unwrap();
-    // As `graphql::set_ban` does: through the database, which a login's own
+    // As `social::bans::set_ban` does: through the database, which a login's own
     // push of the bans reads too, so one landing after this keeps the ban.
     let account = engine.username();
     crate::db::set_ban(&jobs.db, &account, "Sharer", true)
@@ -222,7 +227,7 @@ async fn a_banned_peer_is_never_a_source() {
             .is_err_and(|e| e.to_string().contains("banned")),
         "a banned peer's folder became a job: {refused:?}"
     );
-    let heard = crate::graphql::responses(&engine, "sharer album", 3)
+    let heard = crate::search::responses(&engine, "sharer album", 3)
         .await
         .unwrap();
     assert!(

@@ -77,6 +77,7 @@ The third argument is checked against `SeancedConfSchema`:
 | `listenPort` | `2240` | The peer port, published on the node. Not 2234, the default every other client uses: a laptop running one on the same network would ask the router for the same forward. |
 | `upnp` | `true` | Keep a UPnP forward for `listenPort` on the router. |
 | `uploadSlots`, `uploadLimit`, `downloadLimit` | `500`, `0`, `0` | As `UPLOAD_SLOTS`, `UPLOAD_LIMIT` and `DOWNLOAD_LIMIT`; limits in bytes per second, 0 unlimited. |
+| `network` | the service's defaults | Network limits, each optional: `maxChildren`, `maxSearchResults`, `maxSearchResponders`, `searchesPerHour`, `maxInboundConnections`, `maxInboundPerAddress`, `maxQueuedFilesPerUser`, `maxQueuedBytesPerUser`, `peerMaxJobs`, `peerMaxFiles` and `peerMaxMegabytes`, as the variables of the same names in [docs/configuration.md](../../docs/configuration.md). |
 | `beetsConfig` | none | A beets `config.yaml`, mounted for the importer; the pod restarts when it changes. |
 | `description` | the service's default | The user info peers see. |
 | `banPatterns` | none | As `BAN_PATTERNS`, one pattern per entry. |

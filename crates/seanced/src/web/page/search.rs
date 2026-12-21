@@ -26,7 +26,7 @@ use super::{Body, Page, Tab, View};
 use crate::App;
 use crate::db::{self, SearchTab};
 use crate::folders::{Filter, Folder};
-use crate::graphql;
+use crate::search;
 use crate::web::stream::Shown;
 use crate::web::{Draw, UiState, failed, field, fields, place_url};
 
@@ -120,7 +120,7 @@ impl Page for Search {
             // joined, and the stream draws it as peers answer.
             (Some(t), Some(engine)) => {
                 run(s, t.id, t.query.clone(), t.lossless);
-                let heard = graphql::listen(engine, &t.query, LISTEN).borrow().clone();
+                let heard = search::listen(engine, &t.query, LISTEN).borrow().clone();
                 Some(Results::heard(s, engine, t, &heard, view.shown()).draw())
             }
             _ => None,
@@ -194,7 +194,7 @@ pub(in crate::web) fn run(s: &UiState, id: Uuid, query: String, lossless: bool) 
     let (app, peers) = (s.app.clone(), s.peers.clone());
     tokio::spawn(async move {
         let heard = match app.session.engine().cloned() {
-            Some(engine) => graphql::responses(&engine, &query, LISTEN)
+            Some(engine) => search::responses(&engine, &query, LISTEN)
                 .await
                 .map_err(|e| format!("{e:#}")),
             None => Err("Sign in to Soulseek first.".to_string()),
@@ -373,10 +373,10 @@ impl Results {
         s: &UiState,
         engine: &slsk_engine::Engine,
         tab: &SearchTab,
-        heard: &graphql::Heard,
+        heard: &search::Heard,
         shown: usize,
     ) -> Self {
-        let responses = graphql::unbanned(engine, &heard.responses);
+        let responses = search::unbanned(engine, &heard.responses);
         let mut folders = best(&responses, &tab.query, tab.lossless);
         let found = folders.len();
         folders.truncate(KEEP);
@@ -575,7 +575,7 @@ pub(in crate::web) async fn again(State(s): State<UiState>, Path(id): Path<Uuid>
     if let Err(e) = db::rerun_search_tab(&s.app.db, id).await {
         return failed(&e.into());
     }
-    graphql::forget_answers(&tab.query);
+    search::forget_answers(&tab.query);
     run(&s, id, tab.query, tab.lossless);
     go(&format!("/search?tab={id}"))
 }

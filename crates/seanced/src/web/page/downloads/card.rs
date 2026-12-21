@@ -8,7 +8,7 @@ use koan_kit_web as kit;
 use uuid::Uuid;
 
 use crate::App;
-use crate::graphql::{self, Job};
+use crate::jobs::views::{self, Job};
 use crate::web::{percent, place_url, status_label};
 
 #[derive(Template)]
@@ -139,7 +139,7 @@ impl Card {
     }
 
     /// One file of it.
-    fn file_transfer(&self, f: &graphql::JobFile) -> kit::Transfer<'static> {
+    fn file_transfer(&self, f: &views::JobFile) -> kit::Transfer<'static> {
         kit::Transfer::new(f.bytes, f.size)
             .rate(f.bytes_per_sec, f.measured_at.timestamp_millis())
             .label(format!("{} downloading", f.name))
@@ -182,7 +182,7 @@ impl Card {
         status_label(&self.j.status)
     }
 
-    fn file_progress(&self, f: &graphql::JobFile) -> String {
+    fn file_progress(&self, f: &views::JobFile) -> String {
         if let Some(e) = &f.error {
             return format!("{} · {e}", f.state);
         }

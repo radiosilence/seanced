@@ -9,7 +9,7 @@ use koan_kit_web as kit;
 
 use super::{Body, Page, Tab};
 use crate::App;
-use crate::graphql::BanPattern;
+use crate::social::bans::BanPattern;
 use crate::web::peer::PeerQuery;
 use crate::web::{Draw, UiState, failed, field, fields, signals};
 
@@ -46,7 +46,7 @@ impl List {
         let result = async {
             let engine = app.session.require()?;
             let bans = crate::db::bans(&app.db, &engine.username()).await?;
-            anyhow::Ok((bans, crate::graphql::ban_patterns(app).await?))
+            anyhow::Ok((bans, crate::social::bans::ban_patterns(app).await?))
         }
         .await;
         match result {
@@ -69,8 +69,8 @@ async fn set(s: &UiState, user: &str, banned: bool) -> Response {
     if user.is_empty() {
         return failed(&anyhow::anyhow!("Say who."));
     }
-    if let Err(e) = crate::graphql::set_ban(&s.app, user, banned).await {
-        return failed(&anyhow::anyhow!("{}", e.message));
+    if let Err(e) = crate::social::bans::set_ban(&s.app, user, banned).await {
+        return failed(&e);
     }
     let said = if banned {
         format!("Banned {user}")
@@ -104,8 +104,8 @@ pub(in crate::web) struct PatternQuery {
 }
 
 async fn set_pattern(s: &UiState, pattern: &str, banned: bool) -> Response {
-    if let Err(e) = crate::graphql::set_ban_pattern(&s.app, pattern, banned).await {
-        return failed(&anyhow::anyhow!("{}", e.message));
+    if let Err(e) = crate::social::bans::set_ban_pattern(&s.app, pattern, banned).await {
+        return failed(&e);
     }
     let said = if banned {
         format!("Banning names matching {}", pattern.trim())

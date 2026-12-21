@@ -49,6 +49,14 @@
       {{ limits_form.submit(kit::Button::primary("Save")) }}
     </form>
     <p class="text-meta text-muted">Now: {{ slots }} slots, up {{ self.rate(up_kb) }}, down {{ self.rate(down_kb) }}. 0 is unlimited. These hold until the service restarts, which returns to the deployment's settings.</p>
+    <h2 class="section-title">Network limits</h2>
+    <p class="text-meta text-muted">Set these values in the deployment environment and restart the service to apply them.</p>
+    <p>Distributed search children (MAX_CHILDREN): {{ limits.max_children }}. Each child receives a copy of every relayed search. Start with 25 on a stable connection. Set 0 to decline children.</p>
+    <p>Search replies: {{ limits.max_search_results }} results per request (MAX_SEARCH_RESULTS), {{ limits.max_search_responders }} simultaneous replies (MAX_SEARCH_RESPONDERS). Larger replies share bandwidth with uploads. Excess requests are dropped.</p>
+    <p>Outgoing searches per hour (SEARCHES_PER_HOUR): {{ limits.searches_per_hour }}. Zero removes the hourly budget. Searches reach thousands of peers and floods can trigger a server ban. Keep the budget low for automated searches.</p>
+    <p>Inbound connections: {{ limits.max_inbound_connections }} total (MAX_INBOUND_CONNECTIONS), {{ limits.max_inbound_per_address }} per address (MAX_INBOUND_PER_ADDRESS). Raise the address limit if a proxy gives all peers one address.</p>
+    <p>Upload queue per user: {{ limits.max_queued_files_per_user }} files (MAX_QUEUED_FILES_PER_USER), {{ limits.max_queued_bytes_per_user }} bytes (MAX_QUEUED_BYTES_PER_USER). Allow enough room for a complete album.</p>
+    <p>Requests to each peer: {{ limits.peer_limits.jobs }} jobs, {{ limits.peer_limits.files }} files, {{ limits.peer_limits.bytes }} bytes. Keep these below the peer’s queue limits. A larger job runs alone.</p>
     <h2 class="section-title">Interests</h2>
     <p class="text-meta text-muted">What you like and dislike drives the server's recommendations and similar users.</p>
     {% let interest = kit::Form::post("/settings/interest") %}

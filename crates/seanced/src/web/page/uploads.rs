@@ -9,7 +9,7 @@ use slsk_engine::slsk_proto::RawStr;
 
 use super::{Body, Page, Tab, View};
 use crate::App;
-use crate::graphql::Transfer;
+use crate::jobs::views::Transfer;
 use crate::web::{Draw, MOST, UiState, place_url};
 
 pub(in crate::web) struct Uploads;

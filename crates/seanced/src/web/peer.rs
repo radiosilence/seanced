@@ -186,8 +186,8 @@ pub(super) async fn unban(State(s): State<UiState>, Query(p): Query<PeerQuery>) 
 /// They are found by the key they carry rather than an id, since one peer's
 /// button can appear many times.
 async fn set(s: &UiState, username: &str, banned: bool) -> Response {
-    if let Err(e) = crate::graphql::set_ban(&s.app, username, banned).await {
-        return failed(&anyhow::anyhow!("{}", e.message));
+    if let Err(e) = crate::social::bans::set_ban(&s.app, username, banned).await {
+        return failed(&e);
     }
     if !banned
         && let Some(pattern) = s

@@ -18,6 +18,7 @@ mod jobs;
 mod library;
 mod live;
 mod mcp;
+mod search;
 mod session;
 mod social;
 mod uploads_log;

@@ -2,7 +2,7 @@ import * as k8s from "@pulumi/kubernetes";
 import * as pulumi from "@pulumi/pulumi";
 import * as z from "zod";
 import type { Deployed } from "./contract.ts";
-import { SeancedConfSchema, insideMediaRoot } from "./seanced.schemas.ts";
+import { SeancedConfSchema, insideMediaRoot, networkEnv } from "./seanced.schemas.ts";
 import { VERSIONS } from "./versions.ts";
 
 /**
@@ -359,6 +359,7 @@ export function createSeanced(
                   { name: "UPLOAD_SLOTS", value: String(conf.uploadSlots) },
                   { name: "UPLOAD_LIMIT", value: String(conf.uploadLimit) },
                   { name: "DOWNLOAD_LIMIT", value: String(conf.downloadLimit) },
+                  ...networkEnv(conf),
                   { name: "UI_ADDR", value: `0.0.0.0:${UI_PORT}` },
                   { name: "INTERNAL_ADDR", value: `0.0.0.0:${INTERNAL_PORT}` },
                   { name: "METRICS_ADDR", value: `0.0.0.0:${METRICS_PORT}` },
