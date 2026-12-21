@@ -1,0 +1,1 @@
+- **Queued imports are told apart.** A job waiting for another import to finish says "queued to file" on its card rather than "filing". In the API it is still `importing`, with a null `stage`.

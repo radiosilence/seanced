@@ -1,0 +1,1 @@
+- **Less disk IO after imports.** Imports finishing close together share one scan of the shares, at most every ten minutes, where each used to walk the whole share; an album imported on its own is still shared at once. The library index reads only the album just filed rather than the whole library.
