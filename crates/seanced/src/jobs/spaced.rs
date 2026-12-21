@@ -18,7 +18,11 @@ impl Spaced {
     }
 
     /// Never returns. One caller at a time.
-    pub(super) async fn run(&self, gap: Duration, mut work: impl AsyncFnMut()) {
+    pub(super) async fn run<F: Future<Output = ()>>(
+        &self,
+        gap: Duration,
+        mut work: impl FnMut() -> F,
+    ) {
         loop {
             self.asked.notified().await;
             work().await;
@@ -40,9 +44,9 @@ mod tests {
         let spaced = Spaced::default();
         let start = Instant::now();
         let mut began = Vec::new();
-        let run = spaced.run(GAP, async || {
+        let run = spaced.run(GAP, || {
             began.push(start.elapsed().as_secs());
-            sleep(WORK).await;
+            sleep(WORK)
         });
         let ask = async {
             for at in asks {

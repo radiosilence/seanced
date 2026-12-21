@@ -1058,7 +1058,7 @@ impl Jobs {
         let jobs = self.clone();
         tokio::spawn(async move {
             jobs.reshare
-                .run(RESHARE_GAP, async || {
+                .run(RESHARE_GAP, || async {
                     if let Some(engine) = jobs.session.engine() {
                         engine.rescan().await;
                     }
