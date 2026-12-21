@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.44.0
+
+### Changed
+
+- **Network limits.** The service accepts 25 distributed search children by default. Settings lists the deployment limits for search replies, connections, and upload queues, and the Pulumi package sets them under `network`; `maxChildren: 10` restores the previous limit.
+
+### Internal
+
+- **Shared job views.** The web UI and GraphQL now read transfer progress and apply bans through the same service modules, keeping schema changes local to the API.
+
 ## 0.43.1
 
 ### Changed
