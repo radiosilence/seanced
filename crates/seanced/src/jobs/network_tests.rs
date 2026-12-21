@@ -250,3 +250,33 @@ async fn a_banned_peer_is_never_a_source() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn imports_close_together_share_a_scan() {
+    let root = std::env::temp_dir().join(format!("slsk-reshare-{}", uuid::Uuid::new_v4()));
+    let server = TestServer::start().await;
+    let jobs = jobs(config(&server, &root, PeerLimits::default()), &root).await;
+    let engine = jobs.session.engine().unwrap().clone();
+    // Not audio, so one pass indexes it.
+    let file = |name: &str| std::fs::write(root.join("share").join(name), "x").unwrap();
+
+    file("first.txt");
+    jobs.reshare.ask();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while engine.share_counts().1 != 1 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("a lone import is shared at once");
+
+    file("second.txt");
+    jobs.reshare.ask();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(engine.share_counts().1, 1, "the next scan waits its gap");
+
+    // Asked for by a person, it does not wait.
+    engine.rescan().await;
+    assert_eq!(engine.share_counts().1, 2);
+    let _ = std::fs::remove_dir_all(&root);
+}

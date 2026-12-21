@@ -87,7 +87,17 @@ searching MusicBrainz, comparing candidates, a wait on MusicBrainz with its reas
 Discogs, cover art, writing tags and moving into the library, with the
 MusicBrainz requests it has made and the budget the service last reported.
 GraphQL gives the same on `Job` (`stage`, `stageSince`, `stageUntil`,
-`musicbrainzRequests`).
+`musicbrainzRequests`). Albums are filed one at a time: one waiting behind
+another is `importing` too, but its card says "queued to file" and its `stage`
+is null.
+
+A filed album is in the library at once, and ReplayGain, genres, lyrics and
+artist credits are added to it afterwards. The shares are then scanned so
+peers can find it. A scan walks everything shared, so those that imports ask
+for are at least ten minutes apart: an album imported on its own is shared
+straight away, and one from a busy queue within about ten minutes, along with
+the others filed meanwhile. Rescan shares on the Settings page, or
+`rescanShares`, does not wait.
 
 ## Discogs
 
