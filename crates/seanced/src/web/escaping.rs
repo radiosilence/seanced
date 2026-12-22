@@ -157,22 +157,22 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     let browse_url = format!("/browse?username={}", enc(PEER));
     let chat_url = format!("/chat?kind=pm&name={}", enc(PEER));
     let profile_url = format!("/profile?username={}", enc(PEER));
-    // Each page, whether its body must show the hostile text, and its stream.
+    // Each page, whether its body must show the hostile text, and its stream: an askamastar page's is its own address.
     let pages: Vec<(&str, bool, &str)> = vec![
         ("/", true, "/stream/downloads"),
         (&job_url, true, "/stream/job"),
         (&search_url, true, "/stream/search"),
         ("/uploads", false, "/stream/uploads"),
         ("/activity", false, "/stream/activity"),
-        ("/wishlist", true, "/stream/wishlist"),
+        ("/wishlist", true, "/wishlist"),
         (&library_url, true, "/stream/library"),
         (&browse_url, false, "/stream/browse"),
         (&chat_url, true, "/stream/chat"),
         ("/profile", true, "/stream/profile"),
         (&profile_url, false, "/stream/profile"),
         ("/bans", true, "/stream/bans"),
-        ("/settings", true, "/stream/settings"),
-        ("/triage", false, "/stream/triage"),
+        ("/settings", true, "/settings"),
+        ("/triage", false, "/triage"),
     ];
     let guard = Guard::new(&[HOSTILE, PEER])
         .templates(concat!(env!("CARGO_MANIFEST_DIR"), "/templates"))
@@ -203,8 +203,17 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         } else {
             2
         };
-        let (status, text) =
-            get(&router, &stream(live, url), true, Duration::from_secs(wait)).await;
+        let wait = Duration::from_secs(wait);
+        let (status, text) = if live == url {
+            let request = axum::http::Request::get(*url)
+                .header("datastar-request", "true")
+                .header("last-event-id", "none")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            askama_datastar::escaping::send(&router, request, wait).await
+        } else {
+            get(&router, &stream(live, url), true, wait).await
+        };
         check(live, status, &text);
         streamed.push_str(&text);
     }

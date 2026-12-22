@@ -18,7 +18,7 @@ pub enum Topic {
     Jobs = 0,
     /// Uploads recorded as sent.
     Uploads = 1,
-    /// Private messages and the wishlist.
+    /// Private messages, the wishlist and this account's interests.
     Social = 2,
     /// Search tabs.
     Search = 3,
@@ -138,8 +138,8 @@ impl<T> Drop for Writing<'_, T> {
 }
 
 /// The topic a write to `table` changes, if a page shows it. SQLite reports
-/// no writes to `WITHOUT ROWID` tables, so `job_files` is noted by the
-/// functions that write it ([`note`]).
+/// no writes to `WITHOUT ROWID` tables, so `job_files` and `interests` are
+/// noted by the functions that write them ([`note`]).
 pub fn of_table(table: &str) -> Option<Topic> {
     Some(match table {
         "jobs" | "job_events" => Topic::Jobs,

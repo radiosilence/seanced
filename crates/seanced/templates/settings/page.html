@@ -1,1 +1,84 @@
-{{ panel }}
+{% extends "frame.html" %}
+{% block main %}
+<div id="settings" class="grid min-w-0 gap-3 *:min-w-0">
+  {% if !panel.connected %}<p class="text-meta text-muted">Sign in to Soulseek first.</p>{% else %}
+    <h2 class="section-title">Shares</h2>
+    <p class="text-meta text-muted">{{ panel.files }} files in {{ panel.folders }} folders.</p>
+    <div class="mt-2.5 flex flex-wrap items-center gap-2">
+      <form{{ Rescan::at().form() }}>{{ kit::Button::bordered("Rescan shares").submit() }}</form>
+      {{ kit::Button::bordered("Reconnect").post("/reconnect") }}
+    </div>
+    <h2 class="section-title">Uploads</h2>
+    <form{{ Slots::at().form() }} class="my-1.5 flex flex-wrap items-end gap-2">
+      {{
+          kit::Field::new(
+              "upload slots",
+              kit::Input::number(Slots::SLOTS)
+                  .value(panel.slots)
+                  .min(1)
+                  .required()
+                  .attr("inputmode", "numeric")
+                  .short(),
+          )
+      }}
+      {{ kit::Button::primary("Save").submit() }}
+    </form>
+    <form{{ Limits::at().form() }} class="my-1.5 flex flex-wrap items-end gap-2">
+      {{
+          kit::Field::new(
+              "upload KB/s",
+              kit::Input::number(Limits::UP)
+                  .value(panel.up_kb)
+                  .min(0)
+                  .required()
+                  .attr("inputmode", "numeric")
+                  .short(),
+          )
+      }}
+      {{
+          kit::Field::new(
+              "download KB/s",
+              kit::Input::number(Limits::DOWN)
+                  .value(panel.down_kb)
+                  .min(0)
+                  .required()
+                  .attr("inputmode", "numeric")
+                  .short(),
+          )
+      }}
+      {{ kit::Button::primary("Save").submit() }}
+    </form>
+    <p class="text-meta text-muted">Now: {{ panel.slots }} slots, up {{ panel.rate(panel.up_kb) }}, down {{ panel.rate(panel.down_kb) }}. 0 is unlimited. These hold until the service restarts, which returns to the deployment's settings.</p>
+    <h2 class="section-title">Network limits</h2>
+    <p class="text-meta text-muted">Set these values in the deployment environment and restart the service to apply them.</p>
+    <p>Distributed search children (MAX_CHILDREN): {{ panel.limits.max_children }}. Each child receives a copy of every relayed search. Start with 25 on a stable connection. Set 0 to decline children.</p>
+    <p>Search replies: {{ panel.limits.max_search_results }} results per request (MAX_SEARCH_RESULTS), {{ panel.limits.max_search_responders }} simultaneous replies (MAX_SEARCH_RESPONDERS). Larger replies share bandwidth with uploads. Excess requests are dropped.</p>
+    <p>Outgoing searches per hour (SEARCHES_PER_HOUR): {{ panel.limits.searches_per_hour }}. Zero removes the hourly budget. Searches reach thousands of peers and floods can trigger a server ban. Keep the budget low for automated searches.</p>
+    <p>Inbound connections: {{ panel.limits.max_inbound_connections }} total (MAX_INBOUND_CONNECTIONS), {{ panel.limits.max_inbound_per_address }} per address (MAX_INBOUND_PER_ADDRESS). Raise the address limit if a proxy gives all peers one address.</p>
+    <p>Upload queue per user: {{ panel.limits.max_queued_files_per_user }} files (MAX_QUEUED_FILES_PER_USER), {{ panel.limits.max_queued_bytes_per_user }} bytes (MAX_QUEUED_BYTES_PER_USER). Allow enough room for a complete album.</p>
+    <p>Requests to each peer: {{ panel.limits.peer_limits.jobs }} jobs, {{ panel.limits.peer_limits.files }} files, {{ panel.limits.peer_limits.bytes }} bytes. Keep these below the peer’s queue limits. A larger job runs alone.</p>
+    <h2 class="section-title">Interests</h2>
+    <p class="text-meta text-muted">What you like and dislike drives the server's recommendations and similar users.</p>
+    <form{{ Interest::at().form() }} class="my-1.5 flex flex-wrap items-center gap-2">
+      {{
+          kit::Input::text(Interest::ITEM)
+              .label("Interest")
+              .placeholder("dub techno")
+              .autocomplete("off")
+              .required()
+              .class("flex-[1_1_12em]")
+      }}
+      {{ kit::Button::bordered("Like").named(Interest::LIKED, "true").submit() }}
+      {{ kit::Button::quiet("Dislike").named(Interest::LIKED, "false").submit() }}
+    </form>
+    <ul class="rows">
+      {% for i in panel.interests %}
+        <li><span class="min-w-0 flex-[1_1_60%] truncate">{{ i.0 }}</span>{% if i.1 %}{{ kit::Status::ok("like") }}{% else %}{{ kit::Status::bad("dislike") }}{% endif %}<span class="flex-1 max-sm:hidden"></span><form{{ Forget::at(i.0).form() }}>{{ kit::Button::quiet("Forget").submit() }}</form></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  <h2 class="section-title">Matching</h2>
+  {% if panel.discogs %}<p class="text-meta text-muted">MusicBrainz and Discogs searched together, closest release first. A release from either can be pasted on a job in review or a library album, by id (<code>discogs:123</code>) or link.</p>{% else %}<p class="text-meta text-muted">MusicBrainz only. Setting <code>DISCOGS_TOKEN</code> to a Discogs personal access token adds Discogs, searched beside MusicBrainz for every import.</p>{% endif %}
+  {% if panel.acoustid %}<p class="text-meta text-muted">Folders no release matches strongly are identified by their audio on AcoustID.</p>{% else %}<p class="text-meta text-muted">Setting <code>ACOUSTID_CLIENT</code> to an AcoustID application key identifies folders no release matches strongly by their audio.</p>{% endif %}
+</div>
+{% endblock %}

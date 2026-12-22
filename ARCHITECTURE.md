@@ -48,6 +48,7 @@ crates/seanced/src/web/stream.rs     the Live shape and serve
 crates/seanced/src/web/stream/<tab>.rs one module per page that has live parts
 crates/seanced/src/web/peer.rs       the Ban button every page naming a peer shows
 crates/seanced/templates/layout.html and layout/   the document and its regions
+crates/seanced/templates/frame.html                the document of the pages on askamastar
 crates/seanced/templates/<tab>/page.html           each tab's body
 crates/seanced/templates/<tab>/<fragment>.html     the regions it sends again
 ```
@@ -56,6 +57,35 @@ A tab's module, its stream and its templates carry the name the nav shows:
 Downloads is `page/downloads.rs`, `stream/downloads.rs` and
 `templates/downloads/`. A page under a tab, such as a job's, is a submodule of
 the tab (`page/downloads/job.rs`).
+
+### Pages on askamastar
+
+The pages are moving to [askamastar](https://github.com/radiosilence/askamastar)
+one at a time ([#399](https://github.com/radiosilence/seanced/issues/399)).
+Triage, Wishlist and Settings are on it; the sections after this one describe
+the others. A link between the two kinds loads whole, and both share the status
+line, the nav and the session layer.
+
+On askamastar a page's address is a struct (`#[get("/wishlist")]`), `load` reads
+what the page shows into a `#[view]`, and `changes` says when to read it again.
+There is no stream module, no patch and no signal: a page follows its own
+address, is drawn whole at each change, and is sent the elements that differ by
+their `id`, so a row that can come, go or change needs one (`wish-<id>`).
+`layout::changes` wakes a page for the `live` topics it names and for what the
+status line and nav show. Its template extends `frame.html`, whose `#kept`
+element holds what belongs to the browser: the question being asked, the flash
+and the server's clock.
+
+An action is a struct too (`#[post("/wishlist/add")]`), registered with
+`.handle()`. It redirects to the page, which shows the change, and answers with
+an error flash when it fails. It works without scripts and checks for itself
+that the POST came from this site, so it is merged outside
+`require_datastar_on_post`. An open page shows a change only if something
+announces it: a write to a table `live::of_table` lists, a `live::note` for a
+table SQLite does not report, or the engine's `changed`.
+
+What askamastar cannot express is fixed there, on its `seanced` branch, which
+`Cargo.toml` follows and `Cargo.lock` pins.
 
 ### The route table
 
@@ -76,12 +106,12 @@ is refused, which stops cross-site forgery) and the session layer.
 Every page implements `page::Page`:
 
 ```rust
-impl Page for Wishlist {
-    const TAB: Tab = Tab::Wishlist;               // the nav entry it is shown under
-    const STREAM: &'static str = "/stream/wishlist"; // the stream it holds open
+impl Page for Bans {
+    const TAB: Tab = Tab::Bans;                   // the nav entry it is shown under
+    const STREAM: &'static str = "/stream/bans";  // the stream it holds open
     type Args = ();                               // what it reads from the request
     async fn body(s: &UiState, (): ()) -> anyhow::Result<Body> {
-        Ok(Body::of(&WishlistPage { list: Wishes::of(&s.app).await.draw() }))
+        Ok(Body::of(&BansPage { list: List::of(&s.app).await.draw() }))
     }
 }
 ```
@@ -113,8 +143,8 @@ a shared link, back and forward all draw exactly what the address names.
 Every live stream implements `stream::Live`:
 
 ```rust
-impl Live for Wishlist {
-    const TAB: Tab = Tab::Wishlist;
+impl Live for Uploads {
+    const TAB: Tab = Tab::Uploads;
     async fn open(s: &UiState, shown: Shown) -> Self { … }       // from the page's signals
     async fn draw(&mut self, s: &UiState, c: &Changed) -> Vec<Event> { … }
     fn wakes(&self) -> Option<BoxStream<'static, ()>> { … }  // optional: changes of its own
@@ -183,8 +213,8 @@ An action changes something and answers with as little as it can:
 - When the page's stream draws what changed, the action answers with a flash
   or nothing, and closes the page's question (`kit::Confirm::close`) if one
   was asked. The change arriving is the confirmation. Downloads, search tabs,
-  the wishlist, chat and uploads work this way.
-- When nothing streams the region (bans, settings), the action answers with
+  chat and uploads work this way.
+- When nothing streams the region (bans), the action answers with
   the region it changed.
 - When the action moves the page (opening a conversation, leaving a room), it
   answers with the page it leads to (`page::shown`).
@@ -226,7 +256,7 @@ where the server sends a region again, declared once in its template:
 | Search | `search-tabs`, `results`, each result's `r-<id>` and its peer status `peer-<id>` |
 | Uploads | `uploads-peers`, `uploads-history` |
 | Activity | `activity-feed`, `activity-trends` |
-| Wishlist, Bans, Settings | `wishlist`, `bans`, `settings` |
+| Bans | `bans` |
 | Library | `library`, `lib-rows`, `lib-more`, `lib-run`, `lib-run-head`, `lib-run-rows`, `lib-preview`, each open album's slot and its `-artinfo`, `-retag`, `-edit`, `-preview` |
 | Browse, Profile | `browse`, `profile` |
 | Chat | `chat`, `lines`, `rooms` |

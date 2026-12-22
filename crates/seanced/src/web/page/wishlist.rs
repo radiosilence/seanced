@@ -1,35 +1,56 @@
 //! The Wishlist tab: searches repeated on the server's interval until
 //! something turns up, and the album each became.
 
-use askama::Template;
-use askama_datastar::Html;
-use axum::extract::{Path, State};
-use axum::response::Response;
+use askamastar::{Address as _, Changes, Page, get, post, view};
+use axum::extract::State;
+use axum::response::{Redirect, Response, Result};
 use koan_kit_web as kit;
 use uuid::Uuid;
 
-use super::{Body, Page, Tab};
+use super::Tab;
 use crate::App;
+use crate::live::Topic;
 use crate::social::Wish;
-use crate::web::{Draw, UiState, failed, signals};
+use crate::web::layout::{Frame, changes};
+use crate::web::{UiState, failed};
 
+#[get("/wishlist")]
 pub(in crate::web) struct Wishlist;
 
-#[derive(Template)]
-#[template(path = "wishlist/page.html")]
-struct WishlistPage {
-    list: Html,
+#[post("/wishlist/add")]
+pub(in crate::web) struct Add {
+    q: String,
+    // A box left unticked is not sent.
+    #[default(false)]
+    lossless: bool,
+    #[default(false)]
+    grab: bool,
+}
+
+#[post("/wishlist/{id}/remove")]
+pub(in crate::web) struct Remove {
+    id: Uuid,
+}
+
+#[view("wishlist/page.html")]
+pub(in crate::web) struct WishlistView {
+    frame: Frame,
+    wishes: Wishes,
 }
 
 impl Page for Wishlist {
-    const TAB: Tab = Tab::Wishlist;
-    const STREAM: &'static str = "/stream/wishlist";
-    type Args = ();
+    type Cx = State<UiState>;
+    type View = WishlistView;
 
-    async fn body(s: &UiState, (): ()) -> anyhow::Result<Body> {
-        Ok(Body::of(&WishlistPage {
-            list: Wishes::of(&s.app).await.draw(),
-        }))
+    async fn load(&self, s: &State<UiState>) -> Result<WishlistView> {
+        Ok(WishlistView {
+            frame: Frame::of(&s.app, Tab::Wishlist).await,
+            wishes: Wishes::of(&s.app).await,
+        })
+    }
+
+    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
+        Some(changes(s, &[Topic::Social, Topic::Jobs]))
     }
 }
 
@@ -39,9 +60,7 @@ struct Row {
     job: Option<(String, String)>,
 }
 
-#[derive(Template)]
-#[template(path = "wishlist/list.html")]
-pub(in crate::web) struct Wishes {
+struct Wishes {
     rows: Vec<Row>,
     error: Option<String>,
     /// The wish searched next, by its id, and when (ms since the epoch).
@@ -49,7 +68,7 @@ pub(in crate::web) struct Wishes {
 }
 
 impl Wishes {
-    pub(in crate::web) async fn of(app: &App) -> Self {
+    async fn of(app: &App) -> Self {
         let wishes = match app.social.wishes().await {
             Ok(w) => w,
             Err(e) => {
@@ -98,36 +117,26 @@ impl Wishes {
     }
 }
 
-#[derive(serde::Deserialize)]
-pub(in crate::web) struct AddForm {
-    q: String,
-    #[serde(default)]
-    lossless: bool,
-    #[serde(default)]
-    grab: bool,
-}
-
-/// A wish added; the form is emptied and the stream draws it.
 pub(in crate::web) async fn add(
     State(s): State<UiState>,
-    axum::Form(f): axum::Form<AddForm>,
-) -> Response {
-    let q = f.q.trim();
+    Add { q, lossless, grab }: Add,
+) -> Result<Redirect, Response> {
+    let q = q.trim();
     if q.is_empty() {
-        return failed(&anyhow::anyhow!("Say what to look for."));
+        return Err(failed(&anyhow::anyhow!("Say what to look for.")));
     }
-    match s.app.social.add_wish(q, f.lossless, f.grab).await {
-        Ok(_) => askama_datastar::events([
-            kit::Flash::ok(format!("Wished for {q}")).patch().into(),
-            signals(serde_json::json!({ "_wishq": "" })),
-        ]),
-        Err(e) => failed(&e),
+    match s.app.social.add_wish(q, lossless, grab).await {
+        Ok(_) => Ok(Wishlist::at().redirect()),
+        Err(e) => Err(failed(&e)),
     }
 }
 
-pub(in crate::web) async fn remove(State(s): State<UiState>, Path(id): Path<Uuid>) -> Response {
+pub(in crate::web) async fn remove(
+    State(s): State<UiState>,
+    Remove { id }: Remove,
+) -> Result<Redirect, Response> {
     match s.app.social.remove_wish(id).await {
-        Ok(()) => askama_datastar::events([kit::Flash::region().patch().into()]),
-        Err(e) => failed(&e),
+        Ok(()) => Ok(Wishlist::at().redirect()),
+        Err(e) => Err(failed(&e)),
     }
 }

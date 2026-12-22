@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use askama::Template;
 use askama_datastar::{Asset, Csp, ElementPatchMode, Html, PatchSignals, SecurityHeaders};
+use askamastar::RouterExt as _;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::Request;
@@ -42,6 +43,8 @@ mod peer;
 mod stream;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod typed;
 
 #[derive(Clone)]
 pub struct UiState {
@@ -100,7 +103,6 @@ fn routes(state: UiState) -> Router {
         .route("/search", get(page::serve::<Search>))
         .route("/uploads", get(page::serve::<Uploads>))
         .route("/activity", get(page::serve::<Activity>))
-        .route("/wishlist", get(page::serve::<Wishlist>))
         .route("/library", get(page::serve::<Library>))
         .route("/browse", get(page::serve::<Browse>))
         .route("/chat", get(page::serve::<Chat>))
@@ -111,8 +113,9 @@ fn routes(state: UiState) -> Router {
                 .layer(DefaultBodyLimit::max(profile::MAX_UPLOAD)),
         )
         .route("/bans", get(page::serve::<Bans>))
-        .route("/settings", get(page::serve::<Settings>))
-        .route("/triage", get(page::serve::<Triage>));
+        .page::<Settings>()
+        .page::<Triage>()
+        .page::<Wishlist>();
     let streams = Router::new()
         .route(
             "/stream/downloads",
@@ -132,10 +135,6 @@ fn routes(state: UiState) -> Router {
             get(stream::serve::<stream::activity::Activity>),
         )
         .route(
-            "/stream/wishlist",
-            get(stream::serve::<stream::wishlist::Wishlist>),
-        )
-        .route(
             "/stream/library",
             get(stream::serve::<stream::library::Library>),
         )
@@ -151,14 +150,6 @@ fn routes(state: UiState) -> Router {
         .route(
             "/stream/bans",
             get(stream::serve::<Quiet<{ tab(page::Tab::Bans) }>>),
-        )
-        .route(
-            "/stream/settings",
-            get(stream::serve::<Quiet<{ tab(page::Tab::Settings) }>>),
-        )
-        .route(
-            "/stream/triage",
-            get(stream::serve::<Quiet<{ tab(page::Tab::Triage) }>>),
         );
     let actions = Router::new()
         // The status line and every page's peers.
@@ -187,9 +178,6 @@ fn routes(state: UiState) -> Router {
         .route("/jobs/{id}/compare/{release}", get(downloads::compare))
         // Uploads
         .route("/uploads/cancel", post(uploads::cancel))
-        // Wishlist
-        .route("/wishlist/add", post(wishlist::add))
-        .route("/wishlist/{id}/remove", post(wishlist::remove))
         // Library
         .route("/library/more", post(library::more))
         .route("/library/album", get(library::album))
@@ -231,18 +219,24 @@ fn routes(state: UiState) -> Router {
         .route("/bans/add", post(bans::ban))
         .route("/bans/remove", post(bans::unban))
         .route("/bans/patterns/add", post(bans::ban_pattern))
-        .route("/bans/patterns/remove", post(bans::unban_pattern))
-        // Settings
-        .route("/settings/slots", post(settings::slots))
-        .route("/settings/limits", post(settings::limits))
-        .route("/settings/rescan", post(settings::rescan))
-        .route("/settings/interest", post(settings::interest));
+        .route("/bans/patterns/remove", post(bans::unban_pattern));
+    // Each checks where a POST came from itself, and works without scripts, so the layer that wants Datastar's header is
+    // not for them.
+    let typed = Router::new()
+        .handle(wishlist::add)
+        .handle(wishlist::remove)
+        .handle(settings::slots)
+        .handle(settings::limits)
+        .handle(settings::rescan)
+        .handle(settings::interest)
+        .handle(settings::forget);
     let protected = pages
         .merge(streams)
         .merge(actions)
         .layer(axum::middleware::from_fn(
             askama_datastar::require_datastar_on_post,
         ))
+        .merge(typed)
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::auth::extract::require_session,
@@ -252,6 +246,7 @@ fn routes(state: UiState) -> Router {
         .merge(crate::auth::routes::router(state.sessions.clone()))
         .route("/healthz", get(|| async { "ok" }))
         .route("/assets/datastar.js", get(askama_datastar::script::serve))
+        .datastar()
         .route("/assets/app.css", get(APP_CSS.serve()))
         .route("/assets/geist-mono.woff2", get(kit::font::serve))
         // Public like the other assets: a browser asks for the icon before anyone signs in.

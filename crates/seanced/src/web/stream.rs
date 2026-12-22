@@ -39,7 +39,6 @@ pub(super) mod library;
 pub(super) mod profile;
 pub(super) mod search;
 pub(super) mod uploads;
-pub(super) mod wishlist;
 
 /// A page's live stream.
 pub(super) trait Live: Sized + Send + 'static {

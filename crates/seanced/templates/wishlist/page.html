@@ -1,19 +1,38 @@
+{% extends "frame.html" %}
+{% block main %}
 <div class="grid min-w-0 gap-3 *:min-w-0">
-  {% let wish = kit::Form::post("/wishlist/add") %}
-  <form {{ wish.attrs() }} class="flex flex-wrap items-center gap-2">
+  <form{{ Add::at().form() }} class="flex flex-wrap items-center gap-2">
     {{
-        kit::Input::text("q")
+        kit::Input::text(Add::Q)
             .label("Artist and album to wish for")
             .placeholder("Artist album nobody shares yet")
             .autocomplete("off")
             .required()
-            .bind("_wishq")
             .class("basis-full")
     }}
-    {{ kit::Check::new("lossless", "lossless").value("true").checked(true) }}
-    {{ kit::Check::new("grab", "grab when found").value("true").checked(true) }}
-    {{ wish.submit(kit::Button::primary("Add wish").class("flex-auto")) }}
+    {{ kit::Check::new(Add::LOSSLESS, "lossless").value("true").checked(true) }}
+    {{ kit::Check::new(Add::GRAB, "grab when found").value("true").checked(true) }}
+    {{ kit::Button::primary("Add wish").class("flex-auto").submit() }}
   </form>
   <p class="text-meta text-muted">Searched in turn, one every few minutes, until something turns up. With grab on, the first good folder found becomes an album.</p>
-  {{ list }}
+  <div id="wishlist">
+    {% match wishes.error %}{% when Some with (e) %}{{ kit::Notice::bad(e).class("wrap-anywhere") }}{% when None %}
+        {% if wishes.rows.is_empty() %}{{ kit::Empty::new("No wishes.").detail("Add one for something nobody is sharing yet.") }}{% endif %}
+        <ul class="rows">
+          {% for r in wishes.rows %}
+            <li id="wish-{{ r.wish.id }}">
+              <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 basis-full">
+                <strong class="min-w-0 flex-[1_1_60%] wrap-anywhere">{{ r.wish.query }}</strong>
+                <form{{ Remove::at(r.wish.id).form() }}>{{ kit::Button::quiet("Remove").submit() }}</form>
+              </div>
+              <div class="text-meta text-muted wrap-anywhere">
+                {% if r.wish.lossless %}lossless · {% endif %}{% if r.wish.grab %}grabs when found{% else %}search only{% endif %} · {% if let Some(t) = wishes.searched(r.wish) %}searched {{ t }}{% else %}not searched yet{% endif %}{% match wishes.next_for(r.wish) %}{% when Some with (at) %} · searched next, in {{ kit::Time::millis(at).remaining() }}{% when None %}{% endmatch %}
+                {% match r.job %}{% when Some with (j) %} · became <a href="/jobs/{{ r.wish.job_id.unwrap_or_default() }}">{{ j.0 }}</a> ({{ wishes.label(j.1) }}){% when None %}{% endmatch %}
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+    {% endmatch %}
+  </div>
 </div>
+{% endblock %}
