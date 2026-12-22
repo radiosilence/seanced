@@ -665,6 +665,18 @@ jobs:
             esac
           fi
           docker buildx imagetools create "${tags[@]}" "$IMAGE:$GITHUB_SHA"
+      # jaritanet can run the build tagged `main`; its updater decides what to
+      # pin. DEPLOYMENT_PAT needs `actions: write` there. The updater's own
+      # schedule catches up when this cannot ask, so it never fails the run.
+      - name: Ask the deployment to pick this up
+        env:
+          GH_TOKEN: ${{ secrets.DEPLOYMENT_PAT }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::DEPLOYMENT_PAT is not set, so the deployment was not asked to update"
+          elif ! gh workflow run update-apps.yml --repo radiosilence/jaritanet; then
+            echo "::warning::the deployment could not be asked to update"
+          fi
 
   # The image this commit already pushed, tagged with the release's version,
   # its major.minor and major, and `latest`. Retagging needs no rebuild, and
