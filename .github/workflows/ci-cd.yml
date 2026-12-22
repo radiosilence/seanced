@@ -463,7 +463,15 @@ jobs:
       - env:
           CXX_x86_64_unknown_linux_musl: musl-gcc
           CXX_aarch64_unknown_linux_musl: musl-gcc
+          RELEASE: ${{ needs.changes.outputs.release }}
+          VERSION: ${{ needs.changes.outputs.version }}
         run: |
+          # A build of main says so: a prerelease of the next patch, numbered by
+          # the run, so it sorts between the releases around it, with its commit.
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$RELEASE" != true ]; then
+            IFS=. read -r major minor patch <<<"$VERSION"
+            export SEANCED_VERSION="$major.$minor.$((patch + 1))-main.$GITHUB_RUN_NUMBER+${GITHUB_SHA::7}"
+          fi
           cargo build --release --locked -p seanced --target ${{ matrix.target }}
           tar -czf seanced-linux-${{ matrix.arch }}.tar.gz -C target/${{ matrix.target }}/release seanced
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

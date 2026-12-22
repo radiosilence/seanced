@@ -17,6 +17,15 @@ use super::{APP_CSS, Draw, ICON_32, ICON_192, TOUCH_ICON, UiState, accepted, fai
 use crate::App;
 use crate::live::Topic;
 
+fn release(version: &'static str) -> kit::Release<'static> {
+    const REPOSITORY: &str = "https://github.com/radiosilence/seanced";
+    let release = kit::Release::new("séanced", version, REPOSITORY);
+    match version.split_once('+') {
+        Some((_, commit)) => release.notes(format!("{REPOSITORY}/commit/{commit}")),
+        None => release,
+    }
+}
+
 fn icons() -> [String; 3] {
     [
         ICON_32.url("/assets/icon-32.png"),
@@ -47,8 +56,10 @@ impl Frame {
         self
     }
 
-    pub(super) fn version(&self) -> &'static str {
-        env!("CARGO_PKG_VERSION")
+    /// The build this is, leading to its release's notes, or to its commit when
+    /// it is of main and has none.
+    pub(super) fn release(&self) -> kit::Release<'static> {
+        release(crate::VERSION)
     }
     pub(super) fn css(&self) -> String {
         APP_CSS.url("/assets/app.css")
@@ -261,4 +272,18 @@ pub(super) async fn reconnect(State(s): State<UiState>, _: Reconnect) -> Respons
         e.reconnect();
     }
     accepted()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::release;
+
+    #[test]
+    fn a_build_of_main_leads_to_its_commit_and_a_release_to_its_notes() {
+        let main = release("0.47.1-main.412+62e0987").to_string();
+        assert!(main.contains("/seanced/commit/62e0987\""), "{main}");
+        assert!(main.contains("0.47.1-main.412+62e0987</a>"), "{main}");
+        let tagged = release("0.47.0").to_string();
+        assert!(tagged.contains("/releases/tag/v0.47.0\""), "{tagged}");
+    }
 }

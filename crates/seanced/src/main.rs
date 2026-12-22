@@ -33,6 +33,13 @@ use axum::routing::{get, post};
 use crate::config::Config;
 use crate::session::Session;
 
+/// The build this is: a release's version, or for a build of main the next
+/// patch, the run that built it and its commit (`0.47.1-main.412+62e0987`).
+pub(crate) const VERSION: &str = match option_env!("SEANCED_VERSION") {
+    Some(build) => build,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 pub struct App {
     pub cfg: Arc<Config>,
     pub db: crate::db::Db,
