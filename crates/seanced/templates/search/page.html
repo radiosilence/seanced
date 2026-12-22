@@ -2,6 +2,8 @@
 {% block main %}
 <section class="min-w-0">
   {% include "search/finder.html" %}
+  {#- The rows added to it are the browser's. -#}
+  <div{{ askamastar::keep("several") }}>
   {% filter kit::wrap(kit::Disclosure::new("search several at once").class("mt-2")) %}
     <form{{ Search::at().form() }} class="mt-2 grid gap-2">
       {{
@@ -19,6 +21,7 @@
       </div>
     </form>
   {% endfilter %}
+  </div>
   {% if blank %}{{ kit::Notice::warn("Nothing to search for: type an artist and album first.").class("mt-2") }}{% endif %}
   <div
     id="search-tabs"

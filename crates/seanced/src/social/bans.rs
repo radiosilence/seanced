@@ -38,6 +38,8 @@ pub(crate) async fn set_ban_pattern(app: &App, pattern: &str, banned: bool) -> R
             return Err(anyhow::Error::msg("no such pattern is saved"));
         }
         app.session.apply_bans(engine, &account).await?;
+        // As in [`set_ban`], for this and for a pattern added.
+        crate::live::changed(crate::live::Topic::Social);
         return Ok(true);
     }
     if app
@@ -55,6 +57,7 @@ pub(crate) async fn set_ban_pattern(app: &App, pattern: &str, banned: bool) -> R
         .save_ban_pattern(engine, &account, pattern)
         .await
         .map_err(|e| anyhow::Error::msg(format!("{e:#}")))?;
+    crate::live::changed(crate::live::Topic::Social);
     Ok(true)
 }
 

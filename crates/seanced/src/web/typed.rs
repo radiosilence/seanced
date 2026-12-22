@@ -171,3 +171,27 @@ async fn an_open_album_is_acted_on_and_the_open_list_follows() {
     assert!(!sent.contains("</body>"), "only what changed: {sent}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// A name completed by a phone's keyboard ends in a space, and a download removed from its own page has no history.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_for_somebody_misspelt_or_something_gone_is_still_a_page() {
+    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
+    let server = TestServer::start().await;
+    let app = super::fixture::app(&server, &root, "listener").await;
+    let router = super::routes(UiState::new(app));
+    let wait = Duration::from_secs(5);
+
+    let (_, chat) = get(&router, "/chat?kind=pm&name=alice+", false, wait).await;
+    assert!(chat.contains("\"/chat/pm/alice/say\""), "{chat}");
+    let (_, blank) = get(&router, "/chat?kind=pm&name=+", false, wait).await;
+    assert!(!blank.contains("/say\""), "{blank}");
+
+    let gone = format!("/jobs/{}", uuid::Uuid::new_v4());
+    let (status, job) = get(&router, &gone, false, wait).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        job.contains("Nothing is known of this job") && job.contains("← Downloads"),
+        "{job}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

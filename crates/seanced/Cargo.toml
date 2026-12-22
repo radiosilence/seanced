@@ -10,7 +10,6 @@ publish = false
 anyhow = "1.0.104"
 askama = "0.16"
 askama_datastar = "0.3"
-# The branch séanced's needs are worked out on, kept in step with askamastar's main; Cargo.lock holds the commit.
 askamastar = "0.2.0"
 async-graphql = { version = "7", features = ["uuid", "chrono"] }
 async-stream = "0.3.6"

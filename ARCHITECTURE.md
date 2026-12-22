@@ -98,7 +98,8 @@ online) is asked through `peer::Peers`, an `asked::Asked` per kind of question:
 once, however many pages want it, and its answer, a refusal included, is
 remembered. `load` asks, and `Asked` announces the `Peers` topic when the
 answer lands. An answer from a peer lapses some minutes after a page last showed
-it, so an open page never asks a peer twice; the server's lapse by age, and the
+it, so an open page never asks a peer twice, and a good one stands if they do
+not answer again; the server's lapse by age, and the
 old one stands while it is asked again. Refresh forgets an answer, and the pages
 showing it ask again. A search is likewise run by the server: `load` starts one
 that has not finished, or joins it, and what it hears announces `Search`.

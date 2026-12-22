@@ -11,7 +11,7 @@
         {% if !mine %}{{ kit::Button::quiet("Profile").href(crate::web::profile_href(username)) }}{{ kit::Button::quiet("Message").href(crate::web::message_href(username)) }}{{ crate::web::peer::ban_button(username, *banned) }}{% endif %}
       </div>
       <div class="text-meta text-muted wrap-anywhere">{{ folders }} folders{% match info %}{% when Some with (i) %} · {{ i.uploads }} uploads · queue {{ i.queue }} · {% if i.free %}{{ kit::Status::ok("free slot") }}{% else %}no free slot{% endif %}{% when None %}{% endmatch %}</div>
-      {% match info %}{% when Some with (i) %}{% if !i.description.is_empty() %}{% filter kit::wrap(kit::Disclosure::new("about")) %}<p class="whitespace-pre-wrap text-muted wrap-anywhere">{{ i.description }}</p>{% endfilter %}{% endif %}{% when None %}{% endmatch %}
+      {% match info %}{% when Some with (i) %}{% if !i.description.is_empty() %}{% filter kit::wrap(kit::Disclosure::new("about").id("about")) %}<p class="whitespace-pre-wrap text-muted wrap-anywhere">{{ i.description }}</p>{% endfilter %}{% endif %}{% when None %}{% endmatch %}
       <nav class="my-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
         {% if let Some(up) = up %}{{
             kit::Link::new("↑ Up", up.to_string())

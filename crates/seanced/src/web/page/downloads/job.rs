@@ -4,7 +4,6 @@
 
 use askamastar::{Changes, Page, get, view};
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::response::Result;
 use koan_kit_web as kit;
 use uuid::Uuid;
@@ -25,7 +24,9 @@ pub(in crate::web) struct JobView {
     frame: Frame,
     /// None once the job is forgotten, which its history outlives.
     card: Option<Card>,
-    sources: Sources,
+    /// None when nothing is known of the job: one removed before anything had
+    /// happened to it leaves no history.
+    sources: Option<Sources>,
     import_log: Option<String>,
 }
 
@@ -40,9 +41,7 @@ impl Page for Job {
             crate::db::job_events(&app.db, self.id)
         );
         let (job, events) = (job.map_err(unread)?, events.map_err(unread)?);
-        if job.is_none() && events.is_empty() {
-            return Err((StatusCode::NOT_FOUND, "Nothing is known of this job.").into());
-        }
+        let known = job.is_some() || !events.is_empty();
         let sources = Sources::new(job.as_ref(), events);
         let view = match job {
             Some(job) => Some(
@@ -57,11 +56,15 @@ impl Page for Job {
             .and_then(|v| v.import_log.clone())
             .filter(|l| !l.trim().is_empty());
         let card = view.map(|v| Card::full(app, v));
-        let heading = card.as_ref().map_or_else(|| sources.title(), Card::heading);
+        let heading = match &card {
+            Some(card) => card.heading(),
+            None if known => sources.title(),
+            None => "Removed download".into(),
+        };
         Ok(JobView {
             frame: Frame::of(app, Tab::Downloads).await.heading(heading),
             card,
-            sources,
+            sources: known.then_some(sources),
             import_log,
         })
     }

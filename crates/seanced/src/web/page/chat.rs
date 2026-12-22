@@ -49,8 +49,9 @@ impl Page for Chat {
     /// The thread is drawn first: drawing a private conversation marks it
     /// read, which the lists and the nav then reflect.
     async fn load(&self, s: &State<UiState>) -> Result<ChatView> {
-        let thread = self.kind.filter(|_| !self.name.is_empty());
-        let thread = thread.map(|kind| (kind, self.name.as_str()));
+        let at = self.name(self.name.trim());
+        let thread = at.kind.filter(|_| !at.name.is_empty());
+        let thread = thread.map(|kind| (kind, at.name.as_str()));
         let html = match thread {
             Some((kind, name)) => ThreadView::of(&s.app, kind, name).await.draw(),
             None => Html::new(),
@@ -62,10 +63,10 @@ impl Page for Chat {
                 Some((_, name)) => frame.heading(name.to_string()),
                 None => frame,
             },
-            at: self.clone(),
             thread: html,
             side,
             rooms: Rooms::matching(&s.app, &self.rooms).draw(),
+            at,
         })
     }
 

@@ -2,8 +2,8 @@
 {% block main %}
 <div id="job" class="grid min-w-0 gap-4">
   <p class="m-0 text-meta"><a href="/">← Downloads</a></p>
-  {% match card %}{% when Some with (c) %}{{ c.draw() }}{% when None %}<p class="m-0 text-meta text-muted">This job is no longer listed. What happened to it is kept below.</p>{% endmatch %}
-  {{ sources.draw() }}
+  {% match card %}{% when Some with (c) %}{{ c.draw() }}{% when None %}<p class="m-0 text-meta text-muted">{% if sources.is_some() %}This job is no longer listed. What happened to it is kept below.{% else %}Nothing is known of this job. It may have been removed.{% endif %}</p>{% endmatch %}
+  {% if let Some(sources) = sources %}{{ sources.draw() }}{% endif %}
   {% if let Some(log) = import_log %}
     <section class="min-w-0">
       <h2 class="section-title">Import log</h2>

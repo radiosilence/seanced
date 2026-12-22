@@ -21,9 +21,14 @@ pub(super) enum Lapse {
     /// So long after it came. While it is asked again, a good one stands.
     Aged,
     /// So long after a page last showed it, so one left open neither loses
-    /// what it shows nor asks for it twice.
+    /// what it shows nor asks for it twice. A good one is given up only for
+    /// another: a peer who has since gone still shared what they did.
     Unseen,
 }
+
+/// How lately an answer has been seen if a page is showing it: an open page is
+/// drawn again at least once a minute.
+const SHOWN: Duration = Duration::from_secs(90);
 
 /// What is known of one question.
 struct Known<V> {
@@ -33,7 +38,8 @@ struct Known<V> {
 
 struct Answer<V> {
     came: Instant,
-    seen: Instant,
+    /// When a page last showed it, if one has.
+    seen: Option<Instant>,
     outcome: Outcome<V>,
 }
 
@@ -45,7 +51,8 @@ pub(super) struct Asked<V> {
     keep: Duration,
     /// How long a refusal stands: shorter, as a peer may come back.
     keep_refused: Duration,
-    /// The most answers remembered; the oldest go first.
+    /// The most answers remembered, save those a page is showing; the oldest go
+    /// first.
     most: usize,
 }
 
@@ -63,7 +70,7 @@ impl<V: Clone + Send + 'static> Asked<V> {
     fn since(&self, answer: &Answer<V>) -> Instant {
         match self.lapse {
             Lapse::Aged => answer.came,
-            Lapse::Unseen => answer.seen,
+            Lapse::Unseen => answer.seen.unwrap_or(answer.came),
         }
     }
 
@@ -85,7 +92,7 @@ impl<V: Clone + Send + 'static> Asked<V> {
         if !self.fresh(answer) && !(*asking && answer.outcome.is_ok()) {
             return None;
         }
-        answer.seen = Instant::now();
+        answer.seen = Some(Instant::now());
         Some(answer.outcome.clone())
     }
 
@@ -129,21 +136,37 @@ impl<V: Clone + Send + 'static> Asked<V> {
     fn settle(&self, key: String, outcome: Outcome<V>) {
         {
             let mut known = self.known.lock();
-            known.retain(|_, k| k.asking || k.answer.as_ref().is_some_and(|a| self.fresh(a)));
-            known.remove(&key);
+            known.retain(|_, k| {
+                let stands = |a: &Answer<V>| {
+                    self.fresh(a) || self.lapse == Lapse::Unseen && a.outcome.is_ok()
+                };
+                k.asking || k.answer.as_ref().is_some_and(stands)
+            });
+            let before = known.remove(&key).and_then(|k| k.answer);
+            let outcome = match before {
+                Some(before)
+                    if self.lapse == Lapse::Unseen
+                        && outcome.is_err()
+                        && before.outcome.is_ok() =>
+                {
+                    before.outcome
+                }
+                _ => outcome,
+            };
             while known.len() >= self.most {
                 let oldest = known
                     .iter()
                     .filter(|(_, k)| !k.asking)
-                    .filter_map(|(key, k)| Some((key.clone(), self.since(k.answer.as_ref()?))))
+                    .filter_map(|(key, k)| Some((key, k.answer.as_ref()?)))
+                    .filter(|(_, a)| a.seen.is_none_or(|seen| seen.elapsed() > SHOWN))
+                    .map(|(key, a)| (key.clone(), self.since(a)))
                     .min_by_key(|(_, at)| *at);
                 let Some((oldest, _)) = oldest else { break };
                 known.remove(&oldest);
             }
-            let now = Instant::now();
             let answer = Answer {
-                came: now,
-                seen: now,
+                came: Instant::now(),
+                seen: None,
                 outcome,
             };
             known.insert(
@@ -205,6 +228,45 @@ mod tests {
         }
         assert_eq!(asked.answer("first"), None);
         assert_eq!(asked.answer("third"), Some(Ok(2)));
+    }
+
+    #[tokio::test]
+    async fn what_pages_are_showing_is_not_given_up_for_another() {
+        let minute = Duration::from_secs(60);
+        let asked = Arc::new(Asked::<u32>::new(Lapse::Unseen, minute, minute, 2));
+        for user in ["first", "second", "third"] {
+            asked.ask(user, async { Ok(1) });
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            assert_eq!(asked.answer(user), Some(Ok(1)));
+        }
+        assert_eq!(asked.answer("first"), Some(Ok(1)));
+    }
+
+    #[tokio::test]
+    async fn a_peer_who_has_gone_leaves_what_they_said() {
+        let keep = Duration::from_millis(30);
+        let asked = Arc::new(Asked::<u32>::new(Lapse::Unseen, keep, keep, 2));
+        let gone = || async { Err("offline".to_string()) };
+        asked.ask("ann", async { Ok(1) });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        asked.ask("bob", async { Ok(2) });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        asked.ask("ann", gone());
+        assert_eq!(asked.answer("ann"), Some(Ok(1)), "while she is asked");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert_eq!(
+            asked.answer("ann"),
+            Some(Ok(1)),
+            "and once she is not there"
+        );
+        asked.forget("ann");
+        asked.ask("ann", gone());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert_eq!(
+            asked.answer("ann"),
+            Some(Err("offline".into())),
+            "refreshed"
+        );
     }
 
     /// Asks `asked` about "ann" each 20 ms for `times`, as an open page drawn
