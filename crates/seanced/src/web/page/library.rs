@@ -121,7 +121,7 @@ fn imported(secs: Option<i64>) -> Option<kit::Time<'static>> {
 }
 
 /// What the list shows: a search, an import date, and which albums.
-#[derive(Clone, Default, Debug, PartialEq, serde::Deserialize)]
+#[derive(Clone, Default, Debug, PartialEq, serde::Deserialize, Eq, Hash)]
 #[serde(default)]
 pub(in crate::web) struct Filter {
     #[serde(deserialize_with = "trimmed")]
@@ -296,16 +296,17 @@ impl Row {
 /// What the page shows of the library, kept until the library changes: an
 /// open page is drawn again several times a second while anything downloads,
 /// and a list is seconds to work out at worst, a detail every file of an album
-/// read. While a run goes over the library, each stays as it was when the run
-/// began, so neither the rows nor what is ticked in them moves underneath the
-/// person.
+/// read. While a run goes over the library, each stays as the run found it, so
+/// neither the rows nor what is ticked in them moves underneath the person.
 #[derive(Clone, Default)]
 pub(in crate::web) struct Shelf(Arc<parking_lot::Mutex<Shelved>>);
 
 #[derive(Default)]
 struct Shelved {
     /// The last lists shown, the latest last.
-    lists: Vec<(ListKey, ListedAt, Arc<Listed>)>,
+    lists: Vec<(ListKey, ShownOf, Result<Arc<Listed>, String>)>,
+    /// The lists being worked out.
+    listing: HashSet<ListKey>,
     files: HashMap<String, (FilesAt, Arc<Files>)>,
     art: HashMap<String, (FilesAt, Arc<Art>)>,
     /// The albums whose art is being read.
@@ -315,15 +316,19 @@ struct Shelved {
 /// A filter, and the time it admits imports since, which moves with the day.
 type ListKey = (Filter, Option<i64>);
 
-/// The index's generation and the last run that ended, whose changes may be
-/// to files the index does not hold.
-type FilesAt = (u64, u64);
+/// See [`run::LibraryRun::shown_of`].
+type ShownOf = (u64, u64, u64);
 
-/// The same, and which overview the marks are from.
-type ListedAt = (FilesAt, u64);
+/// The same, and what the album's folder held: a cover or a tag changed by
+/// another program is not in the index.
+type FilesAt = (ShownOf, u64);
 
 /// Lists kept: one a page, for a few pages open at once.
 const LISTS: usize = 8;
+
+/// How long a page waits for its list before it is drawn without, or with the
+/// one before: most are ready well within it.
+const LIST_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// The albums a filter admits.
 struct Listed {
@@ -336,6 +341,10 @@ struct Listed {
 struct Files {
     tracks: Vec<sift::meta::Track>,
     doubles: Vec<Doubled>,
+    /// What the tracks say as one word. What was asked for of the album is
+    /// closed when it changes, since a form filled from the old tags would
+    /// write them back.
+    version: String,
 }
 
 /// An album's art, and the address of its cover.
@@ -344,49 +353,95 @@ struct Art {
     cover: Option<String>,
 }
 
-fn files_at(s: &UiState) -> FilesAt {
-    (s.app.library.generation(), s.library.run.read().seen())
+/// What the folder at `path` holds, as one number that differs once a file in
+/// it is added, removed or written.
+pub(in crate::web) async fn folder(path: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    fn read(
+        dir: &std::path::Path,
+        found: &mut Vec<(std::path::PathBuf, u64, Option<std::time::SystemTime>)>,
+    ) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            match entry.metadata() {
+                Ok(m) if m.is_dir() => read(&entry.path(), found),
+                Ok(m) => found.push((entry.path(), m.len(), m.modified().ok())),
+                Err(_) => {}
+            }
+        }
+    }
+    let path = std::path::PathBuf::from(path);
+    let mut found = Vec::new();
+    let found = tokio::task::spawn_blocking(move || {
+        read(&path, &mut found);
+        found.sort();
+        found
+    });
+    let mut hasher = std::hash::DefaultHasher::new();
+    found.await.unwrap_or_default().hash(&mut hasher);
+    hasher.finish()
 }
 
 impl Shelf {
-    async fn list(s: &UiState, filter: &Filter) -> anyhow::Result<Arc<Listed>> {
+    /// What the library is shown as of, and whether a run is going over it.
+    fn shown_of(s: &UiState) -> (ShownOf, bool) {
+        let run = s.library.run.read();
+        (run.shown_of(&s.app.library), run.running())
+    }
+
+    /// The list for `filter`, or none while it is worked out for the first
+    /// time. The one before stands while another is, and the page is drawn
+    /// again once there is one.
+    async fn list(s: &UiState, filter: &Filter) -> Option<Result<Arc<Listed>, String>> {
         let since = filter.since_secs(chrono::Local::now());
-        anyhow::ensure!(
-            filter.since != "date" || since.is_some(),
-            "Pick the date to list imports since."
-        );
+        if filter.since == "date" && since.is_none() {
+            return Some(Err("Pick the date to list imports since.".into()));
+        }
         let key = (filter.clone(), since);
-        let at = (files_at(s), s.app.library.overviews());
-        let running = s.library.run.read().running();
-        let kept = {
+        let (at, _) = Self::shown_of(s);
+        let kept = |s: &UiState| {
             let shelf = s.shelf.0.lock();
             let mut lists = shelf.lists.iter();
             lists
-                .find(|(k, a, _)| *k == key && (running || *a == at))
-                .map(|(_, _, list)| list.clone())
+                .find(|(k, _, _)| *k == key)
+                .map(|(_, a, list)| (*a, list.clone()))
         };
-        if let Some(kept) = kept {
-            return Ok(kept);
+        if let Some((a, list)) = kept(s)
+            && a == at
+        {
+            return Some(list);
         }
-        let rows = listing(s, filter).await?;
-        let list = Arc::new(Listed {
-            spares: rows.iter().filter(|r| r.spare().is_some()).count(),
-            rows,
-        });
-        let mut shelf = s.shelf.0.lock();
-        shelf.lists.retain(|(k, _, _)| *k != key);
-        if shelf.lists.len() == LISTS {
-            shelf.lists.remove(0);
+        if s.shelf.0.lock().listing.insert(key.clone()) {
+            let work = tokio::spawn({
+                let (s, key) = (s.clone(), key.clone());
+                async move {
+                    let list = listing(&s, &key.0).await;
+                    let list = list.map_err(|e| format!("{e:#}")).map(|rows| {
+                        Arc::new(Listed {
+                            spares: rows.iter().filter(|r| r.spare().is_some()).count(),
+                            rows,
+                        })
+                    });
+                    {
+                        let mut shelf = s.shelf.0.lock();
+                        shelf.listing.remove(&key);
+                        shelf.lists.retain(|(k, _, _)| *k != key);
+                        if shelf.lists.len() == LISTS {
+                            let _ = shelf.lists.remove(0);
+                        }
+                        shelf.lists.push((key, at, list));
+                    }
+                    crate::live::changed(Topic::Library);
+                }
+            });
+            let _ = tokio::time::timeout(LIST_WAIT, work).await;
         }
-        shelf.lists.push((key, at, list.clone()));
-        Ok(list)
+        kept(s).map(|(_, list)| list)
     }
 
     async fn files(s: &UiState, path: &str) -> anyhow::Result<Arc<Files>> {
-        let at = files_at(s);
-        let running = s.library.run.read().running();
+        let at = (Self::shown_of(s), folder(path).await);
         if let Some((a, files)) = s.shelf.0.lock().files.get(path)
-            && (running || *a == at)
+            && Self::stands(*a, at)
         {
             return Ok(files.clone());
         }
@@ -394,24 +449,26 @@ impl Shelf {
         let tracks = library.tracks(path).await?;
         let files = Arc::new(Files {
             doubles: library.doubles(path, &tracks),
+            version: key(&format!("{tracks:?}")),
             tracks,
         });
         let mut shelf = s.shelf.0.lock();
-        shelf.files.retain(|_, (a, _)| running || *a == at);
-        shelf.files.insert(path.to_string(), (at, files.clone()));
+        shelf.files.retain(|_, (a, _)| a.0 == at.0.0);
+        shelf
+            .files
+            .insert(path.to_string(), ((at.0.0, at.1), files.clone()));
         Ok(files)
     }
 
     /// The album's art, or none while it is read for the first time, which
     /// takes a moment on a large album: every file is read for its pictures.
     /// The page is drawn again once it has been.
-    fn art(s: &UiState, path: &str) -> Option<Arc<Art>> {
-        let at = files_at(s);
-        let running = s.library.run.read().running();
+    async fn art(s: &UiState, path: &str) -> Option<Arc<Art>> {
+        let at = (Self::shown_of(s), folder(path).await);
         let mut shelf = s.shelf.0.lock();
         let kept = shelf.art.get(path).cloned();
         if let Some((a, art)) = &kept
-            && (running || *a == at)
+            && Self::stands(*a, at)
         {
             return Some(art.clone());
         }
@@ -424,13 +481,20 @@ impl Shelf {
                 {
                     let mut shelf = s.shelf.0.lock();
                     shelf.reading.remove(&path);
-                    shelf.art.retain(|_, (a, _)| running || *a == at);
-                    shelf.art.insert(path, (at, Arc::new(Art { art, cover })));
+                    shelf.art.retain(|_, (a, _)| a.0 == at.0.0);
+                    let art = Arc::new(Art { art, cover });
+                    shelf.art.insert(path, ((at.0.0, at.1), art));
                 }
                 crate::live::changed(Topic::Library);
             });
         }
         kept.map(|(_, art)| art)
+    }
+
+    /// Whether what was read of an album is what is shown now. A run writes the
+    /// files as it goes, so during one they are as the run found them.
+    fn stands(kept: FilesAt, ((at, running), folder): ((ShownOf, bool), u64)) -> bool {
+        kept.0 == at && (running || kept.1 == folder)
     }
 }
 
@@ -596,8 +660,9 @@ pub(in crate::web) struct LibraryView {
     filter: Filter,
     root: String,
     run: Html,
-    /// The albums the filter admits, or why there are none.
-    listed: Result<Arc<Listed>, String>,
+    /// The albums the filter admits, or why there are none. None while they are
+    /// worked out.
+    listed: Option<Result<Arc<Listed>, String>>,
     /// The albums drawn that are open.
     open: HashMap<String, Opened>,
 }
@@ -617,9 +682,10 @@ impl Page for Library {
     async fn load(&self, s: &State<UiState>) -> Result<LibraryView> {
         let filter = self.filter();
         let root = s.app.library.root().to_string_lossy().into_owned();
-        let listed = Shelf::list(s, &filter).await.map_err(|e| format!("{e:#}"));
+        let listed = Shelf::list(s, &filter).await;
         let mut open = HashMap::new();
-        for row in listed.iter().flat_map(|l| l.rows.iter().take(self.shown)) {
+        let rows = listed.iter().flatten();
+        for row in rows.flat_map(|l| l.rows.iter().take(self.shown)) {
             let path = &row.album.path;
             if self.album.contains(path) {
                 let close = self.toggled(path).to_string();
@@ -888,6 +954,9 @@ impl Files {
 }
 
 impl AlbumView<'_> {
+    fn track_id(&self, t: &sift::meta::Track) -> String {
+        format!("{}-t{}", self.slot, key(&t.path.to_string_lossy()))
+    }
     fn bin_label(&self) -> &'static str {
         if self.row.spare().is_some() {
             "Bin this copy"
@@ -982,7 +1051,7 @@ async fn opened(s: &UiState, root: &str, row: &Row, close: String) -> Opened {
             let art = ArtView {
                 slot,
                 title: path.rsplit('/').next().unwrap_or_default(),
-                art: Shelf::art(s, path).as_deref(),
+                art: Shelf::art(s, path).await.as_deref(),
             }
             .draw();
             Opened {

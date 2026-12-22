@@ -1,7 +1,8 @@
 <div id="library">
   {% match listed %}
-    {% when Err(e) %}{{ kit::Notice::warn(e).class("wrap-anywhere") }}
-    {% when Ok(list) %}{% if list.rows.is_empty() %}{{ kit::Empty::new("No albums match.") }}{% else %}
+    {% when None %}<p class="text-muted">{{ kit::Spinner::new() }} Reading the library…</p>
+    {% when Some(Err(e)) %}{{ kit::Notice::warn(e).class("wrap-anywhere") }}
+    {% when Some(Ok(list)) %}{% if list.rows.is_empty() %}{{ kit::Empty::new("No albums match.") }}{% else %}
         {% let total = list.rows.len() %}
         {#- Every action submits the selection's fields to its own URL, the albums ticked in it, as one busy group. -#}
         {% filter kit::wrap(self.selection(list)) %}

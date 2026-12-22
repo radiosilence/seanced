@@ -712,14 +712,12 @@ impl Library {
         crate::live::changed(crate::live::Topic::Library);
     }
 
-    /// How many times the index has changed.
-    pub(crate) fn generation(&self) -> u64 {
-        self.generation.load(Ordering::SeqCst)
-    }
-
-    /// How many times the overview has been worked out.
-    pub(crate) fn overviews(&self) -> u64 {
-        self.overviews.load(Ordering::SeqCst)
+    /// How many times the index has changed, and the overview been worked out.
+    pub(crate) fn version(&self) -> (u64, u64) {
+        (
+            self.generation.load(Ordering::SeqCst),
+            self.overviews.load(Ordering::SeqCst),
+        )
     }
 
     /// The whole library's duplicates and re-file plan, worked out once per

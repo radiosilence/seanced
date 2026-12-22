@@ -155,6 +155,19 @@ async fn an_open_album_is_acted_on_and_the_open_list_follows() {
         sent.contains("01 Archangel.flac"),
         "the album after it: {sent}"
     );
+    // A form filled from the files as they were would write that back.
+    let asked = |page: &str| {
+        let (_, rest) = page.split_once(&format!("{slot}-asked-")).unwrap();
+        rest.split('"').next().unwrap().to_string()
+    };
+    assert_ne!(asked(&page), asked(&sent), "what was asked for is closed");
+
+    // A cover put there by another program is in no index.
+    let before = super::page::library::folder(&path).await;
+    std::fs::write(album.join("cover.jpg"), "one").unwrap();
+    let with = super::page::library::folder(&path).await;
+    std::fs::write(album.join("cover.jpg"), "other").unwrap();
+    assert!(before != with && with != super::page::library::folder(&path).await);
     assert!(!sent.contains("</body>"), "only what changed: {sent}");
     let _ = std::fs::remove_dir_all(&root);
 }

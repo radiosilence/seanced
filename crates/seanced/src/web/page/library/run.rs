@@ -58,6 +58,8 @@ pub(in crate::web) fn resume(s: &UiState) {
 /// started it, and the page follows it.
 #[derive(Default)]
 pub(in crate::web) struct LibraryRun {
+    /// Which index and overview it began with.
+    since: (u64, u64),
     /// Counts runs, so a page following one knows when another starts.
     id: u64,
     action: Option<Action>,
@@ -466,6 +468,7 @@ fn run_next(s: &UiState) {
                     action: Some(q.action),
                     total: q.paths.len(),
                     running: true,
+                    since: app.library.version(),
                     waiting: std::mem::take(&mut run.waiting),
                     tickets: run.tickets,
                     ..Default::default()
@@ -591,12 +594,15 @@ async fn resume_queued(s: UiState, queueing: tokio::sync::OwnedMutexGuard<()>) {
 }
 
 impl LibraryRun {
-    /// The last run that ended: the one before the run going, if one is.
-    pub(in crate::web) fn seen(&self) -> u64 {
+    /// What the page shows of `library` is as of: the index and overview as they
+    /// are, or as the run going found them, and the last run that ended, whose
+    /// changes may be to files the index does not hold.
+    pub(in crate::web) fn shown_of(&self, library: &crate::library::Library) -> (u64, u64, u64) {
         if self.running {
-            self.id.saturating_sub(1)
+            (self.since.0, self.since.1, self.id.saturating_sub(1))
         } else {
-            self.id
+            let (index, overview) = library.version();
+            (index, overview, self.id)
         }
     }
 }

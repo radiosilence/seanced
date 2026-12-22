@@ -179,14 +179,14 @@ fn routes(state: UiState) -> Router {
         .handle(settings::rescan)
         .handle(settings::interest)
         .handle(settings::forget);
-    let protected =
-        pages
-            .merge(actions)
-            .merge(uploads)
-            .layer(axum::middleware::from_fn_with_state(
-                state.clone(),
-                crate::auth::extract::require_session,
-            ));
+    let protected = pages
+        .merge(actions)
+        .merge(uploads)
+        .layer(axum::middleware::map_response(unstored))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::auth::extract::require_session,
+        ));
     Router::new()
         .merge(protected)
         .merge(crate::auth::routes::router(state.sessions.clone()))
@@ -202,6 +202,17 @@ fn routes(state: UiState) -> Router {
         .layer(axum::middleware::from_fn(compress_events))
         .layer(tower_http::compression::CompressionLayer::new())
         .with_state(state)
+}
+
+/// What is behind a session is not kept by the browser, which would show it
+/// again on Back after signing out. A picture says for itself how long it is
+/// good for.
+async fn unstored(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .entry(http::header::CACHE_CONTROL)
+        .or_insert(http::HeaderValue::from_static("no-store"));
+    response
 }
 
 /// Event streams compressed as they go: tower-http leaves them alone,
