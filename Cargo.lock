@@ -1884,9 +1884,9 @@ dependencies = [
 
 [[package]]
 name = "koan-kit-web"
-version = "0.24.1"
+version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c00cb26296a95d0d77a8155b3898bc21b8a4080b4d0e831ed33bb83e621b908"
+checksum = "92664ba7507836ab34a23dcd2c04d082234202ab620434b20835da0924dde088"
 dependencies = [
  "askama",
  "askama_datastar",
@@ -3148,7 +3148,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "969cde0349344dbbf58b5f9badbfb8f806db13969364eb8007c057ef687007d9"
 dependencies = [
  "annotate-snippets",
- "base64 0.22.1",
+ "base64 0.23.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
