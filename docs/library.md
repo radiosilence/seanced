@@ -51,6 +51,14 @@ album's MusicBrainz release, or, for an album filed by its own tags, by
 splitting the credit only where every part is an artist the library already
 holds. Separators alone would split bands such as "Earth, Wind & Fire".
 
+A classical album is credited to its composers and performers, in names of
+Latin script: "Antonín Dvořák; London Symphony Orchestra, István Kertész".
+Its tracks carry the same credit, except one by another composer, orchestra
+or conductor, or with a performer the album does not name, which has its own.
+Players list the album under each artist in the credit, and the performers
+tell one recording of a work from another. The rule is sift's and applies as
+an album is imported; `reimportAlbums` applies it to one filed before.
+
 Album art can be corrected after import, since a wrong embedded picture is
 otherwise fixed only from a shell on the server. `albumArt` reports the
 pictures in each file and the cover images beside them. `removeAlbumArt`
