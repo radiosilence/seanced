@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.45.0
+
+### Changed
+
+- **Classical albums are credited to composer and performers.** sift 0.17 credits an album and its tracks alike, as "Antonín Dvořák; London Symphony Orchestra, István Kertész", so recordings of one work can be told apart; a track is credited differently only where its composer, orchestra, conductor or an unnamed performer differs. Names in another script are written in Latin script. Re-importing an album applies it.
+
+### Internal
+
+- **Dependencies are updated.** Every crate moves to its newest compatible release that is at least three days old.
+- **Pull requests skip the security audit.** Pull requests run formatting, lint and tests; the security audit runs on `main`.
+
 ## 0.44.0
 
 ### Changed
