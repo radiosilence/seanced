@@ -180,6 +180,14 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
             found.push(format!("{what}: {status}"));
         }
         found.extend(guard.problems(text).iter().map(|p| format!("{what}: {p}")));
+        // One that posts the whole page shows whoever pressed it what its action answers the page with.
+        let forms = text.split("<form").skip(1);
+        let forms = forms.filter_map(|form| form.split('>').next());
+        found.extend(
+            forms
+                .filter(|form| form.contains("method=\"post\"") && !form.contains("data-on:submit"))
+                .map(|form| format!("{what}: a form leaves the page: {form}")),
+        );
     };
     let mut streamed = String::new();
     let mut missing = Vec::new();
