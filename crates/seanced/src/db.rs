@@ -1276,7 +1276,7 @@ pub async fn record_event(
         .execute(params![
             job_id,
             title,
-            env!("CARGO_PKG_VERSION"),
+            crate::VERSION,
             outcome,
             cause,
             detail,

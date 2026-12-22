@@ -88,7 +88,7 @@ impl ServerHandler for SeancedMcp {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_protocol_version(ProtocolVersion::LATEST)
             .with_server_info(
-                Implementation::new("seanced", env!("CARGO_PKG_VERSION"))
+                Implementation::new("seanced", crate::VERSION)
                     .with_title("séanced")
                     .with_website_url("https://github.com/radiosilence/seanced"),
             )

@@ -17,11 +17,7 @@
         filter kit::wrap(
             kit::TopBar::new("séanced", "/")
                 .home_label("séanced: downloads")
-                .release(kit::Release::new(
-                    "séanced",
-                    frame.version(),
-                    "https://github.com/radiosilence/seanced",
-                )),
+                .release(frame.release()),
         )
     %}{{ frame.status() }}{{ frame.nav() }}{% endfilter %}
     <main
