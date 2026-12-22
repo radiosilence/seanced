@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.48.0
+
+### Security
+
+- **Pages are not kept by the browser.** Everything behind sign-in is sent with `Cache-Control: no-store`, so Back shows none of it after signing out. Pictures keep their own caching.
+
+### Changed
+
+- **Bans, Uploads and Activity stay current.** A ban or a pattern set in another window, through GraphQL or by MCP shows on an open Bans page. Changing the period on Triage no longer loads the page whole, and the upload history goes on as its end comes into view.
+- **The library list stays current.** An album imported while the Library page is open appears in it, and the list goes on as its end comes into view. The albums open in it, and how much of it is shown, are in the address. Set art opens its form where Edit tags and Re-tag do.
+- **Search, Browse, Profile and Chat are one address each.** Folders opened in a peer's shares, the rooms searched for and the search tab shown are all in the address. Shares and profiles stay on an open page however long it is left, instead of being lost after ten minutes, and a peer who refused can be asked again with a button. A peer's page says whether they are a buddy, and messaging someone and adding a buddy are separate forms.
+- **Settings stays current.** Speed limits, upload slots, interests and the shared file count update on an open page when they change elsewhere, and the forms on Settings and Wishlist work without scripts.
+
+### Fixed
+
+- **The page title has its accent.** Browser tabs said "seanced".
+
+### Internal
+
+- **The web UI is drawn by askamastar.** Addresses and actions are typed, each page is one struct with what it loads and when it changes, and an open page is sent only the elements that differ. The streams, patches and signals that did this by hand are gone.
+
 ## 0.47.0
 
 ### Added
