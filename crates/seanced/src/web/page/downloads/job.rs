@@ -10,10 +10,10 @@ use koan_kit_web as kit;
 use uuid::Uuid;
 
 use super::card::Card;
-use super::{Sources, Tab, unread};
+use super::{Sources, Tab};
 use crate::live::Topic;
 use crate::web::layout::{Frame, changes};
-use crate::web::{Draw as _, UiState};
+use crate::web::{Draw as _, UiState, unread};
 
 #[get("/jobs/{id}")]
 pub(in crate::web) struct Job {

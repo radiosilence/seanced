@@ -781,9 +781,6 @@ mod library {
 }
 
 mod browse {
-    use axum_extra::extract::Query;
-    use base64::Engine as _;
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use slsk_engine::slsk_proto::RawStr;
     use slsk_engine::slsk_proto::peer::{Directory, FileEntry};
 
@@ -961,32 +958,35 @@ mod browse {
         assert_eq!(names(&p).1, 0);
         // Going to a folder drops the filter.
         assert!(reread(&p.go(b"@@music\\Autechre")).filter.is_empty());
-        assert_eq!(reread(&p.href()).filter, "music");
+        assert_eq!(reread(&p.address()).filter, "music");
     }
 
-    fn query(href: &str) -> BrowseQuery {
-        Query::try_from_uri(&href.parse().unwrap()).unwrap().0
+    /// The address as a request for it reads.
+    fn query(at: &Browse) -> Browse {
+        let at = at.to_string().parse().unwrap();
+        let axum_extra::extract::Query(at) = axum_extra::extract::Query::try_from_uri(&at).unwrap();
+        at
     }
 
-    fn reread(href: &str) -> Place {
-        Place::from_query(&query(href)).unwrap()
+    fn reread(at: &Browse) -> Place {
+        Place::of(&query(at))
     }
 
     #[test]
     fn the_address_names_expanded_folders_relative_to_the_open_one() {
         let p = place("@@music\\A", &["@@music\\A\\One", "@@music\\A\\One\\CD1"]);
-        let q = query(&p.href());
+        let q = query(&p.address());
         assert_eq!(q.open, vec!["One", "One/CD1"]);
-        assert_eq!(Place::from_query(&q).unwrap(), p);
+        assert_eq!(Place::of(&q), p);
     }
 
     #[test]
     fn a_name_the_address_cannot_spell_goes_as_its_bytes() {
         let mut p = place("@@m", &["@@m\\a/b"]);
         p.open.insert(b"@@m\\Bj\xf6rk".to_vec());
-        let q = query(&p.href());
+        let q = query(&p.address());
         assert!(q.open.iter().all(|o| o.starts_with(RAW)));
-        assert_eq!(Place::from_query(&q).unwrap(), p);
+        assert_eq!(Place::of(&q), p);
     }
 
     #[test]
@@ -1030,10 +1030,7 @@ mod browse {
             c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
             vec!["@@music", "A", "One"]
         );
-        assert_eq!(
-            URL_SAFE_NO_PAD.decode(&c[1].key).unwrap(),
-            b"@@music\\A".to_vec()
-        );
+        assert_eq!(c[1].path, b"@@music\\A");
     }
 }
 

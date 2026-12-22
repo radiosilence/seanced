@@ -53,17 +53,16 @@ crates/seanced/templates/<tab>/page.html           each tab's body
 crates/seanced/templates/<tab>/<fragment>.html     the regions it sends again
 ```
 
-A tab's module, its stream and its templates carry the name the nav shows:
-Downloads is `page/downloads.rs`, `stream/downloads.rs` and
-`templates/downloads/`. A page under a tab, such as a job's, is a submodule of
+A tab's module and its templates carry the name the nav shows: Downloads is
+`page/downloads.rs` and `templates/downloads/`. A page under a tab, such as a job's, is a submodule of
 the tab (`page/downloads/job.rs`).
 
 ### Pages on askamastar
 
-The pages are moving to [askamastar](https://github.com/radiosilence/askamastar)
-one at a time ([#399](https://github.com/radiosilence/seanced/issues/399)).
-Uploads, Activity, Wishlist, Bans, Settings and Triage are on it; the sections
-after this one describe the others. A link between the two kinds loads whole, and both share the status
+Every page but the Library is on
+[askamastar](https://github.com/radiosilence/askamastar)
+([#399](https://github.com/radiosilence/seanced/issues/399)); the sections
+after this one describe the Library's. A link between the two kinds loads whole, and both share the status
 line, the nav and the session layer.
 
 On askamastar a page's address is a struct (`#[get("/wishlist")]`), `load` reads
@@ -89,6 +88,19 @@ anything downloads, so `load` reads from memory or an index. A page takes under
 half a millisecond, or two for triage's two thousand rows. What costs more is
 kept by what owns it, as `Activity::week` keeps the week's totals for a minute.
 `web::cost::page_load_cost` measures each page.
+
+A question to a peer or the server (a share list, a profile, whether a user is
+online) is asked through `peer::Peers`, an `asked::Asked` per kind of question:
+once, however many pages want it, and its answer, a refusal included, is
+remembered. `load` asks, and `Asked` announces the `Peers` topic when the
+answer lands. An answer from a peer lapses some minutes after a page last showed
+it, so an open page never asks a peer twice; the server's lapse by age, and the
+old one stands while it is asked again. Refresh forgets an answer, and the pages
+showing it ask again. A search is likewise run by the server: `load` starts one
+that has not finished, or joins it, and what it hears announces `Search`.
+
+A download that moves sends its `kit::Transfer` and the status line alone,
+because the transfer has an `id` of its own within its card.
 
 What askamastar cannot express is fixed there, on its `seanced` branch, which
 `Cargo.toml` follows and `Cargo.lock` pins.
@@ -178,8 +190,6 @@ can sit on a connection that died without either end noticing. Every signal
 every page: an undeclared one stops the stream reopening without a console
 message.
 
-Because streams open so often, two rules keep an opening cheap.
-
 **A stream draws only what changed after the page did.** A page records the
 `live` topics' counts as they stood before its body was drawn, with the boot
 they were counted in (the `seen` signal, `live::Seen`), and its stream's
@@ -192,18 +202,6 @@ stream with `seen` where it was, so no later pass hands over counts it never
 drew, and the stream the page opens next draws it again. Nothing the body drew,
 or the last stream sent, is sent again.
 
-**Work a page asks for is owned by the server, never by a stream.** A
-question to a peer or the server (a share list, a profile, whether a user is
-online) is asked through `peer::Peers`, an `asked::Asked` per kind of
-question: asked once however many pages want it at the same moment, and its
-answer remembered for a while, a refusal included, so neither reopening nor
-moving within a page asks again. The page body asks; when the answer lands,
-`Asked` announces the `Peers` topic and the streams showing it draw it. A
-stream never starts work: it follows a running search (`graphql::listening`)
-but never sends one, and a search's own run asks who is online behind what it
-found. Refresh is the one way to ask again: it forgets the answer and loads
-the address afresh.
-
 ### Actions
 
 An action changes something and answers with as little as it can:
@@ -214,10 +212,7 @@ An action changes something and answers with as little as it can:
   it from beside the region so no flash replaces the handlers.
 - When the page's stream draws what changed, the action answers with a flash
   or nothing, and closes the page's question (`kit::Confirm::close`) if one
-  was asked. The change arriving is the confirmation. Downloads, search tabs
-  and chat work this way.
-- When the action moves the page (opening a conversation, leaving a room), it
-  answers with the page it leads to (`page::shown`).
+  was asked. The change arriving is the confirmation.
 - A region the server filled that the person closes (a preview, an edit form)
   is closed by an action answering `askama_datastar::clear("#region")`, which
   empties it in place. The region's empty markup is declared once, in the
@@ -251,16 +246,9 @@ where the server sends a region again, declared once in its template:
 | Where | Ids |
 |---|---|
 | Layout | `title`, `status`, `nav`, `main`, `download-confirm` |
-| Downloads | `jobs-live`, `jobs-settled`, each card's `job-<id>`, a card disclosure's own id |
-| Job | `job` |
-| Search | `search-tabs`, `results`, each result's `r-<id>` and its peer status `peer-<id>` |
 | Library | `library`, `lib-rows`, `lib-more`, `lib-run`, `lib-run-head`, `lib-run-rows`, `lib-preview`, each open album's slot and its `-artinfo`, `-retag`, `-edit`, `-preview` |
-| Browse, Profile | `browse`, `profile` |
-| Chat | `chat`, `lines`, `rooms` |
 
-A region sent whole is preferred to many small ones. A repeated control that
-changes everywhere at once (a peer's Ban button) is found by a `data-` key
-instead of an id. Forms carry an id only where something outside them names
+A region sent whole is preferred to many small ones. Forms carry an id only where something outside them names
 them: `kit::Button::sends`, or an input's `form=`.
 
 ### The kit

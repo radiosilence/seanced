@@ -98,7 +98,9 @@ impl Trends {
         (part * 100).checked_div(*whole).unwrap_or(0)
     }
     fn search_href(&self, term: &str) -> String {
-        crate::web::place_url("/search", &[("q", term)])
+        super::search::Search::at()
+            .q(vec![term.to_string()])
+            .to_string()
     }
     fn ago(&self, t: &chrono::DateTime<chrono::Utc>) -> kit::Time<'static> {
         crate::web::ago(*t)

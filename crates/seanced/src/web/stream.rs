@@ -30,11 +30,7 @@ use super::page::Tab;
 use super::{Draw, UiState};
 use crate::live::{Seen, TOPICS, Topic};
 
-pub(super) mod browse;
-pub(super) mod chat;
 pub(super) mod library;
-pub(super) mod profile;
-pub(super) mod search;
 
 /// A page's live stream.
 pub(super) trait Live: Sized + Send + 'static {
@@ -46,8 +42,7 @@ pub(super) trait Live: Sized + Send + 'static {
     /// was last sent.
     fn draw(&mut self, s: &UiState, changed: &Changed) -> impl Future<Output = Vec<Event>> + Send;
     /// Changes of the stream's own, beside the app's: a running search's
-    /// answers, a card due to be sent again. Each wakes the stream with
-    /// [`Changed::woke`] set.
+    /// answers, a card due to be sent again. Each wakes the stream.
     fn wakes(&self) -> Option<BoxStream<'static, ()>> {
         None
     }
@@ -140,8 +135,6 @@ pub(super) struct Changed {
     /// The minute turned, for what is counted over a window of time (the
     /// hour's searches, the day's uploads), which moves with no event.
     pub(super) minute: bool,
-    /// A change of the stream's own ([`Live::wakes`]).
-    pub(super) woke: bool,
     /// The topics' counts this redraw brings the page up to.
     seen: Seen,
 }
@@ -207,7 +200,6 @@ impl Sources {
             moved: drawn.is_none(),
             connection: drawn.is_none(),
             minute: drawn.is_none(),
-            woke: false,
             seen: Seen::of(seen),
         };
         Self {
@@ -226,7 +218,7 @@ impl Sources {
         }
         let next_minute = tokio::time::Instant::now()
             + Duration::from_secs(60 - (chrono::Utc::now().timestamp() % 60) as u64);
-        let (mut moved, mut connection, mut minute, mut woke) = (false, false, false, false);
+        let (mut moved, mut connection, mut minute) = (false, false, false);
         tokio::select! {
             r = self.changes.changed() => r.ok()?,
             r = self.transfers.changed() => {
@@ -245,7 +237,7 @@ impl Sources {
                     Some(w) => w.next().await,
                     None => std::future::pending().await,
                 }
-            } => woke = true,
+            } => {}
         }
         // Whatever else came in meanwhile is drawn in the same pass.
         let now = *self.changes.borrow_and_update();
@@ -266,7 +258,6 @@ impl Sources {
             moved,
             connection,
             minute,
-            woke,
             seen: Seen::of(now),
         })
     }

@@ -14,11 +14,12 @@ use koan_kit_web as kit;
 use uuid::Uuid;
 
 use super::Tab;
+use super::search::Search;
 use crate::App;
 use crate::jobs::views;
 use crate::live::Topic;
 use crate::web::layout::{Frame, changes};
-use crate::web::{Draw as _, MOST, PAGE, UiState, failed, place_url};
+use crate::web::{Draw as _, MOST, PAGE, UiState, accepted, failed, place_url, unread};
 
 pub(in crate::web) mod card;
 pub(in crate::web) mod job;
@@ -64,8 +65,10 @@ impl Page for Downloads {
 
     async fn load(&self, s: &State<UiState>) -> Result<DownloadsView> {
         if !self.q.trim().is_empty() {
-            let search = place_url("/search", &[("q", &self.q), ("lossless", &self.lossless)]);
-            return Err(Redirect::to(&search).into());
+            let search = Search::at()
+                .q(vec![self.q.clone()])
+                .lossless(&self.lossless);
+            return Err(search.redirect().into());
         }
         let settled = Settled::newest(&s.app, self.shown, &self.filter).await?;
         Ok(DownloadsView {
@@ -79,17 +82,6 @@ impl Page for Downloads {
     fn changes(&self, s: &State<UiState>) -> Option<Changes> {
         Some(changes(s, &[Topic::Jobs]))
     }
-}
-
-/// A read that failed, as the page's answer: an open page is left as it is
-/// and asks again.
-fn unread(e: impl Into<anyhow::Error>) -> Response {
-    tracing::warn!(error = ?e.into(), "could not read jobs");
-    (
-        StatusCode::SERVICE_UNAVAILABLE,
-        "The jobs could not be read. Try again.",
-    )
-        .into_response()
 }
 
 /// A job that landed or was cancelled, as its one line.
@@ -205,15 +197,6 @@ pub(in crate::web) async fn import_url(
         Ok(_) => Ok(Downloads::at().redirect()),
         Err(e) => Err(failed(&e)),
     }
-}
-
-/// An action taken: any earlier error cleared and the page's question
-/// closed.
-fn accepted() -> Response {
-    askama_datastar::events([
-        kit::Flash::region().patch().into(),
-        kit::Confirm::close().into(),
-    ])
 }
 
 /// What can be done to a job.
@@ -373,7 +356,10 @@ impl SourceLine {
             folder: folder.map(|(f, raw)| {
                 (
                     f.to_string(),
-                    crate::web::browse_href(username, &super::browse::key(raw)),
+                    super::browse::Browse::at()
+                        .username(username)
+                        .key(super::browse::Key(raw.to_vec()))
+                        .to_string(),
                 )
             }),
             found,
@@ -676,12 +662,9 @@ pub(in crate::web) async fn compare(
 
 #[cfg(test)]
 mod tests {
-    use base64::Engine as _;
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use uuid::Uuid;
 
     use super::{Downloads, Sources};
-    use crate::web::browse_href;
 
     #[test]
     fn a_list_of_files_opens_and_closes_in_the_address() {
@@ -726,7 +709,7 @@ mod tests {
         let current = view.current.as_ref().unwrap();
         assert_eq!(
             current.folder.as_ref().unwrap().1,
-            browse_href("peer", &URL_SAFE_NO_PAD.encode(&raw))
+            "/browse?username=peer&key=bXVzaWNcY2Fm6Q"
         );
         let found: Vec<_> = view.others.iter().map(|o| o.found).collect();
         assert_eq!(found, [None, Some((2, 15))]);

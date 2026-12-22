@@ -92,59 +92,33 @@ fn routes(state: UiState) -> Router {
     use page::{
         activity::Activity, bans, bans::Bans, browse, browse::Browse, chat, chat::Chat, downloads,
         downloads::Downloads, downloads::job::Job, library, library::Library, profile,
-        profile::ProfilePage, search, search::Search, settings, settings::Settings, triage::Triage,
+        profile::Profile, search, search::Search, settings, settings::Settings, triage::Triage,
         uploads, uploads::Uploads, wishlist, wishlist::Wishlist,
     };
 
     let pages = Router::new()
-        .route("/search", get(page::serve::<Search>))
         .route("/library", get(page::serve::<Library>))
-        .route("/browse", get(page::serve::<Browse>))
-        .route("/chat", get(page::serve::<Chat>))
         .route(
             "/profile",
-            get(page::serve::<ProfilePage>)
-                .post(profile::save)
-                .layer(DefaultBodyLimit::max(profile::MAX_UPLOAD)),
+            post(profile::save).layer(DefaultBodyLimit::max(profile::MAX_UPLOAD)),
         )
         .page::<Downloads>()
         .page::<Job>()
+        .page::<Search>()
+        .page::<Browse>()
+        .page::<Chat>()
+        .page::<Profile>()
         .page::<Uploads>()
         .page::<Activity>()
         .page::<Bans>()
         .page::<Settings>()
         .page::<Triage>()
         .page::<Wishlist>();
-    let streams = Router::new()
-        .route(
-            "/stream/search",
-            get(stream::serve::<stream::search::Search>),
-        )
-        .route(
-            "/stream/library",
-            get(stream::serve::<stream::library::Library>),
-        )
-        .route(
-            "/stream/browse",
-            get(stream::serve::<stream::browse::Browse>),
-        )
-        .route("/stream/chat", get(stream::serve::<stream::chat::Chat>))
-        .route(
-            "/stream/profile",
-            get(stream::serve::<stream::profile::Profile>),
-        );
+    let streams = Router::new().route(
+        "/stream/library",
+        get(stream::serve::<stream::library::Library>),
+    );
     let actions = Router::new()
-        // The status line and every page's peers.
-        .route("/account", post(layout::account))
-        .route("/reconnect", post(layout::reconnect))
-        .route("/peer/ban", post(peer::ban))
-        .route("/peer/unban", post(peer::unban))
-        // Search
-        .route("/download", post(search::download))
-        .route("/search/tabs/{id}/pin", post(search::pin))
-        .route("/search/tabs/{id}/close", post(search::close))
-        .route("/search/tabs/{id}/again", post(search::again))
-        .route("/search/tabs/close-unpinned", post(search::close_unpinned))
         // Library
         .route("/library/more", post(library::more))
         .route("/library/album", get(library::album))
@@ -168,23 +142,29 @@ fn routes(state: UiState) -> Router {
         .route("/library/keep", post(library::run::keep))
         .route("/library/convert", post(library::run::convert))
         .route("/library/doubles", post(library::run::doubles))
-        .route("/library/run/clear", post(library::run::clear))
-        // Browse
-        .route("/browse/files", post(browse::download_files))
-        .route("/browse/tree", post(browse::download_tree))
-        // Chat
-        .route("/chat/rooms", get(chat::rooms))
-        .route("/chat/open", post(chat::open))
-        .route("/chat/send", post(chat::send))
-        .route("/chat/join", post(chat::join))
-        .route("/chat/leave", post(chat::leave))
-        .route("/chat/buddy/add", post(chat::add_buddy))
-        .route("/chat/buddy/remove", post(chat::remove_buddy))
-        // Profile
-        .route("/profile/picture", get(profile::picture));
+        .route("/library/run/clear", post(library::run::clear));
     // Each checks where a POST came from itself, and works without scripts, so the layer that wants Datastar's header is
     // not for them.
     let typed = Router::new()
+        .handle(layout::account)
+        .handle(layout::reconnect)
+        .handle(peer::set_ban)
+        .handle(chat::say)
+        .handle(chat::join)
+        .handle(chat::leave)
+        .handle(chat::add_buddy)
+        .handle(chat::set_buddy)
+        .handle(profile::refresh)
+        .handle(profile::picture)
+        .handle(browse::refresh)
+        .handle(browse::download_files)
+        .handle(browse::download_file)
+        .handle(browse::download_tree)
+        .handle(search::download)
+        .handle(search::pin)
+        .handle(search::close)
+        .handle(search::again)
+        .handle(search::close_unpinned)
         .handle(downloads::import_url)
         .handle(downloads::act)
         .handle(downloads::resolve)
@@ -349,6 +329,26 @@ fn signals(json: serde_json::Value) -> Event {
     PatchSignals::new(json.to_string()).into()
 }
 
+/// A read that failed, as a page's answer: an open page is left as it is and
+/// asks again.
+fn unread(e: impl Into<anyhow::Error>) -> Response {
+    tracing::warn!(error = ?e.into(), "could not read a page");
+    let answer = (
+        http::StatusCode::SERVICE_UNAVAILABLE,
+        "This could not be read. Try again.",
+    );
+    axum::response::IntoResponse::into_response(answer)
+}
+
+/// An action taken: any earlier error cleared and the page's question
+/// closed.
+fn accepted() -> Response {
+    askama_datastar::events([
+        kit::Flash::region().patch().into(),
+        kit::Confirm::close().into(),
+    ])
+}
+
 /// An error, as the flash over the page.
 fn failed(e: &anyhow::Error) -> Response {
     one(kit::Flash::bad(format!("{e:#}")).html())
@@ -358,12 +358,6 @@ fn failed(e: &anyhow::Error) -> Response {
 /// which `axum::Form` does not collect.
 fn fields(body: &[u8]) -> Vec<(String, String)> {
     url::form_urlencoded::parse(body).into_owned().collect()
-}
-
-/// What an action was sent: a button posts the page's signals, so it names
-/// its row in the address's query; a form posts its fields.
-fn sent(query: Option<&str>, body: &[u8]) -> Vec<(String, String)> {
-    fields(query.map_or(body, str::as_bytes))
 }
 
 fn field<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -430,19 +424,20 @@ fn folder_heading(folder: &str) -> Option<String> {
     }
 }
 
-/// A user's shares at a folder (the top when `key` is empty).
-fn browse_href(username: &str, key: &str) -> String {
-    place_url("/browse", &[("username", username), ("key", key)])
+/// A user's shares, from the top.
+fn browse_href(username: &str) -> String {
+    page::browse::Browse::at().username(username).to_string()
 }
 
 /// A user's profile; this account's own when `username` is empty.
 fn profile_href(username: &str) -> String {
-    place_url("/profile", &[("username", username)])
+    page::profile::Profile::at().username(username).to_string()
 }
 
-/// A conversation: `kind` is `room` or `pm`.
-fn chat_href(kind: &str, name: &str) -> String {
-    place_url("/chat", &[("kind", kind), ("name", name)])
+/// A private conversation with a user.
+fn message_href(username: &str) -> String {
+    use page::chat::{Chat, Kind};
+    Chat::with(Kind::Pm, username).to_string()
 }
 
 /// An address with its query, as the page keeps it.
@@ -455,12 +450,6 @@ fn place_url(path: &str, params: &[(&str, &str)]) -> String {
     } else {
         format!("{path}?{query}")
     }
-}
-
-/// The address of an action on one row of a list. A button posts the page's
-/// signals, not a form, so the row it acts on travels in the query.
-fn row_url(path: &str, key: &str, value: &str) -> String {
-    place_url(path, &[(key, value)])
 }
 
 /// Where the page now is, for the address bar. Every action that moves

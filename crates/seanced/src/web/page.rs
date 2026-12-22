@@ -137,22 +137,6 @@ impl Body {
         }
     }
 
-    /// The page that address now has.
-    pub(super) fn redirect(to: String) -> Self {
-        Self {
-            html: Html::new(),
-            status: StatusCode::OK,
-            heading: None,
-            signals: Default::default(),
-            redirect: Some(to),
-        }
-    }
-
-    pub(super) fn heading(mut self, heading: impl Into<Option<String>>) -> Self {
-        self.heading = heading.into().filter(|h| !h.is_empty());
-        self
-    }
-
     pub(super) fn signal(mut self, name: &str, value: impl Into<serde_json::Value>) -> Self {
         self.signals.insert(name.to_string(), value.into());
         self

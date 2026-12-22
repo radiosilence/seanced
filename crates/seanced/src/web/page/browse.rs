@@ -16,16 +16,19 @@ use std::time::{Duration, Instant};
 
 use askama::Template;
 use askama_datastar::Html;
-use axum::body::Bytes;
-use axum::extract::{RawQuery, State};
-use axum::response::Response;
+use askamastar::{Action, Address as _, Changes, Page, get, post, view};
+use axum::extract::State;
+use axum::response::{Response, Result};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde::{Deserialize, Serialize};
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::Directory;
 
-use super::{Body, Page, Tab, View};
-use crate::web::{Draw, UiState, failed, field, sent};
+use super::Tab;
+use crate::live::Topic;
+use crate::web::layout::{Frame, changes};
+use crate::web::{Draw, UiState, accepted, failed};
 
 pub(in crate::web) type Listing = Arc<Vec<Directory>>;
 
@@ -41,7 +44,7 @@ pub(in crate::web) struct Own(Arc<parking_lot::Mutex<Option<(Instant, Listing)>>
 const OWN_FRESH: Duration = Duration::from_secs(60);
 
 impl Own {
-    pub(in crate::web) fn listing(&self, engine: &slsk_engine::Engine, fresh: bool) -> Listing {
+    fn listing(&self, engine: &slsk_engine::Engine, fresh: bool) -> Listing {
         let mut c = self.0.lock();
         match &*c {
             Some((at, l)) if !fresh && at.elapsed() < OWN_FRESH => l.clone(),
@@ -54,13 +57,44 @@ impl Own {
     }
 }
 
-pub(in crate::web) fn key(raw: &[u8]) -> String {
-    URL_SAFE_NO_PAD.encode(raw)
+/// A folder or file by its path on the peer, `\`-separated bytes that are
+/// not always UTF-8, as addresses and forms name it: the base64 of them. The
+/// top is empty, and written `-` where an address needs something.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub(in crate::web) struct Key(pub(in crate::web) Vec<u8>);
+
+const TOP: &str = "-";
+
+impl From<Key> for String {
+    fn from(Key(path): Key) -> Self {
+        if path.is_empty() {
+            return TOP.into();
+        }
+        URL_SAFE_NO_PAD.encode(path)
+    }
+}
+
+impl TryFrom<String> for Key {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        if text == TOP {
+            return Ok(Self::default());
+        }
+        let path = URL_SAFE_NO_PAD.decode(text);
+        path.map(Self).map_err(|_| "not a folder's key")
+    }
+}
+
+impl std::fmt::Display for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&String::from(self.clone()))
+    }
 }
 
 pub(in crate::web) struct Child {
-    path: Vec<u8>,
-    pub(in crate::web) key: String,
+    pub(in crate::web) path: Vec<u8>,
     pub(in crate::web) name: String,
     /// Files in it and every folder under it.
     pub(in crate::web) files: usize,
@@ -99,7 +133,6 @@ pub(in crate::web) fn level<'a>(
     let children = children
         .into_iter()
         .map(|(path, files)| Child {
-            key: key(&path),
             name: RawStr(path[prefix.len()..].to_vec().into()).to_string_lossy(),
             files,
             path,
@@ -122,7 +155,6 @@ pub(in crate::web) fn crumbs(at: &[u8]) -> Vec<Child> {
         path.extend_from_slice(part);
         out.push(Child {
             path: path.clone(),
-            key: key(&path),
             name: RawStr(part.to_vec().into()).to_string_lossy(),
             files: 0,
         });
@@ -131,7 +163,7 @@ pub(in crate::web) fn crumbs(at: &[u8]) -> Vec<Child> {
 }
 
 pub(in crate::web) struct FileRow {
-    key: String,
+    key: Key,
     name: String,
     size: u64,
     quality: String,
@@ -173,21 +205,14 @@ fn within(path: &[u8], dir: &[u8]) -> bool {
 }
 
 impl Place {
-    pub(in crate::web) fn from_query(q: &BrowseQuery) -> anyhow::Result<Self> {
-        let username = q.username.trim().to_string();
-        if username.is_empty() {
-            anyhow::bail!("Say whose shares to browse.");
-        }
-        let at = URL_SAFE_NO_PAD
-            .decode(&q.key)
-            .map_err(|_| anyhow::anyhow!("not a folder key"))?;
-        let open = q.open.iter().map(|r| join(&at, r)).collect();
-        Ok(Self {
-            username,
+    pub(in crate::web) fn of(q: &Browse) -> Self {
+        let at = q.key.0.clone();
+        Self {
+            username: q.username.trim().to_string(),
+            open: q.open.iter().map(|r| join(&at, r)).collect(),
             at,
-            open,
             filter: q.filter.trim().to_string(),
-        })
+        }
     }
 
     fn rel(&self, path: &[u8]) -> String {
@@ -206,33 +231,30 @@ impl Place {
         }
     }
 
-    pub(in crate::web) fn href(&self) -> String {
-        let key = key(&self.at);
-        let mut params = vec![("username", self.username.clone()), ("key", key)];
-        params.extend(self.open.iter().map(|p| ("open", self.rel(p))));
-        if !self.filter.is_empty() {
-            params.push(("filter", self.filter.clone()));
-        }
-        let params: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        crate::web::place_url("/browse", &params)
+    pub(in crate::web) fn address(&self) -> Browse {
+        Browse::at()
+            .username(&self.username)
+            .key(Key(self.at.clone()))
+            .open(self.open.iter().map(|p| self.rel(p)).collect::<Vec<_>>())
+            .filter(&self.filter)
     }
 
     /// The same tree with `path` expanded, or collapsed along with every
     /// folder under it.
-    pub(in crate::web) fn toggle(&self, path: &[u8]) -> String {
+    pub(in crate::web) fn toggle(&self, path: &[u8]) -> Browse {
         let mut p = self.clone();
         if !p.open.remove(path) {
             p.open.insert(path.to_vec());
         } else {
             p.open.retain(|o| !under(o, path));
         }
-        p.href()
+        p.address()
     }
 
     /// `target` as the open folder, unfiltered. What was expanded below it
     /// stays expanded, and going up leaves the way back down expanded, as
     /// Finder does.
-    pub(in crate::web) fn go(&self, target: &[u8]) -> String {
+    pub(in crate::web) fn go(&self, target: &[u8]) -> Browse {
         let mut open: BTreeSet<Vec<u8>> = self.open.clone();
         if under(&self.at, target) {
             open.insert(self.at.clone());
@@ -251,7 +273,7 @@ impl Place {
             open,
             filter: String::new(),
         }
-        .href()
+        .address()
     }
 }
 
@@ -278,11 +300,11 @@ fn join(at: &[u8], rel: &str) -> Vec<u8> {
 
 pub(in crate::web) struct FolderRow {
     name: String,
-    key: String,
+    key: Key,
     /// Files in it and every folder under it.
     files: usize,
-    go: String,
-    toggle: String,
+    go: Browse,
+    toggle: Browse,
     /// Its own rows, drawn when it is expanded.
     inner: Option<Html>,
 }
@@ -320,7 +342,7 @@ pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool)
             full.push(b'\\');
             full.extend_from_slice(f.name.as_bytes());
             Node::File(FileRow {
-                key: key(&full),
+                key: Key(full),
                 name: f.name.to_string_lossy(),
                 size: f.size,
                 quality: quality(f),
@@ -338,7 +360,7 @@ pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool)
                     .contains(&c.path)
                     .then(|| tree(p, dirs, &c.path, mine)),
                 name: c.name,
-                key: c.key,
+                key: Key(c.path),
                 files: c.files,
             })
         })
@@ -359,17 +381,17 @@ const FOUND: usize = 500;
 pub(in crate::web) struct FolderHit {
     /// Its path from the open folder.
     pub(in crate::web) name: String,
-    key: String,
+    key: Key,
     /// Files in it and every folder under it.
     files: usize,
-    go: String,
+    go: Browse,
 }
 
 pub(in crate::web) struct FileHit {
     pub(in crate::web) name: String,
     /// The folder it is in, from the open folder; empty for the open one.
     folder: String,
-    key: String,
+    key: Key,
     size: u64,
     quality: String,
 }
@@ -425,7 +447,7 @@ pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) 
         if hits.len() < FOUND {
             hits.push(Hit::Folder(FolderHit {
                 name: rel(path).replace('\\', " / "),
-                key: key(path),
+                key: Key(path.clone()),
                 files: *files,
                 go: p.go(path),
             }));
@@ -450,7 +472,7 @@ pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) 
                 hits.push(Hit::File(FileHit {
                     name: file,
                     folder: folder.replace('\\', " / "),
-                    key: key(&full),
+                    key: Key(full),
                     size: f.size,
                     quality: quality(f),
                 }));
@@ -477,7 +499,7 @@ impl Found {
 
 struct Crumb {
     name: String,
-    href: String,
+    to: Browse,
 }
 
 fn quality(f: &slsk_engine::slsk_proto::peer::FileEntry) -> String {
@@ -505,9 +527,9 @@ pub(in crate::web) struct Shares {
     /// The top, then each folder down to the open one.
     crumbs: Vec<Crumb>,
     /// The folder above the open one, when it is not the top.
-    up: Option<String>,
-    refresh: String,
-    here_key: String,
+    up: Option<Browse>,
+    /// The tree shown.
+    at: Browse,
     /// Files in this folder and every folder under it.
     tree_files: usize,
     /// The open folder holds files of its own.
@@ -515,11 +537,6 @@ pub(in crate::web) struct Shares {
     /// The open folder's rows, drawn by [`Nodes`], or what the filter
     /// found, drawn by [`Found`].
     rows: Option<Html>,
-    /// The filter's words.
-    filter: String,
-    /// The folders expanded in the tree, relative to the open one, which the
-    /// filter's form carries so emptying it gives the tree back as it was.
-    opens: Vec<String>,
     info: Option<Info>,
     /// Why there is no tree: the peer's answer is on its way, or did not come.
     note: Option<String>,
@@ -537,13 +554,13 @@ impl Shares {
     ) -> Self {
         let mut crumbs = vec![Crumb {
             name: "top".into(),
-            href: p.go(b""),
+            to: p.go(b""),
         }];
         crumbs.extend(self::crumbs(&p.at).into_iter().map(|c| Crumb {
-            href: p.go(&c.path),
+            to: p.go(&c.path),
             name: c.name,
         }));
-        let up = (crumbs.len() > 1).then(|| crumbs[crumbs.len() - 2].href.clone());
+        let up = (crumbs.len() > 1).then(|| crumbs[crumbs.len() - 2].to.clone());
         Self {
             username: p.username.clone(),
             mine,
@@ -551,8 +568,7 @@ impl Shares {
             folders: dirs.len(),
             crumbs,
             up,
-            refresh: format!("{}&fresh=1", p.href()),
-            here_key: key(&p.at),
+            at: p.address(),
             tree_files: dirs
                 .iter()
                 .filter(|d| within(d.name.as_bytes(), &p.at))
@@ -573,8 +589,6 @@ impl Shares {
                 }
                 .draw()
             }),
-            filter: p.filter.clone(),
-            opens: p.open.iter().map(|o| p.rel(o)).collect(),
             info,
             note: None,
             asking: false,
@@ -612,13 +626,10 @@ impl Shares {
             folders: 0,
             crumbs: Vec::new(),
             up: None,
-            refresh: String::new(),
-            here_key: String::new(),
+            at: Browse::at(),
             tree_files: 0,
             has_files: false,
             rows: None,
-            filter: String::new(),
-            opens: Vec::new(),
             info: None,
             note: Some(note),
             asking,
@@ -626,101 +637,122 @@ impl Shares {
     }
 }
 
-pub(in crate::web) struct Browse;
+/// A tree as its address names it: see [`Place`].
+#[get("/browse")]
+#[derive(Debug, PartialEq)]
+pub(in crate::web) struct Browse {
+    username: String,
+    /// The open folder.
+    key: Key,
+    /// The folders expanded under it, relative to it.
+    pub(in crate::web) open: Vec<String>,
+    filter: String,
+}
 
-#[derive(Template)]
-#[template(path = "browse/page.html")]
-struct BrowsePage<'a> {
-    username: &'a str,
+#[view("browse/page.html")]
+pub(in crate::web) struct BrowseView {
+    frame: Frame,
+    username: String,
     /// The account signed in, whose own shares can be browsed too.
     me: Option<String>,
     shares: Option<Html>,
 }
 
-/// A tree's place as the address names it: see [`Place`]. `fresh` asks the
-/// peer for their shares again rather than using the listing kept.
-#[derive(serde::Deserialize, Default)]
-pub(in crate::web) struct BrowseQuery {
-    #[serde(default)]
-    pub(in crate::web) username: String,
-    #[serde(default)]
-    key: String,
-    #[serde(default)]
-    pub(in crate::web) open: Vec<String>,
-    #[serde(default)]
-    filter: String,
-    #[serde(default)]
-    fresh: Option<String>,
-}
-
 impl Page for Browse {
-    const TAB: Tab = Tab::Browse;
-    const STREAM: &'static str = "/stream/browse";
-    type Args = View<BrowseQuery>;
+    type Cx = State<UiState>;
+    type View = BrowseView;
 
-    async fn body(s: &UiState, View(q): View<BrowseQuery>) -> anyhow::Result<Body> {
+    async fn load(&self, s: &State<UiState>) -> Result<BrowseView> {
+        let p = Place::of(self);
         let engine = s.app.session.engine();
-        let me = engine.map(|e| e.username());
-        let username = q.username.trim();
-        if username.is_empty() {
-            return Ok(Body::of(&BrowsePage {
-                username,
-                me,
-                shares: None,
-            }));
-        }
-        let p = Place::from_query(&q)?;
-        let Some(engine) = engine else {
-            return Ok(Body::of(&BrowsePage {
-                username,
-                me,
-                shares: None,
-            }));
-        };
-        let mine = engine.username() == p.username;
-        // Asked to look again: the listing is forgotten, and the page moves to
-        // its address, so a reload does not ask again.
-        if q.fresh.is_some() {
-            if mine {
-                s.own.listing(engine, true);
-            } else {
-                s.peers.shares.forget(&p.username);
+        let shares = engine.filter(|_| !p.username.is_empty()).map(|engine| {
+            if engine.username() != p.username {
+                s.peers.ask_shares(engine, &p.username);
             }
-            return Ok(Body::redirect(p.href()));
-        }
-        if !mine {
-            s.peers.ask_shares(engine, &p.username);
-        }
-        let shares = Shares::of(s, engine, &p);
-        Ok(Body::of(&BrowsePage {
-            username,
-            me,
-            shares: Some(shares.draw()),
+            Shares::of(s, engine, &p).draw()
+        });
+        let frame = Frame::of(&s.app, Tab::Browse).await;
+        Ok(BrowseView {
+            frame: if p.username.is_empty() {
+                frame
+            } else {
+                frame.heading(p.username.clone())
+            },
+            username: p.username,
+            me: engine.map(|e| e.username()),
+            shares,
         })
-        .heading(Some(p.username.clone())))
+    }
+
+    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
+        Some(changes(s, &[Topic::Peers]))
     }
 }
 
-/// Download the ticked files of one folder as an album of their own. Sizes
-/// come from the listing the page was drawn from, not from the form.
+/// Asks a peer for their shares again rather than using the listing kept.
+#[post("/browse/{username}/refresh")]
+pub(in crate::web) struct Refresh {
+    username: String,
+}
+
+pub(in crate::web) async fn refresh(
+    State(s): State<UiState>,
+    Refresh { username }: Refresh,
+) -> Response {
+    match s.app.session.engine() {
+        Some(engine) if engine.username() == username => {
+            s.own.listing(engine, true);
+            crate::live::changed(Topic::Peers);
+        }
+        _ => s.peers.shares.forget(&username),
+    }
+    accepted()
+}
+
+/// Files of one folder on a peer, downloaded as an album of their own.
+#[post("/browse/{username}/files")]
+pub(in crate::web) struct DownloadFiles {
+    username: String,
+    f: Vec<Key>,
+    /// What was agreed to, when it is more than goes without asking.
+    confirmed: Option<String>,
+}
+
 pub(in crate::web) async fn download_files(
     State(s): State<UiState>,
-    RawQuery(query): RawQuery,
-    body: Bytes,
+    DownloadFiles {
+        username,
+        f,
+        confirmed,
+    }: DownloadFiles,
 ) -> Response {
-    let form = sent(query.as_deref(), &body);
-    let wanted: Vec<Vec<u8>> = form
-        .iter()
-        .filter(|(k, _)| k == "f")
-        .filter_map(|(_, v)| URL_SAFE_NO_PAD.decode(v).ok())
-        .collect();
-    // A file downloaded from its own row names no folder: it is the file's.
-    let at = match field(&form, "key") {
-        Some(k) => URL_SAFE_NO_PAD.decode(k).ok(),
-        None => wanted.first().map(|f| parent(f).to_vec()),
-    };
-    let (Some(username), Some(at)) = (field(&form, "username"), at) else {
-        return failed(&anyhow::anyhow!("no folder given"));
+    download_album(&s, &username, f, confirmed).await
+}
+
+/// One file on a peer, from its own row.
+#[post("/browse/{username}/file/{key}")]
+pub(in crate::web) struct DownloadFile {
+    username: String,
+    key: Key,
+}
+
+pub(in crate::web) async fn download_file(
+    State(s): State<UiState>,
+    DownloadFile { username, key }: DownloadFile,
+) -> Response {
+    download_album(&s, &username, vec![key], None).await
+}
+
+/// `wanted`, all in one folder. Sizes come from the listing the page was drawn
+/// from, not from the form.
+async fn download_album(
+    s: &UiState,
+    username: &str,
+    wanted: Vec<Key>,
+    confirmed: Option<String>,
+) -> Response {
+    let Some(at) = wanted.first().map(|f| parent(&f.0).to_vec()) else {
+        return failed(&anyhow::anyhow!("Tick the files to download."));
     };
     let Some(Ok((listing, _))) = s.peers.shares.answer(username) else {
         return failed(&anyhow::anyhow!(
@@ -737,16 +769,22 @@ pub(in crate::web) async fn download_files(
             let mut full = at.clone();
             full.push(b'\\');
             full.extend_from_slice(f.name.as_bytes());
+            let full = Key(full);
             wanted
                 .contains(&full)
-                .then(|| (RawStr(full.into()), f.size))
+                .then(|| (RawStr(full.0.into()), f.size))
         })
         .collect();
     if files.is_empty() {
-        return failed(&anyhow::anyhow!("Tick the files to download."));
+        return failed(&anyhow::anyhow!(
+            "Those files are no longer in the listing."
+        ));
     }
-    if let Some(prompt) = confirm_download("/browse/files", &form, files.iter().map(|f| f.1)) {
-        return prompt;
+    let fields = wanted.iter().map(|f| (DownloadFiles::F, f.to_string()));
+    let action = DownloadFiles::at(username);
+    let sizes = files.iter().map(|f| f.1);
+    if let Some(asked) = confirm_download(&action, fields.collect(), confirmed, sizes) {
+        return asked;
     }
     let title = dir
         .name
@@ -766,18 +804,20 @@ pub(in crate::web) async fn download_files(
 #[derive(Template)]
 #[template(path = "downloads/confirm.html")]
 struct DownloadConfirm<'a> {
-    action: &'static str,
-    fields: &'a [(String, String)],
+    action: &'a Action,
+    fields: Vec<(&'static str, String)>,
     count: usize,
     size: String,
     confirmation: String,
 }
 
-/// Ask about the files the handler will queue, including artwork and nested albums.
-/// A refreshed listing can change the total between the two requests.
+/// Ask about the files the handler will queue, including artwork and nested
+/// albums, before doing `action` with `fields`. What is agreed to is the
+/// total: a listing asked for again can change it between the two requests.
 pub(super) fn confirm_download(
-    action: &'static str,
-    fields: &[(String, String)],
+    action: &Action,
+    fields: Vec<(&'static str, String)>,
+    confirmed: Option<String>,
     sizes: impl Iterator<Item = u64>,
 ) -> Option<Response> {
     let (count, bytes) = sizes.fold((0usize, 0u128), |(n, sum), size| {
@@ -787,7 +827,7 @@ pub(super) fn confirm_download(
         return None;
     }
     let confirmation = format!("{count}-{bytes}");
-    if field(fields, "confirmed") == Some(confirmation.as_str()) {
+    if confirmed.as_ref() == Some(&confirmation) {
         return None;
     }
     let size = if bytes < 10_000_000 {
@@ -808,22 +848,6 @@ pub(super) fn confirm_download(
         askama_datastar::ElementPatchMode::Replace,
         &sheet,
     )]))
-}
-
-pub(in crate::web) fn tree_download<'a>(
-    button: kit::Button<'a>,
-    username: &str,
-    key: &str,
-) -> kit::Button<'a> {
-    button.post(crate::web::place_url(
-        "/browse/tree",
-        &[("username", username), ("key", key)],
-    ))
-}
-
-/// A file's download, as an album of its own.
-pub(in crate::web) fn file_download(username: &str, key: &str) -> String {
-    crate::web::place_url("/browse/files", &[("username", username), ("f", key)])
 }
 
 /// The folder a file or folder is in; the top for one at the top.
@@ -903,26 +927,30 @@ pub(in crate::web) fn albums(
 /// More than this is a whole collection, not a folder of albums.
 const MAX_ALBUMS: usize = 200;
 
-/// Download a folder and everything under it, one job per album. Files and
-/// sizes come from the listing the page was drawn from, not from the form.
+/// A folder on a peer and everything under it, one job per album.
+#[post("/browse/{username}/tree/{key}")]
+pub(in crate::web) struct DownloadTree {
+    username: String,
+    key: Key,
+    /// What was agreed to, when it is more than goes without asking.
+    confirmed: Option<String>,
+}
+
+/// Files and sizes come from the listing the page was drawn from.
 pub(in crate::web) async fn download_tree(
     State(s): State<UiState>,
-    RawQuery(query): RawQuery,
-    body: Bytes,
+    DownloadTree {
+        username,
+        key,
+        confirmed,
+    }: DownloadTree,
 ) -> Response {
-    let form = sent(query.as_deref(), &body);
-    let (Some(username), Some(at)) = (
-        field(&form, "username"),
-        field(&form, "key").and_then(|k| URL_SAFE_NO_PAD.decode(k).ok()),
-    ) else {
-        return failed(&anyhow::anyhow!("no folder given"));
-    };
-    let Some(Ok((listing, _))) = s.peers.shares.answer(username) else {
+    let Some(Ok((listing, _))) = s.peers.shares.answer(&username) else {
         return failed(&anyhow::anyhow!(
             "That listing has expired; browse the folder again."
         ));
     };
-    let albums = albums(&listing, &at);
+    let albums = albums(&listing, &key.0);
     if albums.is_empty() {
         return failed(&anyhow::anyhow!("There is no music under that folder."));
     }
@@ -932,12 +960,10 @@ pub(in crate::web) async fn download_tree(
             albums.len()
         ));
     }
-    if let Some(prompt) = confirm_download(
-        "/browse/tree",
-        &form,
-        albums.values().flatten().map(|f| f.1),
-    ) {
-        return prompt;
+    let action = DownloadTree::at(&username, &key);
+    let sizes = albums.values().flatten().map(|f| f.1);
+    if let Some(asked) = confirm_download(&action, Vec::new(), confirmed, sizes) {
+        return asked;
     }
     let count = albums.len();
     let mut started = Vec::new();
@@ -947,7 +973,7 @@ pub(in crate::web) async fn download_tree(
         match s
             .app
             .jobs
-            .from_listing(username, Some(folder), files, title)
+            .from_listing(&username, Some(folder), files, title)
             .await
         {
             Ok(job) => started.push(job.title),
@@ -972,30 +998,22 @@ mod confirmation_tests {
 
     #[test]
     fn large_downloads_require_confirmation_of_the_current_total() {
-        let ask = |count, fields: &[(String, String)]| {
-            confirm_download(
-                "/browse/files",
-                fields,
-                std::iter::repeat_n(20_000_000, count),
-            )
-            .is_some()
+        let ask = |count, confirmed: Option<&str>| {
+            let sizes = std::iter::repeat_n(20_000_000, count);
+            let action = DownloadFiles::at("peer");
+            confirm_download(&action, Vec::new(), confirmed.map(str::to_string), sizes).is_some()
         };
-        assert!(!ask(50, &[]));
-        assert!(ask(51, &[]));
-        let fields = [("confirmed".to_string(), "51-1020000000".to_string())];
-        assert!(!ask(51, &fields));
-        assert!(ask(52, &fields));
+        assert!(!ask(50, None));
+        assert!(ask(51, None));
+        assert!(!ask(51, Some("51-1020000000")));
+        assert!(ask(52, Some("51-1020000000")));
     }
 
     #[test]
     fn confirmation_keeps_repeated_fields_and_escapes_the_peer() {
         let sheet = DownloadConfirm {
-            action: "/browse/files",
-            fields: &[
-                ("username".into(), "<peer>".into()),
-                ("f".into(), "one".into()),
-                ("f".into(), "two".into()),
-            ],
+            action: &DownloadFiles::at("<peer>"),
+            fields: vec![("f", "<one>".into()), ("f", "two".into())],
             count: 51,
             size: "1.02".into(),
             confirmation: "51-1020000000".into(),
@@ -1003,7 +1021,8 @@ mod confirmation_tests {
         .render()
         .unwrap();
         assert!(sheet.contains("1.02 GB"));
-        assert!(sheet.contains(&askama_datastar::escaping::escaped("<peer>")));
+        assert!(sheet.contains(&askama_datastar::escaping::escaped("<one>")));
+        assert!(!sheet.contains("<peer>"));
         assert_eq!(sheet.matches("name=\"f\"").count(), 2);
     }
 }

@@ -160,15 +160,15 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     let pages: Vec<(&str, bool, &str)> = vec![
         ("/", true, "/"),
         (&job_url, true, &job_url),
-        (&search_url, true, "/stream/search"),
+        (&search_url, true, &search_url),
         ("/uploads", false, "/uploads"),
         ("/activity", false, "/activity"),
         ("/wishlist", true, "/wishlist"),
         (&library_url, true, "/stream/library"),
-        (&browse_url, false, "/stream/browse"),
-        (&chat_url, true, "/stream/chat"),
-        ("/profile", true, "/stream/profile"),
-        (&profile_url, false, "/stream/profile"),
+        (&browse_url, false, &browse_url),
+        (&chat_url, true, &chat_url),
+        ("/profile", true, "/profile"),
+        (&profile_url, false, &profile_url),
         ("/bans", true, "/bans"),
         ("/settings", true, "/settings"),
         ("/triage", false, "/triage"),
@@ -197,7 +197,7 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
                 missing.push(format!("{url}: the hostile text is missing"));
             }
         }
-        let wait = if live.ends_with("browse") || live.ends_with("profile") {
+        let wait = if live.starts_with("/browse") || live.starts_with("/profile?") {
             6
         } else {
             2
@@ -220,7 +220,7 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         format!("/jobs/{}/sources", job.id),
         format!("/jobs/{}/files", job.id),
         format!("/jobs/{}/pick", job.id),
-        format!("/chat/rooms?q={}", enc(HOSTILE)),
+        format!("/chat?rooms={}", enc(HOSTILE)),
         format!(
             "/library/album/releases?path={}",
             enc(&album_dir.to_string_lossy())

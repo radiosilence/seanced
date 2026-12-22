@@ -20,7 +20,7 @@ pub enum Topic {
     Uploads = 1,
     /// Private messages, the wishlist, and this account's interests and bans.
     Social = 2,
-    /// Search tabs.
+    /// Search tabs, and what a running search has heard.
     Search = 3,
     /// A run over the library (re-file, re-match, credits).
     Library = 4,

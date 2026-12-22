@@ -34,6 +34,7 @@
         page was loaded by. -#}
     <div{{ askamastar::keep("kept") }}{{ kit::server_clock() }}>
       {{ kit::Confirm::new("Cancel") }}
+      <div id="download-confirm"></div>
       {{
           kit::Flash::region()
               .failed("That did not work. Try again.")

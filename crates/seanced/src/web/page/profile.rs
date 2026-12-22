@@ -8,92 +8,104 @@
 //! their pictures are served from. This account's own profile is kept in
 //! the database and set on the engine, which hands it to any peer asking.
 
-use koan_kit_web as kit;
 use std::time::Duration;
 
 use askama::Template;
 use askama_datastar::Html;
+use askamastar::{Address as _, Changes, Page, get, post, view};
 use axum::extract::{Multipart, State};
-use axum::response::{IntoResponse, Response};
-use axum_extra::extract::Query;
+use axum::response::{IntoResponse, Response, Result};
+use koan_kit_web as kit;
 use slsk_engine::slsk_proto::peer::UserInfo;
 use slsk_engine::slsk_proto::server::{FromServer, ToServer, UserStats, UserStatus};
-use slsk_engine::{Engine, Event, Profile};
+use slsk_engine::{Engine, Event};
 
-use super::{Body, Page, Tab, View};
-use crate::web::{Draw, UiState, failed};
+use super::Tab;
+use crate::live::Topic;
+use crate::web::layout::{Frame, changes};
+use crate::web::{Draw, UiState, accepted, failed};
 
 /// The largest picture accepted for upload, before it is scaled down.
 pub(in crate::web) const MAX_UPLOAD: usize = 16 << 20;
 
-#[derive(serde::Deserialize, Default)]
-pub(in crate::web) struct ProfileQuery {
-    #[serde(default)]
-    pub(in crate::web) username: String,
-    #[serde(default)]
-    pub(in crate::web) fresh: Option<String>,
+#[get("/profile")]
+pub(in crate::web) struct Profile {
+    /// This account's own when empty.
+    username: String,
 }
 
-pub(in crate::web) struct ProfilePage;
-
-#[derive(Template)]
-#[template(path = "profile/page.html")]
-struct Lookup<'a> {
-    username: &'a str,
+#[view("profile/page.html")]
+pub(in crate::web) struct ProfileView {
+    frame: Frame,
+    username: String,
     card: Option<Html>,
     /// This account's description and whether it has a picture, for the
     /// form that edits them.
     edit: Option<(String, bool)>,
 }
 
-impl Lookup<'_> {
+impl ProfileView {
     fn picture_input(&self) -> kit::Input<'static> {
         kit::Input::new(kit::InputKind::File, "picture").attr("accept", "image/jpeg,image/png")
     }
 }
 
-impl Page for ProfilePage {
-    const TAB: Tab = Tab::Profile;
-    const STREAM: &'static str = "/stream/profile";
-    type Args = View<ProfileQuery>;
+impl Page for Profile {
+    type Cx = State<UiState>;
+    type View = ProfileView;
 
-    async fn body(s: &UiState, View(q): View<ProfileQuery>) -> anyhow::Result<Body> {
-        let username = q.username.trim();
-        let Some(engine) = s.app.session.engine().cloned() else {
-            return Ok(Body::of(&Lookup {
-                username,
-                card: None,
-                edit: None,
-            }));
-        };
-        let user = Some(username)
-            .filter(|u| !u.is_empty())
-            .map_or_else(|| engine.username(), str::to_string);
-        let mine = user == engine.username();
-        // Asked to look again: the answers kept are forgotten, and the page
-        // moves to its address, so a reload does not ask again.
-        if q.fresh.is_some() {
-            s.peers.info.forget(&user);
-            s.peers.server.forget(&user);
-            return Ok(Body::redirect(crate::web::profile_href(username)));
-        }
-        // What the server says, and for a peer what they say, take seconds:
-        // they are asked here and the stream draws them as they arrive.
-        s.peers.ask_server(&engine, &user);
-        if !mine {
-            s.peers.ask_info(&engine, &user);
-        }
-        let edit = mine.then(|| {
-            let profile = engine.profile();
-            (profile.description, profile.picture.is_some())
-        });
-        Ok(Body::of(&Lookup {
+    async fn load(&self, s: &State<UiState>) -> Result<ProfileView> {
+        let username = self.username.trim().to_string();
+        let frame = Frame::of(&s.app, Tab::Profile).await;
+        let mut view = ProfileView {
+            frame: if username.is_empty() {
+                frame
+            } else {
+                frame.heading(username.clone())
+            },
             username,
-            card: Some(card(s, &engine, &user).await.draw()),
-            edit,
-        })
-        .heading(Some(username.to_string()).filter(|u| !u.is_empty())))
+            card: None,
+            edit: None,
+        };
+        let Some(engine) = s.app.session.engine() else {
+            return Ok(view);
+        };
+        let me = engine.username();
+        let user = if view.username.is_empty() {
+            &me
+        } else {
+            &view.username
+        };
+        // Both take seconds, and the page is drawn again as each answers.
+        s.peers.ask_server(engine, user);
+        if *user == me {
+            let profile = engine.profile();
+            view.edit = Some((profile.description, profile.picture.is_some()));
+        } else {
+            s.peers.ask_info(engine, user);
+        }
+        view.card = Some(card(s, engine, user).await.draw());
+        Ok(view)
     }
+
+    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
+        Some(changes(s, &[Topic::Peers, Topic::Chat]))
+    }
+}
+
+/// Asks a peer and the server again rather than using the answers kept.
+#[post("/profile/{username}/refresh")]
+pub(in crate::web) struct Refresh {
+    username: String,
+}
+
+pub(in crate::web) async fn refresh(
+    State(s): State<UiState>,
+    Refresh { username }: Refresh,
+) -> Response {
+    s.peers.info.forget(&username);
+    s.peers.server.forget(&username);
+    accepted()
 }
 
 /// `username`'s profile as it stands: this account's own, or a peer's from
@@ -109,7 +121,7 @@ pub(in crate::web) async fn card(s: &UiState, engine: &Engine, username: &str) -
         return own(s, engine, server).await;
     }
     let banned = engine.is_banned(username);
-    match s.peers.info.answer(username) {
+    let card = match s.peers.info.answer(username) {
         Some(Ok(info)) => peer(username, banned, &server, Some(&info), None, false),
         Some(Err(e)) => peer(
             username,
@@ -127,6 +139,10 @@ pub(in crate::web) async fn card(s: &UiState, engine: &Engine, username: &str) -
             Some(format!("Asking {username} for their profile…")),
             true,
         ),
+    };
+    Card {
+        buddy: s.app.social.is_buddy(username).await,
+        ..card
     }
 }
 
@@ -136,6 +152,7 @@ pub(in crate::web) struct Card {
     username: String,
     mine: bool,
     banned: bool,
+    buddy: bool,
     status: Option<&'static str>,
     picture: Option<String>,
     description: String,
@@ -178,10 +195,6 @@ impl Card {
         } else {
             "Browse shares"
         }
-    }
-
-    fn refresh(&self) -> String {
-        crate::web::place_url("/profile", &[("username", &self.username), ("fresh", "1")])
     }
 }
 
@@ -245,16 +258,19 @@ fn status_word(s: UserStatus) -> &'static str {
     }
 }
 
-/// A picture's address, changing with the picture so a cached copy of an
-/// old one is never shown.
+/// A profile picture: this account's own, or a peer's from their last answer.
+#[get("/profile/picture")]
+pub(in crate::web) struct Picture {
+    username: String,
+    /// Changes with the picture, so a cached copy of an old one is never shown.
+    v: String,
+}
+
 fn picture_href(username: &str, bytes: &[u8]) -> String {
-    crate::web::place_url(
-        "/profile/picture",
-        &[
-            ("username", username),
-            ("v", &crate::web::fingerprint(bytes)),
-        ],
-    )
+    Picture::at()
+        .username(username)
+        .v(crate::web::fingerprint(bytes))
+        .to_string()
 }
 
 fn shared(stats: &UserStats) -> String {
@@ -291,6 +307,7 @@ pub(in crate::web) fn peer(
         username: username.to_string(),
         mine: false,
         banned,
+        buddy: false,
         status: server.status.map(status_word),
         picture: info
             .and_then(|i| i.picture.as_deref())
@@ -348,6 +365,7 @@ pub(in crate::web) async fn own(s: &UiState, engine: &Engine, server: Server) ->
         username: me,
         mine: true,
         banned: false,
+        buddy: false,
         status: server.status.map(status_word),
         description: profile.description,
         stats,
@@ -394,7 +412,7 @@ pub(in crate::web) async fn save(State(s): State<UiState>, mut multipart: Multip
     } else {
         current.picture
     };
-    let profile = Profile {
+    let profile = slsk_engine::Profile {
         description: description
             .map(|d| d.replace("\r\n", "\n").trim().to_string())
             .unwrap_or(current.description),
@@ -411,28 +429,20 @@ pub(in crate::web) async fn save(State(s): State<UiState>, mut multipart: Multip
         return failed(&e.into());
     }
     engine.set_profile(profile);
-    askama_datastar::events([
-        card(&s, &engine, &engine.username())
-            .await
-            .draw()
-            .patch()
-            .into(),
-        kit::Flash::ok("Profile saved.").patch().into(),
-    ])
+    crate::live::changed(Topic::Social);
+    askama_datastar::events([kit::Flash::ok("Profile saved.").patch().into()])
 }
 
-/// A profile picture: this account's own, or a peer's from their last
-/// answer.
 pub(in crate::web) async fn picture(
     State(s): State<UiState>,
-    Query(q): Query<ProfileQuery>,
+    Picture { username, .. }: Picture,
 ) -> Response {
     let bytes = match s.app.session.engine() {
-        Some(e) if e.username() == q.username => e.profile().picture.map(|p| p.to_vec()),
+        Some(e) if e.username() == username => e.profile().picture.map(|p| p.to_vec()),
         _ => s
             .peers
             .info
-            .answer(&q.username)
+            .answer(&username)
             .and_then(Result::ok)
             .and_then(|i| i.picture.as_ref().map(|p| p.to_vec())),
     };

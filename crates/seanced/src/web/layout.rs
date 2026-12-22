@@ -5,14 +5,15 @@ use std::time::Duration;
 
 use askama::Template;
 use askama_datastar::Html;
-use askamastar::Changes;
+use askamastar::{Back, Changes, post};
 use axum::extract::State;
-use axum::response::Response;
+use axum::response::{IntoResponse as _, Response};
 use futures_util::{StreamExt as _, stream};
 use koan_kit_web as kit;
 
 use super::page::Tab;
-use super::{APP_CSS, Draw, ICON_32, ICON_192, TOUCH_ICON, UiState, failed, one};
+use super::page::downloads::Downloads;
+use super::{APP_CSS, Draw, ICON_32, ICON_192, TOUCH_ICON, UiState, accepted, failed};
 use crate::App;
 use crate::live::Topic;
 
@@ -270,32 +271,38 @@ impl Status {
     }
 }
 
-#[derive(serde::Deserialize)]
-pub(super) struct AccountForm {
+/// Signs in to Soulseek.
+#[post("/account")]
+pub(super) struct Account {
     username: String,
     password: String,
 }
 
 pub(super) async fn account(
     State(s): State<UiState>,
-    axum::Form(f): axum::Form<AccountForm>,
+    back: Back,
+    Account { username, password }: Account,
 ) -> Response {
-    let (u, p) = (f.username.trim(), f.password.as_str());
-    if u.is_empty() || p.is_empty() {
+    let username = username.trim();
+    if username.is_empty() || password.is_empty() {
         return failed(&anyhow::anyhow!("Give both the username and the password."));
     }
-    match s.app.session.use_account(u, p).await {
+    match s.app.session.use_account(username, &password).await {
         Ok(_) => {
             let _ = s.app.jobs.resume().await;
-            one(Status::of(&s.app).draw())
+            crate::live::changed(Topic::Social);
+            back.or(&Downloads::at()).into_response()
         }
         Err(e) => failed(&e),
     }
 }
 
-pub(super) async fn reconnect(State(s): State<UiState>) -> Response {
+#[post("/reconnect")]
+pub(super) struct Reconnect {}
+
+pub(super) async fn reconnect(State(s): State<UiState>, _: Reconnect) -> Response {
     if let Some(e) = s.app.session.engine() {
         e.reconnect();
     }
-    one(Status::of(&s.app).draw())
+    accepted()
 }

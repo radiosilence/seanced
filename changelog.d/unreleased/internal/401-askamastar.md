@@ -1,1 +1,1 @@
-- **Uploads, Activity, Wishlist, Bans, Settings and Triage are drawn by askamastar.** Their addresses and actions are typed, and an open page is sent only the elements that differ. The other pages follow.
+- **Every page but the Library is drawn by askamastar.** Their addresses and actions are typed, and an open page is sent only the elements that differ. The Library follows.
