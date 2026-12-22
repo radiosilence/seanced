@@ -1,0 +1,1 @@
+- **The page title has its accent.** Browser tabs said "seanced".

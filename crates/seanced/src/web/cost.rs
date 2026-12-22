@@ -251,8 +251,22 @@ async fn page_load_cost() {
         })
         .await
         .unwrap();
+    let library = app.library.root().to_path_buf();
+    for i in 0..2000 {
+        let album = library
+            .join(format!("Artist {}", i % 200))
+            .join(format!("Album {i}"));
+        std::fs::create_dir_all(&album).unwrap();
+        crate::flac::tests::wav(&album.join("01 Track.wav"), 16, 1, 100);
+    }
+    app.library.rescan().await.unwrap();
+    app.library.overview().await.unwrap();
+    let open = library.join("Artist 1").join("Album 1");
+    let open = super::page::library::Library::showing(&open.to_string_lossy()).to_string();
     let router = super::routes(UiState::new(app.clone()));
     for at in [
+        "/library",
+        open.as_str(),
         "/settings",
         "/wishlist",
         "/triage",
@@ -271,8 +285,8 @@ async fn page_load_cost() {
         }
         took.sort();
         eprintln!(
-            "{at:10} median {:>8.2?}  95th {:>8.2?}  {bytes} bytes",
-            took[100], took[190]
+            "{:10.18} median {:>8.2?}  95th {:>8.2?}  {bytes} bytes",
+            at, took[100], took[190]
         );
     }
     let _ = std::fs::remove_dir_all(&root);
