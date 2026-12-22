@@ -285,8 +285,10 @@ async fn a_moving_download_sends_its_transfer_alone() {
     let (root, _server, _peers, app) = busy(1).await;
     let router = super::routes(UiState::new(app));
     let sent = follow(&router, "/", Duration::from_secs(4)).await;
-    assert!(sent.contains("id=\"got-"), "{sent}");
-    assert!(!sent.contains("id=\"job-"), "the card with it: {sent}");
+    // The card itself changes once, as the first bytes arrive and it stops saying it waits for the peer.
+    let last = sent.trim_end().rsplit("\n\n").next().unwrap();
+    assert!(last.contains("id=\"got-"), "{sent}");
+    assert!(!last.contains("id=\"job-"), "the card with it: {sent}");
     assert!(!sent.contains("</body>"), "the page with it: {sent}");
     let _ = std::fs::remove_dir_all(&root);
 }
