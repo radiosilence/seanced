@@ -1,17 +1,26 @@
 <div id="library">
-  {% if let Some(e) = error %}{{ kit::Notice::bad(e).class("wrap-anywhere") }}{% else %}
-    {% if total == 0 %}{{ kit::Empty::new("No albums match.") }}{% else %}
-      {#- Every action submits the selection's fields to its own URL, the albums ticked in it, as one busy group. -#}
-      {% filter kit::wrap(self.selection()) %}
+  {% match listed %}
+    {% when Err(e) %}{{ kit::Notice::warn(e).class("wrap-anywhere") }}
+    {% when Ok(list) %}{% if list.rows.is_empty() %}{{ kit::Empty::new("No albums match.") }}{% else %}
+        {% let total = list.rows.len() %}
+        {#- Every action submits the selection's fields to its own URL, the albums ticked in it, as one busy group. -#}
+        {% filter kit::wrap(self.selection(list)) %}
         {% include "library/filter.html" %}
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pt-1 pb-2">
           {{ kit::Selection::select_all("select all {}"|format(total)) }}
-          <span class="text-meta text-muted">{{ total }} album{% if total != 1 %}s{% endif %}, {% if filter.show == "converted" %}latest change first{% else %}newest import first{% endif %}</span>
+          <span id="lib-total" class="text-meta text-muted">{{ total }} album{% if total != 1 %}s{% endif %}, {% if filter.show == "converted" %}latest change first{% else %}newest import first{% endif %}</span>
         </div>
         <ul id="lib-rows" class="rows">
-          {% if let Some(r) = rows %}{{ r.draw() }}{% endif %}
+          {% include "library/rows.html" %}
         </ul>
-        {% if let Some(r) = rows %}{{ r.more.draw() }}{% endif %}
+        <div id="lib-more">
+          {% if self.left(list) > 0 %}{{
+              kit::Button::quiet("Show more ({} more)"|format(self.left(list)))
+                  .href(self.more())
+                  .data("visit", "more")
+                  .class("mt-2")
+          }}{% endif %}
+        </div>
         {%
             filter kit::wrap(kit::SelectionBar::new(kit::SelectionCount::new(
                 "{} selected",
@@ -21,14 +30,20 @@
             .action_when(
                 "spare",
                 kit::Button::bordered("Bin spares")
-                    .post("/library/preview/bin")
+                    .post(crate::web::page::library::plan::Preview::at(
+                        crate::web::page::library::Action::Bin,
+                    )
+                    .to_string())
                     .sends("lib-sel")
                     .busy_key("lib"),
             ))
         %}
           {{
               kit::Button::bordered("Re-file")
-                  .post("/library/preview/refile")
+                  .post(crate::web::page::library::plan::Preview::at(
+                      crate::web::page::library::Action::Refile,
+                  )
+                  .to_string())
                   .sends("lib-sel")
                   .busy_key("lib")
           }}
@@ -47,38 +62,50 @@
                           "evt.key == 'Enter' && (evt.preventDefault(), el.nextElementSibling.click())",
                       ),
                   kit::Button::bordered("Credit artists")
-                      .post("/library/preview/credit")
+                      .post(crate::web::page::library::plan::Preview::at(
+                          crate::web::page::library::Action::Credit,
+                      )
+                      .to_string())
                       .sends("lib-sel")
                       .busy_key("lib"),
               )
           }}
           {{
               kit::Button::bordered("Enrich")
-                  .post("/library/preview/enrich")
+                  .post(crate::web::page::library::plan::Preview::at(
+                      crate::web::page::library::Action::Enrich,
+                  )
+                  .to_string())
                   .sends("lib-sel")
                   .busy_key("lib")
           }}
           {{
               kit::Button::bordered("Re-tag")
-                  .post("/library/preview/reimport")
+                  .post(crate::web::page::library::plan::Preview::at(
+                      crate::web::page::library::Action::Reimport,
+                  )
+                  .to_string())
                   .sends("lib-sel")
                   .busy_key("lib")
           }}
           {{
               kit::Button::bordered("Edit tags")
-                  .post("/library/edit")
+                  .post(crate::web::page::library::plan::BatchForm::at().to_string())
                   .sends("lib-sel")
                   .busy_key("lib")
           }}
           {{
               kit::Button::bordered("Remove art")
-                  .post("/library/preview/remove-art")
+                  .post(crate::web::page::library::plan::Preview::at(
+                      crate::web::page::library::Action::RemoveArt,
+                  )
+                  .to_string())
                   .sends("lib-sel")
                   .busy_key("lib")
           }}
           {{
               kit::Button::bordered("Convert to FLAC")
-                  .post("/library/convert")
+                  .post(crate::web::page::library::run::Convert::at().to_string())
                   .confirm("Convert the selected albums to FLAC?", "Convert")
                   .detail(crate::web::page::library::Action::Convert.about())
                   .sends("lib-sel")
@@ -86,6 +113,7 @@
           }}
         {% endfilter %}
       {% endfilter %}
-    {% endif %}
-  {% endif %}
+        {% for r in self.drawn(list) %}{% if let Some(o) = self.opened(r) %}{{ o.forms }}{% endif %}{% endfor %}
+      {% endif %}
+  {% endmatch %}
 </div>

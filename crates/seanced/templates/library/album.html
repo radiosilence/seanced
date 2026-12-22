@@ -1,37 +1,30 @@
-{# Opened in its row: the address lists every open album, so a reload or a shared link opens them again. #}
-<div id="{{ slot }}" class="basis-full empty:hidden">
+<div id="{{ slot }}" class="basis-full">
   <div class="panel mt-2">
     <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
       <strong class="min-w-0 flex-auto wrap-anywhere">{{ self.title() }}</strong>
       {% if row.spare().is_some() %}{{ crate::web::state("spare", "spare") }}{% endif %}
       {% if row.kept() %}{{ crate::web::state("keep", "kept") }}{% endif %}
-      {{ kit::Button::quiet("Close").get(self.toggle()) }}
+      {{ kit::Button::quiet("Close").href(close).data("visit", "stay") }}
     </div>
     <p class="my-0.5 text-meta text-muted wrap-anywhere">{% if let Some(a) = row.album.album_artist %}{{ a }}{% endif %}{% if let Some(y) = row.album.year %} · {{ y }}{% endif %} · {% if row.album.format.is_empty() %}?{% else %}{{ row.album.format }}{% endif %} · {{ row.album.tracks }} track{% if row.album.tracks != 1 %}s{% endif %}</p>
     <p class="my-0.5 text-fine text-muted wrap-anywhere">{{ self.rel(row.album.path) }}</p>
     <p class="my-0.5 text-meta text-muted wrap-anywhere">{% if let Some((change, to)) = row.refile() %}{% match to %}{% when Ok(to) %}The rules file it at <span class="wrap-anywhere">{{ self.rel(to) }}</span> ({{ change.label() }}).{% when Err(why) %}Stays here: {{ why }}.{% endmatch %}{% else %}Where the rules file it.{% endif %}{% if let Some(why) = row.spare() %} Spare copy: {{ why }}.{% endif %}</p>
-    {# The art is read from every file, which takes a moment on a large album, so it follows. #}
-    <div id="{{ slot }}-artinfo" class="my-2.5 text-meta text-muted">{{ kit::Spinner::new() }} Reading the art…</div>
-    {% if !self.same().is_empty() %}
-      {% let spare = self.same() %}
+    {{ art }}
+    {% if !files.same().is_empty() %}
+      {% let spare = files.same() %}
       {% let spares = "{}-spares"|format(slot) %}
-      <form id="{{ spares }}">
-        {{ kit::Input::hidden("path", row.album.path) }}
-        {% for f in spare.iter() %}{{ kit::Input::hidden("file", f) }}{% endfor %}
-      </form>
-      <p class="my-2 text-meta">{{ spare.len() }} file{% if spare.len() != 1 %}s{% endif %} here repeat{% if spare.len() == 1 %}s{% endif %} another's audio exactly. {{ kit::Button::bordered("Bin the spares").post("/library/doubles").confirm("Bin the spare files?", "Bin").detail(spare.join(", ")).sends(spares) }}</p>
+      <p class="my-2 text-meta">{{ spare.len() }} file{% if spare.len() != 1 %}s{% endif %} here repeat{% if spare.len() == 1 %}s{% endif %} another's audio exactly. {{ kit::Button::bordered("Bin the spares").post(crate::web::page::library::run::BinDoubles::at().to_string()).confirm("Bin the spare files?", "Bin").detail(spare.join(", ")).sends(spares) }}</p>
     {% endif %}
-    {% if !self.differing().is_empty() %}
+    {% if !files.differing().is_empty() %}
       <p class="mt-2 text-meta">The same track twice, with different audio:</p>
       <ul class="rows tight mb-2">
-        {% for f in self.differing() %}
+        {% for f in files.differing() %}
           {% let spare = "{}-spare{}"|format(slot, loop.index) %}
           <li>
-            <form id="{{ spare }}">{{ kit::Input::hidden("path", row.album.path) }}{{ kit::Input::hidden("file", f) }}</form>
             <span class="min-w-0 flex-1 wrap-anywhere">{{ f }}</span>
             {{
                 kit::Button::bordered("Bin")
-                    .post("/library/doubles")
+                    .post(crate::web::page::library::run::BinDoubles::at().to_string())
                     .confirm("Bin this file?", "Bin")
                     .detail(f)
                     .sends(spare)
@@ -40,17 +33,27 @@
         {% endfor %}
       </ul>
     {% endif %}
-    {#- What the actions below send: the album, its slot and the list's filter, each to its own URL. -#}
     {% let one = "{}-one"|format(slot) %}
-    <form id="{{ one }}">
-      {{ kit::Input::hidden("path", row.album.path) }}
-      {{ kit::Input::hidden("slot", slot) }}
-      {% include "library/filter.html" %}
-    </form>
     <div class="controls">
-      {{ kit::Button::bordered("Re-tag").get("/library/album/releases").sends(one).busy_key(slot) }}
-      {{ kit::Button::bordered("Edit tags").get("/library/album/edit").sends(one).busy_key(slot) }}
-      {% if row.refile().is_some() %}{{ kit::Button::bordered("Re-file").post("/library/preview/refile").sends(one).busy_key(slot) }}{% endif %}
+      {{
+          kit::Button::bordered("Re-tag")
+              .get(crate::web::page::library::Releases::at().path(row.album.path).to_string())
+              .busy_key(slot)
+      }}
+      {{
+          kit::Button::bordered("Edit tags")
+              .get(crate::web::page::library::plan::EditForm::at().path(row.album.path).to_string())
+              .busy_key(slot)
+      }}
+      {% if row.refile().is_some() %}{{
+          kit::Button::bordered("Re-file")
+              .post(crate::web::page::library::plan::Preview::at(
+                  crate::web::page::library::Action::Refile,
+              )
+              .to_string())
+              .sends(one)
+              .busy_key(slot)
+      }}{% endif %}
       {{
           kit::Combo::new(
               kit::Input::text("split")
@@ -67,23 +70,35 @@
                       "evt.key == 'Enter' && (evt.preventDefault(), el.nextElementSibling.click())",
                   ),
               kit::Button::bordered("Credit artists")
-                  .post("/library/preview/credit")
+                  .post(crate::web::page::library::plan::Preview::at(
+                      crate::web::page::library::Action::Credit,
+                  )
+                  .to_string())
                   .sends(one)
                   .busy_key(slot),
           )
       }}
       {{
-          kit::Button::bordered("Enrich").post("/library/preview/enrich").sends(one).busy_key(slot)
+          kit::Button::bordered("Enrich")
+              .post(crate::web::page::library::plan::Preview::at(
+                  crate::web::page::library::Action::Enrich,
+              )
+              .to_string())
+              .sends(one)
+              .busy_key(slot)
       }}
       {{
           kit::Button::bordered("Remove embedded art")
-              .post("/library/preview/remove-art")
+              .post(crate::web::page::library::plan::Preview::at(
+                  crate::web::page::library::Action::RemoveArt,
+              )
+              .to_string())
               .sends(one)
               .busy_key(slot)
       }}
       {{
           kit::Button::bordered("Convert to FLAC")
-              .post("/library/convert")
+              .post(crate::web::page::library::run::Convert::at().to_string())
               .confirm("Convert this album to FLAC?", "Convert")
               .detail(crate::web::page::library::Action::Convert.about())
               .sends(one)
@@ -91,53 +106,25 @@
       }}
       {{
           kit::Button::bordered("Set art")
-              .data("slot", slot)
-              .datastar(
-                  "on:click",
-                  "$_artform = $_artform == el.dataset.slot ? '' : el.dataset.slot",
-              )
+              .get(crate::web::page::library::ArtForm::at().path(row.album.path).to_string())
+              .busy_key(slot)
       }}
       {{
           kit::Button::bordered(self.bin_label())
-              .post("/library/preview/bin")
+              .post(crate::web::page::library::plan::Preview::at(
+                  crate::web::page::library::Action::Bin,
+              )
+              .to_string())
               .sends(one)
               .busy_key(slot)
       }}
     </div>
-    {#- Shown while `_artform` names this album's slot, one album's at a time: Set art toggles it, and a change applied to
-        the album clears it. A signal rather than the element's own state, so a redraw of the album keeps it open. -#}
-    {% let art = kit::Form::post("/library/art/preview").id("{}-art"|format(slot)) %}
-    <form
-      {{ art.attrs() }}
-      class="my-2.5 flex flex-col gap-2"
-      enctype="multipart/form-data"
-      data-slot="{{ slot }}"
-      hidden
-      data-attr:hidden="$_artform != el.dataset.slot"
-    >
-      {{ kit::Input::hidden("path", row.album.path) }}
-      {{ kit::Input::hidden("slot", slot) }}
-      {% include "library/filter.html" %}
-      {{
-          kit::Field::url("url", "image url")
-              .placeholder("https://…")
-              .autocomplete("off")
-              .id("{}-art-url"|format(slot))
-      }}
-      {{
-          kit::Field::new("or a file", self.image_input())
-              .hint("A JPEG or PNG.")
-              .id("{}-art-image"|format(slot))
-      }}
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {{ kit::Check::new("embed", "embedded in the files").value("1").checked(true) }}
-        {{ kit::Check::new("file", "cover file").value("1") }}
-        {{ art.submit(kit::Button::bordered("Preview")) }}
-      </div>
-    </form>
-    {% for part in ["retag", "edit", "preview"] %}{% include "library/closed.html" %}{% endfor %}
+    {#- What is asked for goes in these, and is the browser's from then on. -#}
+    <div{{ askamastar::keep("{}-asked"|format(slot)) }}>
+      {% for part in ["art", "retag", "edit", "preview"] %}{% include "library/closed.html" %}{% endfor %}
+    </div>
     <ul class="rows tight mt-2">
-      {% for t in tracks %}
+      {% for t in files.tracks %}
         <li>
           {% filter kit::wrap(kit::Disclosure::new("").class("min-w-0 flex-1")) %}
         <summary class="flex flex-wrap gap-x-2.5 gap-y-0.5"><span class="min-w-0 flex-[1_1_60%] wrap-anywhere">{% if let Some(d) = t.disc %}{% if t.disc_total.unwrap_or(1) > 1 %}{{ d }}-{% endif %}{% endif %}{% if let Some(n) = t.track %}{{ n }}. {% endif %}{% if let Some(title) = t.title %}{{ title }}{% else %}{{ self.file(t) }}{% endif %}</span><span class="text-meta text-muted wrap-anywhere">{% if let Some(a) = t.artist %}{{ a }} · {% endif %}{{ self.length(t) }}</span></summary>

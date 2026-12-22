@@ -43,6 +43,7 @@ pub struct Library {
     /// The last overview worked out, for a page that would rather show it
     /// than wait seconds while the next is worked out.
     last_overview: parking_lot::Mutex<Option<Arc<Overview>>>,
+    overviews: AtomicU64,
     /// Every album, and the generation it was read at. Reading and grouping
     /// every track takes about half a second on a few thousand albums, so
     /// listings filter and sort this in memory instead.
@@ -590,6 +591,7 @@ impl Library {
             generation: AtomicU64::new(0),
             overview: Mutex::new(None),
             last_overview: parking_lot::Mutex::new(None),
+            overviews: AtomicU64::new(0),
             all: Mutex::new(None),
             cfg: tagger.cfg.clone(),
             bin,
@@ -707,6 +709,17 @@ impl Library {
 
     fn bump(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
+        crate::live::changed(crate::live::Topic::Library);
+    }
+
+    /// How many times the index has changed.
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
+    /// How many times the overview has been worked out.
+    pub(crate) fn overviews(&self) -> u64 {
+        self.overviews.load(Ordering::SeqCst)
     }
 
     /// The whole library's duplicates and re-file plan, worked out once per
@@ -731,6 +744,8 @@ impl Library {
         tracing::debug!(albums = albums.len(), took = ?started.elapsed(), "library overview worked out");
         *cached = Some((generation, overview.clone()));
         *self.last_overview.lock() = Some(overview.clone());
+        self.overviews.fetch_add(1, Ordering::SeqCst);
+        crate::live::changed(crate::live::Topic::Library);
         Ok(overview)
     }
 

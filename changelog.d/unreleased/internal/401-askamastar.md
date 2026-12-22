@@ -1,1 +1,1 @@
-- **Every page but the Library is drawn by askamastar.** Their addresses and actions are typed, and an open page is sent only the elements that differ. The Library follows.
+- **The web UI is drawn by askamastar.** Addresses and actions are typed, each page is one struct with what it loads and when it changes, and an open page is sent only the elements that differ. The streams, patches and signals that did this by hand are gone.

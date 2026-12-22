@@ -1,10 +1,15 @@
 <div id="lib-preview" class="panel"{{ kit::scrolls_into_view() }}>
   <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5"><strong class="min-w-0 flex-auto wrap-anywhere">Edit tags: {{ rows.len() }} album{% if rows.len() != 1 %}s{% endif %}</strong></div>
-  {% let batch = kit::Form::post("/library/preview/edit").id("lib-batch") %}
+  {%
+      let batch = kit::Form::post(crate::web::page::library::plan::Preview::at(
+          crate::web::page::library::Action::Edit,
+      )
+      .to_string())
+      .id("lib-batch")
+  %}
   <form {{ batch.attrs() }}>
     {{ kit::Input::hidden("batch", "1") }}
     {% for r in rows %}{{ kit::Input::hidden("path", r.album.path) }}{% endfor %}
-    {% include "library/filter.html" %}
     <p class="my-0.5 text-meta text-muted">What is typed is set on every file of every album; a field left blank is left as each album has it, and one ticked Clear is removed. A primary release type chosen replaces each album's whole type with it and the secondary types ticked; secondary types ticked with the primary type left as is replace each album's own beside the primary type it has. The preview lists each file's changes first. Changing the album artist clears each file's list of album artists and their MusicBrainz ids; Credit artists splits it again.</p>
     <div class="my-2 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2">
       {% for (field, label) in self.fields() %}
@@ -60,7 +65,7 @@
     </div>
     <div class="mt-2.5 flex flex-wrap items-center gap-2">
       {{ batch.submit(kit::Button::primary("Preview edit")) }}
-      {{ kit::Button::quiet("Cancel").get("/library/dismiss?slot=lib&part=preview") }}
+      {{ kit::Button::quiet("Cancel").get(self.dismiss()) }}
     </div>
   </form>
 </div>

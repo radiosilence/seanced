@@ -1,6 +1,7 @@
 //! The Bans tab: who gets nothing from us, banned by name or by a pattern
 //! their name matches.
 
+use askama_datastar::PatchSignals;
 use askamastar::{Address as _, Changes, Page, get, post, view};
 use axum::extract::State;
 use axum::response::{Redirect, Response, Result};
@@ -10,7 +11,7 @@ use super::Tab;
 use crate::App;
 use crate::social::bans::{BanPattern, set_ban, set_ban_pattern};
 use crate::web::layout::{Frame, changes};
-use crate::web::{UiState, failed, signals};
+use crate::web::{UiState, failed};
 
 #[get("/bans")]
 pub(in crate::web) struct Bans;
@@ -94,7 +95,7 @@ pub(in crate::web) async fn ban(State(s): State<UiState>, Ban { username }: Ban)
     }
     match set_ban(&s.app, user, true).await {
         Ok(_) => askama_datastar::events([
-            signals(serde_json::json!({ "_banuser": "" })),
+            PatchSignals::new(r#"{"_banuser": ""}"#).into(),
             kit::Confirm::close().into(),
         ]),
         Err(e) => failed(&e),

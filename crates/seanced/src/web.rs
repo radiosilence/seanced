@@ -1,12 +1,11 @@
 //! The web UI: server-rendered HTML patched over SSE by Datastar.
 //!
 //! Each tab in the nav is a module under [`page`], drawn by its own template
-//! under `templates/<tab>/` around the shared layout ([`layout`]). A page
-//! names a few regions by id, and Datastar morphs a region whole when the
-//! server sends it again: a handler answering an action, or the page's live
-//! stream ([`stream`]), which sends a region only when it changed. Markup
-//! comes from templates and the kit's components alone, so every value in it
-//! is escaped exactly once, where a template writes it.
+//! under `templates/<tab>/` within the shared document ([`layout`]). A page
+//! says what it shows and when that changes, and askamastar sends an open one
+//! the elements that differ. Markup comes from templates and the kit's
+//! components alone, so every value in it is escaped exactly once, where a
+//! template writes it.
 //!
 //! Every route but sign-in, the probe and the static assets sits behind the
 //! session layer, which wraps the router whole so a route added later is
@@ -15,7 +14,7 @@
 use std::sync::Arc;
 
 use askama::Template;
-use askama_datastar::{Asset, Csp, ElementPatchMode, Html, PatchSignals, SecurityHeaders};
+use askama_datastar::{Asset, Csp, ElementPatchMode, Html, SecurityHeaders};
 use askamastar::RouterExt as _;
 use axum::Router;
 use axum::body::Bytes;
@@ -40,7 +39,6 @@ mod fixture;
 mod layout;
 mod page;
 mod peer;
-mod stream;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -53,6 +51,8 @@ pub struct UiState {
     pub sessions: Sessions,
     pub http: reqwest::Client,
     library: page::library::Runs,
+    /// What pages show of the library.
+    shelf: page::library::Shelf,
     /// Album art previewed and not yet applied.
     art: page::library::ArtStash,
     /// This account's own share listing, read from the index.
@@ -61,10 +61,8 @@ pub struct UiState {
     peers: peer::Peers,
 }
 
-/// Every route the UI answers, in one place: the pages, each page's live
-/// stream, and the actions the pages post to. A page is drawn by
-/// [`page::serve`] and a stream run by [`stream::serve`], each from the
-/// module named after its tab; an action is a handler in its page's module.
+/// Every route the UI answers, in one place: the pages, and the actions they
+/// post to, each in the module named after its tab.
 pub fn router(app: Arc<App>) -> Router {
     let state = UiState::new(app);
     page::library::resume(&state);
@@ -79,6 +77,7 @@ impl UiState {
             app,
             http: reqwest::Client::new(),
             library: page::library::Runs::new(),
+            shelf: Default::default(),
             art: Default::default(),
             own: Default::default(),
             peers: Default::default(),
@@ -97,16 +96,12 @@ fn routes(state: UiState) -> Router {
     };
 
     let pages = Router::new()
-        .route("/library", get(page::serve::<Library>))
-        .route(
-            "/profile",
-            post(profile::save).layer(DefaultBodyLimit::max(profile::MAX_UPLOAD)),
-        )
         .page::<Downloads>()
         .page::<Job>()
         .page::<Search>()
         .page::<Browse>()
         .page::<Chat>()
+        .page::<Library>()
         .page::<Profile>()
         .page::<Uploads>()
         .page::<Activity>()
@@ -114,38 +109,21 @@ fn routes(state: UiState) -> Router {
         .page::<Settings>()
         .page::<Triage>()
         .page::<Wishlist>();
-    let streams = Router::new().route(
-        "/stream/library",
-        get(stream::serve::<stream::library::Library>),
-    );
-    let actions = Router::new()
-        // Library
-        .route("/library/more", post(library::more))
-        .route("/library/album", get(library::album))
-        .route("/library/album/releases", get(library::releases))
+    // Files are sent as multipart, which askamastar does not read, so these have the check it would make made for them.
+    let uploads = Router::new()
         .route(
-            "/library/album/releases/search",
-            get(library::find_releases),
+            "/profile",
+            post(profile::save).layer(DefaultBodyLimit::max(profile::MAX_UPLOAD)),
         )
-        .route("/library/album/edit", get(library::edit_form))
-        .route("/library/album/cover", get(library::cover))
-        .route("/library/dismiss", get(library::dismiss))
         .route(
             "/library/art/preview",
             post(library::art_preview)
                 .layer(DefaultBodyLimit::max(crate::art::MAX_BYTES + (1 << 20))),
         )
-        .route("/library/art/pending/{token}", get(library::pending_art))
-        .route("/library/edit", post(library::batch_form))
-        .route("/library/preview/{action}", post(library::plan::preview))
-        .route("/library/apply/{action}", post(library::run::apply))
-        .route("/library/keep", post(library::run::keep))
-        .route("/library/convert", post(library::run::convert))
-        .route("/library/doubles", post(library::run::doubles))
-        .route("/library/run/clear", post(library::run::clear));
-    // Each checks where a POST came from itself, and works without scripts, so the layer that wants Datastar's header is
-    // not for them.
-    let typed = Router::new()
+        .layer(axum::middleware::from_fn(
+            askama_datastar::require_datastar_on_post,
+        ));
+    let actions = Router::new()
         .handle(layout::account)
         .handle(layout::reconnect)
         .handle(peer::set_ban)
@@ -157,6 +135,20 @@ fn routes(state: UiState) -> Router {
         .handle(profile::refresh)
         .handle(profile::picture)
         .handle(browse::refresh)
+        .handle(library::releases)
+        .handle(library::find_releases)
+        .handle(library::art_form)
+        .handle(library::cover)
+        .handle(library::pending_art)
+        .handle(library::dismiss)
+        .handle(library::plan::edit_form)
+        .handle(library::plan::batch_form)
+        .handle(library::plan::preview)
+        .handle(library::run::apply)
+        .handle(library::run::keep)
+        .handle(library::run::convert)
+        .handle(library::run::doubles)
+        .handle(library::run::clear)
         .handle(browse::download_files)
         .handle(browse::download_file)
         .handle(browse::download_tree)
@@ -187,22 +179,18 @@ fn routes(state: UiState) -> Router {
         .handle(settings::rescan)
         .handle(settings::interest)
         .handle(settings::forget);
-    let protected = pages
-        .merge(streams)
-        .merge(actions)
-        .layer(axum::middleware::from_fn(
-            askama_datastar::require_datastar_on_post,
-        ))
-        .merge(typed)
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            crate::auth::extract::require_session,
-        ));
+    let protected =
+        pages
+            .merge(actions)
+            .merge(uploads)
+            .layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                crate::auth::extract::require_session,
+            ));
     Router::new()
         .merge(protected)
         .merge(crate::auth::routes::router(state.sessions.clone()))
         .route("/healthz", get(|| async { "ok" }))
-        .route("/assets/datastar.js", get(askama_datastar::script::serve))
         .datastar()
         .route("/assets/app.css", get(APP_CSS.serve()))
         .route("/assets/geist-mono.woff2", get(kit::font::serve))
@@ -324,11 +312,6 @@ fn insert(selector: &str, mode: ElementPatchMode, html: &Html) -> Event {
     html.patch().selector(selector).mode(mode).into()
 }
 
-/// Signals set from the server, as JSON: how a form is cleared once what it sent has been accepted.
-fn signals(json: serde_json::Value) -> Event {
-    PatchSignals::new(json.to_string()).into()
-}
-
 /// A read that failed, as a page's answer: an open page is left as it is and
 /// asks again.
 fn unread(e: impl Into<anyhow::Error>) -> Response {
@@ -438,25 +421,6 @@ fn profile_href(username: &str) -> String {
 fn message_href(username: &str) -> String {
     use page::chat::{Chat, Kind};
     Chat::with(Kind::Pm, username).to_string()
-}
-
-/// An address with its query, as the page keeps it.
-fn place_url(path: &str, params: &[(&str, &str)]) -> String {
-    let query: String = url::form_urlencoded::Serializer::new(String::new())
-        .extend_pairs(params.iter().filter(|(_, v)| !v.is_empty()))
-        .finish();
-    if query.is_empty() {
-        path.to_string()
-    } else {
-        format!("{path}?{query}")
-    }
-}
-
-/// Where the page now is, for the address bar. Every action that moves
-/// within a page reports it, so a reload, a shared link or back and forward
-/// return to the same place: the address is the one that draws it.
-fn place(url: &str) -> Event {
-    signals(serde_json::json!({ "url": url }))
 }
 
 /// Rows shown at first, and added by each "Show more", in the lists that

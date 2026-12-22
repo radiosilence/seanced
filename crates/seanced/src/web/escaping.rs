@@ -88,12 +88,6 @@ fn folder() -> Folder {
     }
 }
 
-/// A stream's address, with the signals of the page at `url`.
-fn stream(path: &str, url: &str) -> String {
-    let signals = serde_json::json!({ "url": url, "libseen": 0 });
-    super::place_url(path, &[("datastar", &signals.to_string())])
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     let root = std::env::temp_dir().join(format!("slsk-escaping-{}", uuid::Uuid::new_v4()));
@@ -164,7 +158,7 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         ("/uploads", false, "/uploads"),
         ("/activity", false, "/activity"),
         ("/wishlist", true, "/wishlist"),
-        (&library_url, true, "/stream/library"),
+        (&library_url, true, &library_url),
         (&browse_url, false, &browse_url),
         (&chat_url, true, &chat_url),
         ("/profile", true, "/profile"),
@@ -203,16 +197,12 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
             2
         };
         let wait = Duration::from_secs(wait);
-        let (status, text) = if live == url {
-            let request = axum::http::Request::get(*url)
-                .header("datastar-request", "true")
-                .header("last-event-id", "none")
-                .body(axum::body::Body::empty())
-                .unwrap();
-            askama_datastar::escaping::send(&router, request, wait).await
-        } else {
-            get(&router, &stream(live, url), true, wait).await
-        };
+        let request = axum::http::Request::get(*url)
+            .header("datastar-request", "true")
+            .header("last-event-id", "none")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let (status, text) = askama_datastar::escaping::send(&router, request, wait).await;
         check(live, status, &text);
         streamed.push_str(&text);
     }
@@ -255,17 +245,6 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     if !named {
         missing.push("the run's results: the file left is missing".into());
     }
-    // A page loaded in place at the address it shows reopens its stream, which
-    // is all that fills the body just drawn.
-    let mut drawings = Vec::new();
-    for _ in 0..2 {
-        let (_, text) = get(&router, "/library", true, Duration::from_secs(5)).await;
-        let at = text.find("\"_drawn\":").expect("names the drawing");
-        drawings.push(text[at..at + 45].to_string());
-    }
-    assert_ne!(drawings[0], drawings[1], "each drawing is told apart");
-    let (_, text) = get(&router, "/library", false, Duration::from_secs(5)).await;
-    assert!(text.contains("$_drawn; "), "the stream follows the drawing");
     for (what, text) in [("the peer's name", PEER), ("their words", HOSTILE)] {
         if !streamed.contains(&escaped(text)) {
             missing.push(format!("no stream drew {what} escaped"));

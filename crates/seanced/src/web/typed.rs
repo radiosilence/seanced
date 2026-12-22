@@ -96,3 +96,65 @@ async fn a_form_works_without_scripts_from_this_site_alone_and_shows_on_an_open_
     assert!(!sent.contains("</body>"), "only what changed: {sent}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Every form an album in the library opens onto, and what an action over it leaves on an open page.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_album_is_acted_on_and_the_open_list_follows() {
+    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
+    let server = TestServer::start().await;
+    let app = super::fixture::app(&server, &root, "listener").await;
+    let album = app.library.root().join("Burial").join("Untrue & more");
+    std::fs::create_dir_all(&album).unwrap();
+    crate::flac::tests::wav(&album.join("01 Archangel.wav"), 16, 2, 20_000);
+    app.library.rescan().await.unwrap();
+    let router = super::routes(UiState::new(app.clone()));
+    let wait = Duration::from_secs(5);
+    let path = album.to_string_lossy().into_owned();
+    let open = super::page::library::Library::showing(&path).to_string();
+    let slot = super::page::library::slot_of(&path);
+
+    let (status, page) = get(&router, &open, false, wait).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("01 Archangel.wav"), "opened in its row");
+    // The list is a form, and a form written inside another is dropped by the browser.
+    let list = page.split_once("id=\"lib-sel\"").unwrap().1;
+    let list = list.split_once("</form>").unwrap().0;
+    assert!(!list.contains("<form"), "no form within the list: {list}");
+    assert!(page.contains(&format!("<form id=\"{slot}-one\">")));
+
+    // Each thing asked for lands in a region the open album has.
+    let q = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("path", &path)
+        .finish();
+    for (at, region) in [
+        ("/library/album/releases", "retag"),
+        ("/library/album/edit", "edit"),
+        ("/library/album/art", "art"),
+    ] {
+        let (status, form) = get(&router, &format!("{at}?{q}"), true, wait).await;
+        assert_eq!(status, StatusCode::OK, "{at}");
+        let region = format!("id=\"{slot}-{region}\"");
+        assert!(page.contains(&region) && form.contains(&region), "{form}");
+    }
+    let one = [("path", path.as_str()), ("slot", slot.as_str())];
+    let (_, preview) = send(
+        &router,
+        form("/library/preview/bin", &one, "same-origin"),
+        wait,
+    )
+    .await;
+    assert!(preview.contains("/library/apply/bin"), "{preview}");
+
+    let (status, _) = send(&router, form("/library/convert", &one, "cross-site"), wait).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let convert = form("/library/convert", &one, "same-origin");
+    let (status, sent) = open_during(&router, &open, convert).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(sent.contains("1 file converted"), "the run: {sent}");
+    assert!(
+        sent.contains("01 Archangel.flac"),
+        "the album after it: {sent}"
+    );
+    assert!(!sent.contains("</body>"), "only what changed: {sent}");
+    let _ = std::fs::remove_dir_all(&root);
+}

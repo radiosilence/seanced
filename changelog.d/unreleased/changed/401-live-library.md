@@ -1,0 +1,1 @@
+- **The library list stays current.** An album imported while the Library page is open appears in it, and the list goes on as its end comes into view. The albums open in it, and how much of it is shown, are in the address. Set art opens its form where Edit tags and Re-tag do.

@@ -9,25 +9,26 @@
 //! the GraphQL mutations.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use askama::Template;
-use askama_datastar::{ElementPatchMode, Html, Signals};
-use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
-use axum::response::sse::Event;
-use axum::response::{IntoResponse, Response};
+use askama_datastar::Html;
+use askamastar::{Address as _, Changes, Page, get, view};
+use axum::extract::State;
+use axum::response::{IntoResponse, Response, Result};
 use koan_kit_web as kit;
 
-use super::{Body, Page, Tab, View};
+use super::Tab;
 use crate::art::{AlbumArt, Image};
-use crate::library::{AlbumMove, LibraryAlbum, Overview, by_path};
-use crate::web::stream::Shown;
-use crate::web::{Draw, UiState, failed, field, fields, insert, place};
+use crate::library::{AlbumMove, Doubled, LibraryAlbum, Overview, by_path};
+use crate::live::Topic;
+use crate::web::layout::{Frame, changes};
+use crate::web::{Draw, UiState, failed, field};
 
 pub(in crate::web) mod plan;
 pub(in crate::web) mod run;
 
-pub(in crate::web) use plan::{Action, batch_form, edit_form, previewed, title_of};
+pub(in crate::web) use plan::{Action, previewed, title_of};
 pub(in crate::web) use run::{Runs, resume};
 
 /// What a re-file would change, from the album's directory and the one the
@@ -145,22 +146,8 @@ pub(in crate::web) const FORMATS: &[&str] = &[
     "FLAC", "WAV", "AIFF", "ALAC", "WavPack", "APE", "MP3", "AAC", "OGG", "Opus",
 ];
 
-/// The albums open in detail, by path, as the address lists them: each
-/// opens in its own row, so several can be worked on at once.
-#[derive(serde::Deserialize, Default)]
-#[serde(default)]
-pub(in crate::web) struct Open {
-    album: Vec<String>,
-}
-
-impl Open {
-    pub(in crate::web) fn albums(self) -> Vec<String> {
-        self.album.into_iter().filter(|a| !a.is_empty()).collect()
-    }
-}
-
-/// The element an album's detail opens into, in its row; everything the
-/// detail holds is named after it.
+/// What an open album's detail is named, in its row; everything the detail
+/// holds is named after it.
 pub(in crate::web) fn slot_of(path: &str) -> String {
     format!("a{}", key(path))
 }
@@ -177,15 +164,6 @@ fn slot_in(form: &[(String, String)]) -> String {
 fn trimmed<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let s = <String as serde::Deserialize>::deserialize(d)?;
     Ok(s.trim().to_string())
-}
-
-/// The album an action works on, with the list it was opened from.
-#[derive(serde::Deserialize)]
-pub(in crate::web) struct AlbumQuery {
-    #[serde(flatten)]
-    pub(in crate::web) filter: Filter,
-    #[serde(default)]
-    pub(in crate::web) path: String,
 }
 
 impl Filter {
@@ -239,29 +217,6 @@ impl Filter {
         }
         terms.extend(["added-", "albumartist+", "album+"].map(String::from));
         terms
-    }
-
-    /// The list's address with `open` open in their rows.
-    pub(in crate::web) fn url_with(&self, open: &[String]) -> String {
-        let mut params = self.params();
-        params.extend(open.iter().map(|p| ("album", p.as_str())));
-        crate::web::place_url("/library", &params)
-    }
-
-    /// The filter as address parameters.
-    fn params(&self) -> Vec<(&str, &str)> {
-        let from = if self.since == "date" {
-            self.from.as_str()
-        } else {
-            ""
-        };
-        vec![
-            ("q", &self.q),
-            ("since", &self.since),
-            ("from", from),
-            ("show", &self.show),
-            ("format", &self.format),
-        ]
     }
 }
 
@@ -335,6 +290,147 @@ impl Row {
     }
     fn refile(&self) -> Option<&(Change, Result<String, String>)> {
         self.marks.as_ref()?.refile.as_ref()
+    }
+}
+
+/// What the page shows of the library, kept until the library changes: an
+/// open page is drawn again several times a second while anything downloads,
+/// and a list is seconds to work out at worst, a detail every file of an album
+/// read. While a run goes over the library, each stays as it was when the run
+/// began, so neither the rows nor what is ticked in them moves underneath the
+/// person.
+#[derive(Clone, Default)]
+pub(in crate::web) struct Shelf(Arc<parking_lot::Mutex<Shelved>>);
+
+#[derive(Default)]
+struct Shelved {
+    /// The last lists shown, the latest last.
+    lists: Vec<(ListKey, ListedAt, Arc<Listed>)>,
+    files: HashMap<String, (FilesAt, Arc<Files>)>,
+    art: HashMap<String, (FilesAt, Arc<Art>)>,
+    /// The albums whose art is being read.
+    reading: HashSet<String>,
+}
+
+/// A filter, and the time it admits imports since, which moves with the day.
+type ListKey = (Filter, Option<i64>);
+
+/// The index's generation and the last run that ended, whose changes may be
+/// to files the index does not hold.
+type FilesAt = (u64, u64);
+
+/// The same, and which overview the marks are from.
+type ListedAt = (FilesAt, u64);
+
+/// Lists kept: one a page, for a few pages open at once.
+const LISTS: usize = 8;
+
+/// The albums a filter admits.
+struct Listed {
+    rows: Vec<Row>,
+    /// Spare copies among them.
+    spares: usize,
+}
+
+/// What an open album's files hold.
+struct Files {
+    tracks: Vec<sift::meta::Track>,
+    doubles: Vec<Doubled>,
+}
+
+/// An album's art, and the address of its cover.
+struct Art {
+    art: Result<AlbumArt, String>,
+    cover: Option<String>,
+}
+
+fn files_at(s: &UiState) -> FilesAt {
+    (s.app.library.generation(), s.library.run.read().seen())
+}
+
+impl Shelf {
+    async fn list(s: &UiState, filter: &Filter) -> anyhow::Result<Arc<Listed>> {
+        let since = filter.since_secs(chrono::Local::now());
+        anyhow::ensure!(
+            filter.since != "date" || since.is_some(),
+            "Pick the date to list imports since."
+        );
+        let key = (filter.clone(), since);
+        let at = (files_at(s), s.app.library.overviews());
+        let running = s.library.run.read().running();
+        let kept = {
+            let shelf = s.shelf.0.lock();
+            let mut lists = shelf.lists.iter();
+            lists
+                .find(|(k, a, _)| *k == key && (running || *a == at))
+                .map(|(_, _, list)| list.clone())
+        };
+        if let Some(kept) = kept {
+            return Ok(kept);
+        }
+        let rows = listing(s, filter).await?;
+        let list = Arc::new(Listed {
+            spares: rows.iter().filter(|r| r.spare().is_some()).count(),
+            rows,
+        });
+        let mut shelf = s.shelf.0.lock();
+        shelf.lists.retain(|(k, _, _)| *k != key);
+        if shelf.lists.len() == LISTS {
+            shelf.lists.remove(0);
+        }
+        shelf.lists.push((key, at, list.clone()));
+        Ok(list)
+    }
+
+    async fn files(s: &UiState, path: &str) -> anyhow::Result<Arc<Files>> {
+        let at = files_at(s);
+        let running = s.library.run.read().running();
+        if let Some((a, files)) = s.shelf.0.lock().files.get(path)
+            && (running || *a == at)
+        {
+            return Ok(files.clone());
+        }
+        let library = &s.app.library;
+        let tracks = library.tracks(path).await?;
+        let files = Arc::new(Files {
+            doubles: library.doubles(path, &tracks),
+            tracks,
+        });
+        let mut shelf = s.shelf.0.lock();
+        shelf.files.retain(|_, (a, _)| running || *a == at);
+        shelf.files.insert(path.to_string(), (at, files.clone()));
+        Ok(files)
+    }
+
+    /// The album's art, or none while it is read for the first time, which
+    /// takes a moment on a large album: every file is read for its pictures.
+    /// The page is drawn again once it has been.
+    fn art(s: &UiState, path: &str) -> Option<Arc<Art>> {
+        let at = files_at(s);
+        let running = s.library.run.read().running();
+        let mut shelf = s.shelf.0.lock();
+        let kept = shelf.art.get(path).cloned();
+        if let Some((a, art)) = &kept
+            && (running || *a == at)
+        {
+            return Some(art.clone());
+        }
+        if shelf.reading.insert(path.to_string()) {
+            let (s, path) = (s.clone(), path.to_string());
+            tokio::spawn(async move {
+                let art = s.app.library.art(&path).await;
+                let art = art.map_err(|e| format!("{e:#}"));
+                let cover = art.as_ref().ok().and_then(cover_url);
+                {
+                    let mut shelf = s.shelf.0.lock();
+                    shelf.reading.remove(&path);
+                    shelf.art.retain(|_, (a, _)| running || *a == at);
+                    shelf.art.insert(path, (at, Arc::new(Art { art, cover })));
+                }
+                crate::live::changed(Topic::Library);
+            });
+        }
+        kept.map(|(_, art)| art)
     }
 }
 
@@ -450,185 +546,147 @@ async fn rows(s: &UiState, terms: &[String]) -> anyhow::Result<Vec<Row>> {
 /// once stalls for seconds.
 const SHOWN: usize = 200;
 
-pub(in crate::web) struct Library;
-
-#[derive(Template)]
-#[template(path = "library/page.html")]
-struct LibraryPage {
+#[get("/library")]
+pub(in crate::web) struct Library {
     q: String,
-    /// The date field is in use, so it starts shown.
-    dated: bool,
-    run: Html,
+    since: String,
+    from: String,
+    show: String,
+    format: String,
+    /// The albums open in their rows, by path, so several can be worked on at
+    /// once.
+    album: Vec<String>,
+    #[default(SHOWN)]
+    shown: usize,
 }
 
-impl LibraryPage {
-    /// The date imports are found since: shown only while "imported since…" is chosen.
-    fn from(&self) -> kit::Input<'static> {
-        let input = kit::Input::new(kit::InputKind::Date, "from")
-            .label("Imported since")
-            .bind("_libfrom")
-            .datastar("attr:hidden", "$_libsince != 'date'")
-            .submits()
-            .class("flex-auto");
-        if self.dated {
-            input
-        } else {
-            input.attr("hidden", "")
+impl Library {
+    /// The whole list, with the album at `path` open in it.
+    pub(in crate::web) fn showing(path: &str) -> Self {
+        Self::at().album(vec![path.to_string()])
+    }
+
+    fn filter(&self) -> Filter {
+        let text = |s: &str| s.trim().to_string();
+        Filter {
+            q: text(&self.q),
+            since: text(&self.since),
+            from: text(&self.from),
+            show: text(&self.show),
+            format: text(&self.format),
         }
     }
 
-    /// The formats the list can be narrowed to.
-    fn formats(&self) -> kit::Select<'static> {
-        FORMATS
-            .iter()
-            .fold(
-                kit::Select::new("format")
-                    .label("Format")
-                    .option("", "any format"),
-                |select, f| select.option(*f, *f),
-            )
-            .bind("_libformat")
-            .submits()
-            .class("flex-auto")
+    /// The same list with the album at `path` opened in its row, or closed.
+    fn toggled(&self, path: &str) -> Self {
+        let mut open = self.album.clone();
+        if open.iter().any(|p| p == path) {
+            open.retain(|p| p != path);
+        } else {
+            open.push(path.to_string());
+        }
+        self.album(open)
     }
+}
+
+#[view("library/page.html")]
+pub(in crate::web) struct LibraryView {
+    frame: Frame,
+    at: Library,
+    filter: Filter,
+    root: String,
+    run: Html,
+    /// The albums the filter admits, or why there are none.
+    listed: Result<Arc<Listed>, String>,
+    /// The albums drawn that are open.
+    open: HashMap<String, Opened>,
+}
+
+/// An album open in its row.
+struct Opened {
+    detail: Html,
+    /// What its actions send. The list is a form, and there is no form within
+    /// a form, so these stand after it and the buttons name them.
+    forms: Html,
 }
 
 impl Page for Library {
-    const TAB: Tab = Tab::Library;
-    const STREAM: &'static str = "/stream/library";
-    type Args = View<Filter>;
+    type Cx = State<UiState>;
+    type View = LibraryView;
 
-    /// The page around the list. Reading the library takes a moment, so the
-    /// stream draws the list, and the albums the address opens in it.
-    async fn body(s: &UiState, View(filter): View<Filter>) -> anyhow::Result<Body> {
-        let run = {
-            let run = s.library.run.read();
-            run::RunPanel {
-                run: &run,
-                root: &s.app.library.root().to_string_lossy(),
+    async fn load(&self, s: &State<UiState>) -> Result<LibraryView> {
+        let filter = self.filter();
+        let root = s.app.library.root().to_string_lossy().into_owned();
+        let listed = Shelf::list(s, &filter).await.map_err(|e| format!("{e:#}"));
+        let mut open = HashMap::new();
+        for row in listed.iter().flat_map(|l| l.rows.iter().take(self.shown)) {
+            let path = &row.album.path;
+            if self.album.contains(path) {
+                let close = self.toggled(path).to_string();
+                open.insert(path.clone(), opened(s, &root, row, close).await);
             }
-            .draw()
-        };
-        Ok(Body::of(&LibraryPage {
-            q: filter.q.clone(),
-            dated: filter.since == "date",
+        }
+        let run = run::RunPanel {
+            run: &s.library.run.read(),
+            root: &root,
+        }
+        .draw();
+        Ok(LibraryView {
+            frame: Frame::of(&s.app, Tab::Library).await,
+            at: self.clone(),
+            filter,
+            root,
             run,
+            listed,
+            open,
         })
-        .signal("_libq", filter.q.clone())
-        .signal("_libsince", filter.since.clone())
-        .signal("_libfrom", filter.from.clone())
-        .signal("_libshow", filter.show.clone())
-        .signal("_libformat", filter.format.clone())
-        // The slot of the album whose art form is open, if any.
-        .signal("_artform", "")
-        // The page has no list yet: the stream draws it.
-        .signal("libseen", 0)
-        .signal("librows", 0))
+    }
+
+    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
+        Some(changes(s, &[Topic::Library]))
     }
 }
 
-/// The albums the filter admits, newest import first, the first page of them.
-#[derive(Template)]
-#[template(path = "library/list.html")]
-pub(in crate::web) struct List {
-    filter: Filter,
-    rows: Option<Rows>,
-    total: usize,
-    /// Spare copies among everything the filter admits.
-    spares: usize,
-    error: Option<String>,
-}
-
-impl List {
+impl LibraryView {
+    /// The formats the list can be narrowed to.
+    fn formats(&self) -> kit::Select<'static> {
+        kit::Select::new(Library::FORMAT)
+            .label("Format")
+            .option("", "any format")
+            .options(FORMATS.iter().map(|f| (*f, *f)))
+            .selected(self.filter.format.clone())
+            .submits()
+            .class("flex-auto")
+    }
     /// The selection the list's boxes belong to. Bin spares shows while a spare is ticked, or while "all" is and
     /// some match is a spare.
-    fn selection(&self) -> kit::Selection<'static> {
-        let selection = kit::Selection::new("lib-sel", "path").total(self.total);
-        if self.spares > 0 {
+    fn selection(&self, list: &Listed) -> kit::Selection<'static> {
+        let selection = kit::Selection::new("lib-sel", "path").total(list.rows.len());
+        if list.spares > 0 {
             selection.all_have("spare")
         } else {
             selection
         }
     }
-
-    /// The albums the list draws, by path.
-    pub(in crate::web) fn paths(&self) -> impl Iterator<Item = &str> {
-        self.rows
-            .iter()
-            .flat_map(|r| &r.rows)
-            .map(|r| r.album.path.as_str())
+    fn drawn<'a>(&self, list: &'a Listed) -> &'a [Row] {
+        &list.rows[..list.rows.len().min(self.at.shown)]
     }
-
-    /// The list with its first `held` rows, a page at least.
-    pub(in crate::web) async fn of(s: &UiState, filter: &Filter, held: usize) -> Self {
-        let listed = if filter.since == "date" && filter.since_secs(chrono::Local::now()).is_none()
-        {
-            Err(anyhow::anyhow!("Pick the date to list imports since."))
-        } else {
-            listing(s, filter).await
-        };
-        match listed {
-            Ok(rows) => Self {
-                filter: filter.clone(),
-                total: rows.len(),
-                spares: rows.iter().filter(|r| r.spare().is_some()).count(),
-                rows: Some(Rows::page(s, filter, rows, 0, held.max(SHOWN), false)),
-                error: None,
-            },
-            Err(e) => Self {
-                filter: filter.clone(),
-                rows: None,
-                total: 0,
-                spares: 0,
-                error: Some(format!("{e:#}")),
-            },
-        }
+    /// How many albums are past those drawn.
+    fn left(&self, list: &Listed) -> usize {
+        list.rows.len().saturating_sub(self.at.shown)
     }
-}
-
-/// A page of the list's rows.
-#[derive(Template)]
-#[template(path = "library/rows.html")]
-struct Rows {
-    root: String,
-    filter: Filter,
-    rows: Vec<Row>,
-    /// Every album is selected, so the rows arrive ticked.
-    all: bool,
-    /// The button that fetches the page after.
-    more: More,
-}
-
-/// The button that fetches the next page of the list, while there is one.
-#[derive(Template)]
-#[template(path = "library/more.html")]
-struct More {
-    /// Where the next page starts, and how many albums are past this one.
-    next: Option<(usize, usize)>,
-}
-
-impl Rows {
-    /// The page of `rows` starting at `from`.
-    fn page(
-        s: &UiState,
-        filter: &Filter,
-        rows: Vec<Row>,
-        from: usize,
-        take: usize,
-        all: bool,
-    ) -> Self {
-        let total = rows.len();
-        let rows: Vec<Row> = rows.into_iter().skip(from).take(take).collect();
-        let end = from + rows.len();
-        Self {
-            root: s.app.library.root().to_string_lossy().into_owned(),
-            filter: filter.clone(),
-            rows,
-            all,
-            more: More {
-                next: (end < total).then_some((end, total - end)),
-            },
-        }
+    fn more(&self) -> String {
+        let shown = self.at.shown.saturating_add(SHOWN);
+        self.at.shown(shown).to_string()
+    }
+    fn row_id(&self, r: &Row) -> String {
+        format!("r{}", key(&r.album.path))
+    }
+    fn toggle(&self, r: &Row) -> String {
+        self.at.toggled(&r.album.path).to_string()
+    }
+    fn opened(&self, r: &Row) -> Option<&Opened> {
+        self.open.get(&r.album.path)
     }
     fn rel<'a>(&self, p: &'a str) -> &'a str {
         rel(&self.root, p)
@@ -641,22 +699,22 @@ impl Rows {
     }
     /// Keeps the copy on `r` and bins the rest.
     fn keep(&self, r: &Row) -> kit::Button<'static> {
-        let mut params = vec![("show", self.filter.show.as_str()), ("path", &r.album.path)];
-        params.extend(r.others.iter().map(|o| ("bin", o.as_str())));
         let rest = match r.others.len() {
             1 => "the other".to_string(),
             n => format!("the other {n}"),
         };
         let binned: Vec<&str> = r.others.iter().map(|o| self.rel(o)).collect();
+        let held = r.others.iter().chain([&r.album.path]);
+        let keep = run::Keep::at(
+            &self.filter.show,
+            copies_key(held.map(String::as_str)),
+            key(&r.album.path),
+        );
         kit::Button::bordered(format!("Keep this, bin {rest}"))
-            .post(crate::web::place_url("/library/keep", &params))
+            .post(keep.to_string())
             .confirm(format!("Keep this copy and bin {rest}?"), "Bin")
             .detail(format!("To the bin: {}", binned.join("; ")))
-            .busy_key(format!("keep-{}", key(&r.album.path)))
             .compact()
-    }
-    fn slot(&self, path: &str) -> String {
-        slot_of(path)
     }
     fn title(&self, r: &Row) -> String {
         r.album
@@ -664,122 +722,123 @@ impl Rows {
             .clone()
             .unwrap_or_else(|| self.rel(&r.album.path).to_string())
     }
-    /// The address that opens or closes the album in its row.
-    fn toggle(&self, path: &str) -> String {
-        crate::web::place_url("/library/album", &[("path", path)])
+}
+
+/// The copies of an album as one word, the same whatever order they are in, by
+/// which an action knows them from what they have since become.
+fn copies_key<'a>(paths: impl IntoIterator<Item = &'a str>) -> String {
+    let mut paths: Vec<&str> = paths.into_iter().collect();
+    paths.sort_unstable();
+    key(&paths.join("\n"))
+}
+
+/// What is read into an open album, or above the list, by asking for it: it
+/// is the browser's once there, so the page being drawn again leaves it.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(in crate::web) enum Part {
+    Art,
+    Retag,
+    Edit,
+    Preview,
+}
+
+impl Part {
+    const ALL: [Self; 4] = [Self::Art, Self::Retag, Self::Edit, Self::Preview];
+
+    fn word(self) -> &'static str {
+        match self {
+            Self::Art => "art",
+            Self::Retag => "retag",
+            Self::Edit => "edit",
+            Self::Preview => "preview",
+        }
     }
-    /// The page with this album open, for a link opened in a new tab.
-    fn href(&self, path: &str) -> String {
-        let mut params = self.filter.params();
-        params.push(("album", path));
-        crate::web::place_url("/library", &params)
+
+    /// Empties it, wherever `slot` has one.
+    fn close(self, slot: &str) -> axum::response::sse::Event {
+        askama_datastar::clear(&format!("#{slot}-{}", self.word())).into()
     }
 }
 
-/// The next page of the list, added below what it shows, and the button for
-/// the page after.
-pub(in crate::web) async fn more(State(s): State<UiState>, body: Bytes) -> Response {
-    let form = fields(&body);
-    let filter = Filter::from_fields(&form);
-    let from = field(&form, "offset")
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(0);
-    let rows = match listing(&s, &filter).await {
-        Ok(rows) => rows,
-        Err(e) => return failed(&e),
-    };
-    let page = Rows::page(
-        &s,
-        &filter,
-        rows,
-        from,
-        SHOWN,
-        field(&form, "all").is_some(),
-    );
-    let held = from + page.rows.len();
-    askama_datastar::events([
-        insert("#lib-rows", ElementPatchMode::Append, &page.draw()),
-        page.more.draw().patch().into(),
-        // So the stream redraws as many rows as the page now holds.
-        crate::web::signals(serde_json::json!({ "librows": held })),
-    ])
-}
-
-/// The album at `path` opened in its row, or closed if it is open: the
-/// address lists every open album, so a reload or a shared link opens them
-/// again.
-pub(in crate::web) async fn album(
-    State(s): State<UiState>,
-    Query(AlbumQuery { filter: _, path }): Query<AlbumQuery>,
-    Signals(shown): Signals<Shown>,
-) -> Response {
-    let filter: Filter = shown.view();
-    let mut open = shown.view::<Open>().albums();
-    let slot = slot_of(&path);
-    if open.contains(&path) {
-        open.retain(|p| *p != path);
-        return askama_datastar::events([
-            askama_datastar::clear(&format!("#{slot}")).into(),
-            place(&filter.url_with(&open)),
-        ]);
-    }
-    open.push(path.clone());
-    let url = filter.url_with(&open);
-    askama_datastar::stream(async_stream::stream! {
-        yield place(&url);
-        yield album_html(&s, &filter, &path).await.patch().into();
-        yield art_html(&s, &path).await.patch().into();
-    })
-    .into_response()
-}
-
-/// A region the server filled (a preview, an edit form) closed.
-#[derive(serde::Deserialize)]
-pub(in crate::web) struct DismissQuery {
+/// Closes a preview or a form.
+#[get("/library/close/{slot}/{part}")]
+pub(in crate::web) struct Dismiss {
     slot: String,
-    part: String,
+    part: Part,
 }
 
-pub(in crate::web) async fn dismiss(Query(q): Query<DismissQuery>) -> Response {
-    let part = match q.part.as_str() {
-        "preview" | "edit" | "retag" => q.part.as_str(),
-        _ => return http::StatusCode::BAD_REQUEST.into_response(),
-    };
-    let slot = slot_in(&[("slot".to_string(), q.slot)]);
-    askama_datastar::events([askama_datastar::clear(&format!("#{slot}-{part}")).into()])
+pub(in crate::web) async fn dismiss(Dismiss { slot, part }: Dismiss) -> Response {
+    let slot = slot_in(&[("slot".to_string(), slot)]);
+    askama_datastar::events([part.close(&slot)])
+}
+
+/// Where an open album's art is chosen: a file or a URL.
+#[get("/library/album/art")]
+pub(in crate::web) struct ArtForm {
+    path: String,
+}
+
+#[derive(Template)]
+#[template(path = "library/art_form.html")]
+struct ArtFormView {
+    slot: String,
+    path: String,
+}
+
+impl ArtFormView {
+    fn image_input(&self) -> kit::Input<'static> {
+        kit::Input::new(kit::InputKind::File, "image").attr("accept", "image/jpeg,image/png")
+    }
+}
+
+pub(in crate::web) async fn art_form(ArtForm { path }: ArtForm) -> Response {
+    let slot = slot_of(&path);
+    crate::web::one(ArtFormView { slot, path }.draw())
 }
 
 #[derive(Template)]
 #[template(path = "library/album.html")]
 struct AlbumView<'a> {
     root: &'a str,
-    filter: &'a Filter,
-    /// The element in its row it opens into.
-    slot: String,
+    slot: &'a str,
     row: &'a Row,
-    tracks: Vec<sift::meta::Track>,
-    doubles: Vec<crate::library::Doubled>,
+    files: &'a Files,
+    art: Html,
+    /// The address with it closed.
+    close: String,
+}
+
+/// What an open album's actions send.
+#[derive(Template)]
+#[template(path = "library/album_forms.html")]
+struct AlbumForms<'a> {
+    slot: &'a str,
+    path: &'a str,
+    files: &'a Files,
 }
 
 /// An album's art: the cover shown, the cover files beside it and the
 /// pictures embedded in its files.
 #[derive(Template)]
 #[template(path = "library/art.html")]
-struct ArtView {
-    slot: String,
-    title: String,
-    art: Option<AlbumArt>,
-    /// Where its cover is drawn from, when it has one.
-    cover: Option<String>,
-    error: Option<String>,
+struct ArtView<'a> {
+    slot: &'a str,
+    title: &'a str,
+    /// None while it is read.
+    art: Option<&'a Art>,
 }
 
-impl ArtView {
+impl ArtView<'_> {
+    fn files(&self) -> impl Iterator<Item = &crate::art::FileArt> {
+        let art = self.art.and_then(|a| a.art.as_ref().ok());
+        art.into_iter().flat_map(|a| &a.files)
+    }
     /// The pictures embedded in its files, each kind once, with how many
     /// files carry it.
     fn embedded(&self) -> Vec<(String, usize)> {
         let mut out: Vec<(String, usize)> = Vec::new();
-        for f in self.art.iter().flat_map(|a| &a.files) {
+        for f in self.files() {
             for p in &f.pictures {
                 let desc = picture(p);
                 match out.iter_mut().find(|(d, _)| *d == desc) {
@@ -792,11 +851,7 @@ impl ArtView {
     }
     /// Files whose pictures could not be read.
     fn unreadable(&self) -> usize {
-        self.art
-            .iter()
-            .flat_map(|a| &a.files)
-            .filter(|f| f.error.is_some())
-            .count()
+        self.files().filter(|f| f.error.is_some()).count()
     }
     fn cover_file(&self, c: &crate::art::CoverFile) -> String {
         let size = match (c.width, c.height) {
@@ -807,7 +862,7 @@ impl ArtView {
     }
 }
 
-impl AlbumView<'_> {
+impl Files {
     /// Spare files with the same samples as the one kept.
     fn same(&self) -> Vec<&str> {
         self.doubles
@@ -830,10 +885,9 @@ impl AlbumView<'_> {
             .map(String::as_str)
             .collect()
     }
-    /// The address that closes it.
-    fn toggle(&self) -> String {
-        crate::web::place_url("/library/album", &[("path", self.row.album.path.as_str())])
-    }
+}
+
+impl AlbumView<'_> {
     fn bin_label(&self) -> &'static str {
         if self.row.spare().is_some() {
             "Bin this copy"
@@ -841,10 +895,6 @@ impl AlbumView<'_> {
             "Bin"
         }
     }
-    fn image_input(&self) -> kit::Input<'static> {
-        kit::Input::new(kit::InputKind::File, "image").attr("accept", "image/jpeg,image/png")
-    }
-
     fn rel<'b>(&self, p: &'b str) -> &'b str {
         rel(self.root, p)
     }
@@ -922,83 +972,54 @@ impl AlbumView<'_> {
     }
 }
 
-/// The album at `path`, open in its row: its files and their tags, where
-/// the rules file it, and what can be done to it. Its art follows, from
-/// [`art_html`].
-pub(in crate::web) async fn album_html(s: &UiState, filter: &Filter, path: &str) -> Html {
-    let root = s.app.library.root().to_string_lossy().into_owned();
-    let slot = slot_of(path);
-    let result = async {
-        let library = &s.app.library;
-        let album = LibraryAlbum::from(&library.album_at(path).await?);
-        // The labels only: the last overview rather than waiting for the
-        // next, which takes seconds and is worked out after every import.
-        let marks = marks(
-            &*library.overview_soon().await?,
-            &library.root().to_string_lossy(),
-        )
-        .remove(&album.path);
-        let tracks = library.tracks(path).await?;
-        let doubles = library.doubles(path, &tracks);
-        let row = Row {
-            album,
-            marks,
-            others: Vec::new(),
-            leads: false,
-        };
-        anyhow::Ok((row, tracks, doubles))
-    }
-    .await;
-    match result {
-        Ok((row, tracks, doubles)) => AlbumView {
-            root: &root,
-            filter,
-            slot,
-            row: &row,
-            tracks,
-            doubles,
+/// The album on `row`, open in it: its files and their tags, its art, where
+/// the rules file it, and what can be done to it.
+async fn opened(s: &UiState, root: &str, row: &Row, close: String) -> Opened {
+    let path = row.album.path.as_str();
+    let slot = &slot_of(path);
+    match Shelf::files(s, path).await {
+        Ok(files) => {
+            let art = ArtView {
+                slot,
+                title: path.rsplit('/').next().unwrap_or_default(),
+                art: Shelf::art(s, path).as_deref(),
+            }
+            .draw();
+            Opened {
+                detail: AlbumView {
+                    root,
+                    slot,
+                    row,
+                    files: &files,
+                    art,
+                    close,
+                }
+                .draw(),
+                forms: AlbumForms {
+                    slot,
+                    path,
+                    files: &files,
+                }
+                .draw(),
+            }
         }
-        .draw(),
-        Err(e) => AlbumTrouble {
-            slot,
-            error: format!("{e:#}"),
-        }
-        .draw(),
+        Err(e) => Opened {
+            detail: AlbumTrouble {
+                slot,
+                error: format!("{e:#}"),
+            }
+            .draw(),
+            forms: Html::new(),
+        },
     }
 }
 
 /// What stands in an album's row when it cannot be read.
 #[derive(Template)]
 #[template(path = "library/album_trouble.html")]
-struct AlbumTrouble {
-    slot: String,
+struct AlbumTrouble<'a> {
+    slot: &'a str,
     error: String,
-}
-
-/// The art of the album at `path`, for its open detail.
-pub(in crate::web) async fn art_html(s: &UiState, path: &str) -> Html {
-    let slot = slot_of(path);
-    match s.app.library.art(path).await {
-        Ok(art) => ArtView {
-            cover: cover_url(&art),
-            title: std::path::Path::new(path)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            slot,
-            art: Some(art),
-            error: None,
-        }
-        .draw(),
-        Err(e) => ArtView {
-            cover: None,
-            title: String::new(),
-            slot,
-            art: None,
-            error: Some(format!("{e:#}")),
-        }
-        .draw(),
-    }
 }
 
 /// The address of the album's cover, when it has one, versioned by the
@@ -1027,30 +1048,23 @@ fn cover_url(art: &AlbumArt) -> Option<String> {
         .ok()?
         .as_nanos();
     let version = key(&format!("{}:{}:{modified}", source.display(), meta.len()));
-    Some(crate::web::place_url(
-        "/library/album/cover",
-        &[("path", &art.path), ("v", &version)],
-    ))
+    Some(Cover::at().path(&art.path).v(version).to_string())
 }
 
-#[derive(serde::Deserialize)]
-pub(in crate::web) struct CoverQuery {
+#[get("/library/album/cover")]
+pub(in crate::web) struct Cover {
     path: String,
-    #[serde(default)]
     v: String,
 }
 
 /// An album's cover: its leading cover image, or the front cover embedded
 /// in its first file. Only albums the library's index holds are served. A
 /// versioned address names one version of the art, so it is kept for good.
-pub(in crate::web) async fn cover(
-    State(s): State<UiState>,
-    Query(q): Query<CoverQuery>,
-) -> Response {
-    let Ok(Some((bytes, _))) = s.app.library.cover(&q.path).await else {
+pub(in crate::web) async fn cover(State(s): State<UiState>, Cover { path, v }: Cover) -> Response {
+    let Ok(Some((bytes, _))) = s.app.library.cover(&path).await else {
         return http::StatusCode::NOT_FOUND.into_response();
     };
-    image_response(bytes, !q.v.is_empty())
+    image_response(bytes, !v.is_empty())
 }
 
 pub(in crate::web) fn image_response(bytes: Vec<u8>, immutable: bool) -> Response {
@@ -1111,9 +1125,14 @@ pub(in crate::web) fn stashed(art: &ArtStash, token: &str) -> Option<std::sync::
 }
 
 /// An image previewed as an album's new art.
+#[get("/library/art/pending/{token}")]
+pub(in crate::web) struct PendingArt {
+    token: String,
+}
+
 pub(in crate::web) async fn pending_art(
     State(s): State<UiState>,
-    Path(token): Path<String>,
+    PendingArt { token }: PendingArt,
 ) -> Response {
     match stashed(&s.art, &token) {
         Some(image) => image_response(image.bytes.clone(), true),
@@ -1201,7 +1220,6 @@ enum Search {
 struct ReleasesView<'a> {
     path: &'a str,
     slot: String,
-    filter: &'a Filter,
     discogs: bool,
     search: Search,
 }
@@ -1232,15 +1250,19 @@ struct FoundView {
 }
 
 /// The form to re-tag an album from a pasted release.
+#[get("/library/album/releases")]
+pub(in crate::web) struct Releases {
+    path: String,
+}
+
 pub(in crate::web) async fn releases(
     State(s): State<UiState>,
-    Query(AlbumQuery { filter, path }): Query<AlbumQuery>,
+    Releases { path }: Releases,
 ) -> Response {
     crate::web::one(
         ReleasesView {
             path: &path,
             slot: slot_of(&path),
-            filter: &filter,
             discogs: s.app.jobs.discogs(),
             search: Search::Unasked,
         }
@@ -1250,30 +1272,35 @@ pub(in crate::web) async fn releases(
 
 /// The same form with the releases MusicBrainz (and Discogs, when enabled)
 /// has for the album's files, closest first, to pick from.
+#[get("/library/album/releases/search")]
+pub(in crate::web) struct FindReleases {
+    path: String,
+}
+
 pub(in crate::web) async fn find_releases(
     State(s): State<UiState>,
-    Query(AlbumQuery { path, .. }): Query<AlbumQuery>,
+    FindReleases { path }: FindReleases,
 ) -> Response {
     let slot = slot_of(&path);
     askama_datastar::stream(async_stream::stream! {
         let discogs = s.app.jobs.discogs();
         let mut view = FoundView { slot, discogs, search: Search::Asking };
-        yield Event::from(view.draw().patch());
+        yield crate::web::patch(&view.draw());
         view.search = match s.app.library.rematch(&path).await {
             Ok(r) => Search::Found { candidates: r.candidates, review: r.review },
             Err(e) => Search::Failed(format!("{e:#}")),
         };
-        yield Event::from(view.draw().patch());
+        yield crate::web::patch(&view.draw());
     })
     .into_response()
 }
 
 /// The albums ticked in the list (or the one open in detail), or with
 /// `all`, every album the filter admits, in list order.
-async fn selection(s: &UiState, form: &[(String, String)]) -> anyhow::Result<(Filter, Vec<Row>)> {
+async fn selection(s: &UiState, form: &[(String, String)]) -> anyhow::Result<Vec<Row>> {
     let filter = Filter::from_fields(form);
     if field(form, "all").is_some() {
-        return Ok((filter.clone(), listing(s, &filter).await?));
+        return listing(s, &filter).await;
     }
     let ticked: Vec<&str> = form
         .iter()
@@ -1281,9 +1308,9 @@ async fn selection(s: &UiState, form: &[(String, String)]) -> anyhow::Result<(Fi
         .map(|(_, v)| v.as_str())
         .collect();
     if ticked.is_empty() {
-        return Ok((filter, Vec::new()));
+        return Ok(Vec::new());
     }
     let mut terms = by_path(ticked);
     terms.extend(["added-", "albumartist+", "album+"].map(String::from));
-    Ok((filter, rows(s, &terms).await?))
+    rows(s, &terms).await
 }

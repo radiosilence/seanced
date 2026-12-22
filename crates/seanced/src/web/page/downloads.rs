@@ -14,12 +14,13 @@ use koan_kit_web as kit;
 use uuid::Uuid;
 
 use super::Tab;
+use super::library::Library;
 use super::search::Search;
 use crate::App;
 use crate::jobs::views;
 use crate::live::Topic;
 use crate::web::layout::{Frame, changes};
-use crate::web::{Draw as _, MOST, PAGE, UiState, accepted, failed, place_url, unread};
+use crate::web::{Draw as _, MOST, PAGE, UiState, accepted, failed, unread};
 
 pub(in crate::web) mod card;
 pub(in crate::web) mod job;
@@ -110,7 +111,7 @@ impl From<crate::db::SettledJob> for Done {
         let href = j
             .library_path
             .as_ref()
-            .map(|path| place_url("/library", &[("album", path)]));
+            .map(|path| Library::showing(path).to_string());
         Self {
             id: j.id,
             title,

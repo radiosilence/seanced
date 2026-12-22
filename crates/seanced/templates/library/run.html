@@ -4,7 +4,10 @@
       {% include "library/run_head.html" %}
       {%
           filter kit::wrap(
-              kit::Disclosure::new("each album").open(run.running || run.trouble()).class("mt-1"),
+              kit::Disclosure::new("each album")
+                  .id("lib-run-{}"|format(run.id))
+                  .open(run.running || run.trouble())
+                  .class("mt-1"),
           )
       %}
     <ul id="lib-run-rows" class="rows">

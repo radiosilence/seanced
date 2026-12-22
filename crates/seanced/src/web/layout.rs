@@ -1,5 +1,5 @@
-//! What every page shares: the status line, the nav with its badges, and the
-//! live stream that keeps both current.
+//! What every page shares: the document, the status line, the nav with its
+//! badges, and what keeps both current.
 
 use std::time::Duration;
 
@@ -17,38 +17,6 @@ use super::{APP_CSS, Draw, ICON_32, ICON_192, TOUCH_ICON, UiState, accepted, fai
 use crate::App;
 use crate::live::Topic;
 
-/// The document every page is drawn in, around the page's own body.
-#[derive(Template)]
-#[template(path = "layout.html")]
-pub(super) struct Layout {
-    pub(super) title: Html,
-    pub(super) status: Html,
-    pub(super) nav: Html,
-    /// The address of the page's live stream.
-    pub(super) stream: &'static str,
-    /// The page's starting signals.
-    pub(super) signals: String,
-    pub(super) main: Html,
-}
-
-impl Layout {
-    fn version(&self) -> &'static str {
-        env!("CARGO_PKG_VERSION")
-    }
-    fn css(&self) -> String {
-        APP_CSS.url("/assets/app.css")
-    }
-    fn icons(&self) -> [String; 3] {
-        icons()
-    }
-    /// The page's live stream, opened again whenever it ends or goes quiet, and afresh when a signal it answers for
-    /// changes: `_drawn` among them, since a page loaded in place at the address it already shows has a new body the
-    /// stream has drawn nothing into.
-    fn stream(&self) -> Html {
-        askama_datastar::reopen_on(self.stream, &["url", "librows", "_drawn"])
-    }
-}
-
 fn icons() -> [String; 3] {
     [
         ICON_32.url("/assets/icon-32.png"),
@@ -57,7 +25,7 @@ fn icons() -> [String; 3] {
     ]
 }
 
-/// What every page on askamastar has around it, drawn by `frame.html`, which their templates extend.
+/// What every page has around it, drawn by `frame.html`, which their templates extend.
 pub(super) struct Frame {
     status: Status,
     nav: Nav,
@@ -151,13 +119,6 @@ impl<'a> Title<'a> {
     }
 }
 
-/// The page's own region, which a link or form loading in place replaces whole.
-#[derive(Template)]
-#[template(path = "layout/main.html")]
-pub(super) struct Main {
-    pub(super) body: Html,
-}
-
 /// The tabs, the one shown marked, with the badges of those that have one.
 #[derive(Template)]
 #[template(path = "layout/nav.html")]
@@ -171,15 +132,10 @@ pub(super) struct Nav {
 
 impl Nav {
     pub(super) async fn of(app: &App, tab: Tab) -> Self {
-        Self::new(app, tab, app.social.unread().await.unwrap_or(0))
-    }
-
-    /// The nav with `unread` private messages, as last read.
-    pub(super) fn new(app: &App, tab: Tab, unread: i64) -> Self {
         Self {
             tab,
             uploads: app.session.engine().map_or(0, |e| e.uploads_pending()),
-            unread,
+            unread: app.social.unread().await.unwrap_or(0),
         }
     }
     /// One tab per page, the page shown current.

@@ -1,30 +1,36 @@
+{% extends "frame.html" %}
+{% block main %}
 <div class="grid min-w-0 gap-3 *:min-w-0">
-  {% let find = kit::Form::get("/library") %}
-  <form {{ find.attrs() }} class="controls">
+  <form{{ Library::at().form() }} class="controls">
     {{
-        kit::Input::text("q")
-            .value(q)
+        kit::Input::text(Library::Q)
+            .value(filter.q)
             .label("Find albums")
             .placeholder("burial, artist:burial, year:1990..1999")
             .autocomplete("off")
-            .bind("_libq")
             .class("basis-full")
     }}
     {{
-        kit::Select::new("since")
+        kit::Select::new(Library::SINCE)
             .label("Imported when")
             .option("", "imported any time")
             .option("today", "imported today")
             .option("week", "imported this week")
             .option("month", "imported this month")
             .option("date", "imported since…")
-            .bind("_libsince")
-            .datastar("on:change", "$_libsince != 'date' && el.form.requestSubmit()")
+            .selected(filter.since)
+            .submits()
             .class("flex-auto")
     }}
-    {{ self.from() }}
+    {% if filter.since == "date" %}{{
+        kit::Input::new(kit::InputKind::Date, Library::FROM)
+            .value(filter.from)
+            .label("Imported since")
+            .submits()
+            .class("flex-auto")
+    }}{% endif %}
     {{
-        kit::Select::new("show")
+        kit::Select::new(Library::SHOW)
             .label("Which albums")
             .option("", "every album")
             .option("dups", "held more than once")
@@ -32,15 +38,15 @@
             .option("moves", "not where the rules file them")
             .option("converted", "recently converted to FLAC")
             .option("untagged", "with missing tags")
-            .bind("_libshow")
+            .selected(filter.show)
             .submits()
             .class("flex-auto")
     }}
     {{ self.formats() }}
-    {{ find.submit(kit::Button::primary("Find").class("flex-auto")) }}
+    {{ kit::Button::primary("Find").class("flex-auto").submit() }}
   </form>
   {{ run }}
-  {% let slot = "lib" %}{% let part = "preview" %}{% include "library/closed.html" %}
-  {# Reading the library takes a moment, so the page's stream draws the list. #}
-  <div id="library"><p class="text-meta text-muted">{{ kit::Spinner::new() }} Reading the library…</p></div>
+  <div{{ askamastar::keep("lib-asked") }}><div id="lib-preview"></div></div>
+  {% include "library/list.html" %}
 </div>
+{% endblock %}

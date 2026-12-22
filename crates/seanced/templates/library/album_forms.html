@@ -1,0 +1,10 @@
+<form id="{{ slot }}-one">{{ kit::Input::hidden("path", path) }}{{ kit::Input::hidden("slot", slot) }}</form>
+{% if !files.same().is_empty() %}
+  <form id="{{ slot }}-spares">
+    {{ kit::Input::hidden("path", path) }}
+    {% for f in files.same() %}{{ kit::Input::hidden("file", f) }}{% endfor %}
+  </form>
+{% endif %}
+{% for f in files.differing() %}
+  <form id="{{ slot }}-spare{{ loop.index }}">{{ kit::Input::hidden("path", path) }}{{ kit::Input::hidden("file", f) }}</form>
+{% endfor %}

@@ -12,7 +12,7 @@ use super::{
 };
 use crate::App;
 use crate::jobs::views::{self, Job};
-use crate::web::{percent, place_url, status_label};
+use crate::web::{percent, status_label};
 
 #[derive(Template)]
 #[template(path = "downloads/card.html")]
@@ -116,7 +116,7 @@ impl Card {
         self.j
             .library_path
             .as_ref()
-            .map(|path| place_url("/library", &[("album", path)]))
+            .map(|path| crate::web::page::library::Library::showing(path).to_string())
     }
 
     fn verdict(&self, t: &crate::analysis::TrackAnalysis) -> &'static str {
