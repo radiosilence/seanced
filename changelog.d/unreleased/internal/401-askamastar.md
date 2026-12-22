@@ -1,0 +1,1 @@
+- **Triage, Wishlist and Settings are drawn by askamastar.** Their addresses and actions are typed, and an open page is sent only the elements that differ. The other pages follow.
