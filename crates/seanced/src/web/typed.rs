@@ -84,5 +84,15 @@ async fn a_form_works_without_scripts_from_this_site_alone_and_shows_on_an_open_
     let (status, sent) = open_during(&router, "/settings", like).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert!(sent.contains("dub techno</span>"), "{sent}");
+
+    let ban = form(
+        "/bans/patterns/add",
+        &[("pattern", "^spam$")],
+        "same-origin",
+    );
+    let (status, sent) = open_during(&router, "/bans", ban).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert!(sent.contains("^spam$</code>"), "{sent}");
+    assert!(!sent.contains("</body>"), "only what changed: {sent}");
     let _ = std::fs::remove_dir_all(&root);
 }

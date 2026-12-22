@@ -140,14 +140,8 @@ async fn read_stream(state: UiState, window: Duration) -> (u64, u64, u64) {
     (raw, br, events)
 }
 
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "measures the live stream's cost; run explicitly"]
-async fn live_stream_cost() {
-    let secs: u64 = std::env::var("COST_SECS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(30);
-    let window = Duration::from_secs(secs);
+/// The service with every album moving, and what keeps it so.
+async fn busy() -> (PathBuf, TestServer, Vec<Engine>, std::sync::Arc<crate::App>) {
     let root: PathBuf = std::env::temp_dir().join(format!("slsk-cost-{}", uuid::Uuid::new_v4()));
     let server = TestServer::start().await;
     let mut peers = Vec::new();
@@ -181,6 +175,19 @@ async fn live_stream_cost() {
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    (root, server, peers, app)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "measures the live stream's cost; run explicitly"]
+async fn live_stream_cost() {
+    let secs: u64 = std::env::var("COST_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30);
+    let window = Duration::from_secs(secs);
+    let (root, _server, _peers, app) = busy().await;
+    let engine = app.session.engine().unwrap().clone();
     let state = UiState::new(app.clone());
 
     let before = cpu();
@@ -211,5 +218,62 @@ async fn live_stream_cost() {
         pct(busy),
         pct(busy) - pct(idle)
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// What one load and one drawing of each page takes while albums move, which an open page on askamastar repeats at
+/// every change.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "measures what a page costs to load; run explicitly"]
+async fn page_load_cost() {
+    let (root, _server, _peers, app) = busy().await;
+    for i in 0..50 {
+        let wish = format!("Artist {i} Album {i}");
+        app.social.add_wish(&wish, true, false).await.unwrap();
+    }
+    app.db
+        .run(|c| {
+            c.execute_batch(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+                 INSERT INTO job_events (job_id, title, version, outcome, cause, detail)
+                 SELECT randomblob(16), 'Artist - Album ' || i, '0', 'failed', 'cause-' || (i % 8), 'why' FROM n;
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 14000)
+                 INSERT INTO term_days (day, term, searches, matched)
+                 SELECT date('now', '-' || (i % 7) || ' days'), 'word ' || (i / 7), 1 + i % 90, i % 3 FROM n;
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 14000)
+                 INSERT INTO folder_days (day, folder, opens, downloads)
+                 SELECT date('now', '-' || (i % 7) || ' days'), 'Music\\Artist\\Album ' || (i / 4), 1 + i % 9, i % 5 FROM n;
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 14000)
+                 INSERT INTO visitor_days (day, user_key, username, events, last)
+                 SELECT date('now', '-' || (i % 7) || ' days'), 'peer ' || (i / 4), 'peer ' || (i / 4), 1 + i % 40,
+                        strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM n;",
+            )
+        })
+        .await
+        .unwrap();
+    let router = super::routes(UiState::new(app.clone()));
+    for at in [
+        "/settings",
+        "/wishlist",
+        "/triage",
+        "/uploads",
+        "/bans",
+        "/activity",
+        "/",
+    ] {
+        let (mut took, mut bytes) = (Vec::new(), 0);
+        for _ in 0..200 {
+            let started = Instant::now();
+            let wait = Duration::from_secs(5);
+            let (_, page) = askama_datastar::escaping::get(&router, at, false, wait).await;
+            took.push(started.elapsed());
+            bytes = page.len();
+        }
+        took.sort();
+        eprintln!(
+            "{at:10} median {:>8.2?}  95th {:>8.2?}  {bytes} bytes",
+            took[100], took[190]
+        );
+    }
     let _ = std::fs::remove_dir_all(&root);
 }

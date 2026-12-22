@@ -930,6 +930,7 @@ pub async fn set_ban(db: &Db, account: &str, username: &str, banned: bool) -> Re
     };
     let (account, username) = (account.to_string(), username.to_string());
     db.run(move |c| {
+        crate::live::note(crate::live::Topic::Social);
         c.execute(q, params![account, username])?;
         Ok(())
     })
@@ -954,8 +955,11 @@ pub async fn set_ban_pattern(db: &Db, account: &str, pattern: &str, banned: bool
         "DELETE FROM ban_patterns WHERE account = ?1 AND pattern = ?2"
     };
     let (account, pattern) = (account.to_string(), pattern.to_string());
-    db.run(move |c| Ok(c.execute(q, params![account, pattern])? > 0))
-        .await
+    db.run(move |c| {
+        crate::live::note(crate::live::Topic::Social);
+        Ok(c.execute(q, params![account, pattern])? > 0)
+    })
+    .await
 }
 
 /// A search open as a tab on the Search page.

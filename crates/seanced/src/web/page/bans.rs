@@ -1,40 +1,62 @@
 //! The Bans tab: who gets nothing from us, banned by name or by a pattern
 //! their name matches.
 
-use askama::Template;
-use askama_datastar::Html;
-use axum::extract::{Query, State};
-use axum::response::Response;
+use askamastar::{Address as _, Changes, Page, get, post, view};
+use axum::extract::State;
+use axum::response::{Redirect, Response, Result};
 use koan_kit_web as kit;
 
-use super::{Body, Page, Tab};
+use super::Tab;
 use crate::App;
-use crate::social::bans::BanPattern;
-use crate::web::peer::PeerQuery;
-use crate::web::{Draw, UiState, failed, field, fields, signals};
+use crate::social::bans::{BanPattern, set_ban, set_ban_pattern};
+use crate::web::layout::{Frame, changes};
+use crate::web::{UiState, failed, signals};
 
+#[get("/bans")]
 pub(in crate::web) struct Bans;
 
-#[derive(Template)]
-#[template(path = "bans/page.html")]
-struct BansPage {
-    list: Html,
+#[post("/bans/add")]
+pub(in crate::web) struct Ban {
+    username: String,
+}
+
+#[post("/bans/remove")]
+pub(in crate::web) struct Unban {
+    username: String,
+}
+
+#[post("/bans/patterns/add")]
+pub(in crate::web) struct BanMatching {
+    pattern: String,
+}
+
+#[post("/bans/patterns/remove")]
+pub(in crate::web) struct UnbanMatching {
+    pattern: String,
+}
+
+#[view("bans/page.html")]
+pub(in crate::web) struct BansView {
+    frame: Frame,
+    list: List,
 }
 
 impl Page for Bans {
-    const TAB: Tab = Tab::Bans;
-    const STREAM: &'static str = "/stream/bans";
-    type Args = ();
+    type Cx = State<UiState>;
+    type View = BansView;
 
-    async fn body(s: &UiState, (): ()) -> anyhow::Result<Body> {
-        Ok(Body::of(&BansPage {
-            list: List::of(&s.app).await.draw(),
-        }))
+    async fn load(&self, s: &State<UiState>) -> Result<BansView> {
+        Ok(BansView {
+            frame: Frame::of(&s.app, Tab::Bans).await,
+            list: List::of(&s.app).await,
+        })
+    }
+
+    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
+        Some(changes(s, &[]))
     }
 }
 
-#[derive(Template)]
-#[template(path = "bans/list.html")]
 struct List {
     bans: Vec<String>,
     patterns: Vec<BanPattern>,
@@ -64,72 +86,46 @@ impl List {
     }
 }
 
-async fn set(s: &UiState, user: &str, banned: bool) -> Response {
-    let user = user.trim();
+/// The name typed on the page, posted once the page's question is answered.
+pub(in crate::web) async fn ban(State(s): State<UiState>, Ban { username }: Ban) -> Response {
+    let user = username.trim();
     if user.is_empty() {
         return failed(&anyhow::anyhow!("Say who."));
     }
-    if let Err(e) = crate::social::bans::set_ban(&s.app, user, banned).await {
-        return failed(&e);
+    match set_ban(&s.app, user, true).await {
+        Ok(_) => askama_datastar::events([
+            signals(serde_json::json!({ "_banuser": "" })),
+            kit::Confirm::close().into(),
+        ]),
+        Err(e) => failed(&e),
     }
-    let said = if banned {
-        format!("Banned {user}")
-    } else {
-        format!("Unbanned {user}")
-    };
-    askama_datastar::events([
-        List::of(&s.app).await.draw().patch().into(),
-        kit::Flash::ok(&said).patch().into(),
-        signals(serde_json::json!({ "_banuser": "" })),
-        kit::Confirm::close().into(),
-    ])
 }
 
-/// The name typed on the page, posted by its form once the page's question is answered.
-pub(in crate::web) async fn ban(State(s): State<UiState>, body: axum::body::Bytes) -> Response {
-    let form = fields(&body);
-    set(&s, field(&form, "username").unwrap_or_default(), true).await
+/// Back to the page, which shows who is banned now, or why it could not be done.
+fn settled(result: anyhow::Result<bool>) -> Result<Redirect, Response> {
+    match result {
+        Ok(_) => Ok(Bans::at().redirect()),
+        Err(e) => Err(failed(&e)),
+    }
 }
 
 pub(in crate::web) async fn unban(
     State(s): State<UiState>,
-    Query(p): Query<PeerQuery>,
-) -> Response {
-    set(&s, &p.username, false).await
+    Unban { username }: Unban,
+) -> Result<Redirect, Response> {
+    settled(set_ban(&s.app, &username, false).await)
 }
 
-#[derive(serde::Deserialize)]
-pub(in crate::web) struct PatternQuery {
-    pattern: String,
-}
-
-async fn set_pattern(s: &UiState, pattern: &str, banned: bool) -> Response {
-    if let Err(e) = crate::social::bans::set_ban_pattern(&s.app, pattern, banned).await {
-        return failed(&e);
-    }
-    let said = if banned {
-        format!("Banning names matching {}", pattern.trim())
-    } else {
-        format!("Removed {}", pattern.trim())
-    };
-    askama_datastar::events([
-        List::of(&s.app).await.draw().patch().into(),
-        kit::Flash::ok(&said).patch().into(),
-        signals(serde_json::json!({ "_banpattern": "" })),
-    ])
-}
-
-pub(in crate::web) async fn ban_pattern(
+pub(in crate::web) async fn ban_matching(
     State(s): State<UiState>,
-    body: axum::body::Bytes,
-) -> Response {
-    let form = fields(&body);
-    set_pattern(&s, field(&form, "pattern").unwrap_or_default(), true).await
+    BanMatching { pattern }: BanMatching,
+) -> Result<Redirect, Response> {
+    settled(set_ban_pattern(&s.app, &pattern, true).await)
 }
 
-pub(in crate::web) async fn unban_pattern(
+pub(in crate::web) async fn unban_matching(
     State(s): State<UiState>,
-    Query(p): Query<PatternQuery>,
-) -> Response {
-    set_pattern(&s, &p.pattern, false).await
+    UnbanMatching { pattern }: UnbanMatching,
+) -> Result<Redirect, Response> {
+    settled(set_ban_pattern(&s.app, &pattern, false).await)
 }

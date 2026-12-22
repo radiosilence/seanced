@@ -1,54 +1,62 @@
 //! The Uploads tab: who is taking what from us now, then what has been sent.
 
-use askama::Template;
-use askama_datastar::Html;
-use axum::extract::{Query, State};
-use axum::response::Response;
+use askamastar::{Address as _, Back, Changes, Page, get, post, view};
+use axum::extract::State;
+use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::RawStr;
 
-use super::{Body, Page, Tab, View};
+use super::Tab;
 use crate::App;
 use crate::jobs::views::Transfer;
-use crate::web::{Draw, MOST, UiState, place_url};
+use crate::live::Topic;
+use crate::web::layout::{Frame, changes};
+use crate::web::{MOST, PAGE, UiState};
 
-pub(in crate::web) struct Uploads;
-
-#[derive(Template)]
-#[template(path = "uploads/page.html")]
-struct UploadsPage {
-    peers: Html,
-    history: Html,
+#[get("/uploads")]
+pub(in crate::web) struct Uploads {
+    /// The words narrowing the history.
     filter: String,
+    /// How much of the history is shown.
+    #[default(PAGE)]
+    shown: i64,
 }
 
-/// The Uploads address: the words narrowing the history.
-#[derive(serde::Deserialize, Default)]
-pub(in crate::web) struct UploadsQuery {
-    #[serde(default)]
-    pub(in crate::web) filter: String,
+/// Stops one upload.
+#[post("/uploads/cancel")]
+pub(in crate::web) struct Cancel {
+    username: String,
+    filename: String,
+}
+
+#[view("uploads/page.html")]
+pub(in crate::web) struct UploadsView {
+    frame: Frame,
+    at: Uploads,
+    peers: Peers,
+    history: History,
 }
 
 impl Page for Uploads {
-    const TAB: Tab = Tab::Uploads;
-    const STREAM: &'static str = "/stream/uploads";
-    type Args = View<UploadsQuery>;
+    type Cx = State<UiState>;
+    type View = UploadsView;
 
-    async fn body(s: &UiState, View(q): View<UploadsQuery>) -> anyhow::Result<Body> {
-        Ok(Body::of(&UploadsPage {
-            peers: Peers::now(&s.app).draw(),
-            history: History::newest(&s.app, crate::web::PAGE, &q.filter)
-                .await
-                .draw(),
-            filter: q.filter.trim().to_string(),
-        }))
+    async fn load(&self, s: &State<UiState>) -> Result<UploadsView> {
+        Ok(UploadsView {
+            frame: Frame::of(&s.app, Tab::Uploads).await,
+            at: self.clone(),
+            peers: Peers::now(&s.app),
+            history: History::newest(&s.app, self.shown, &self.filter).await,
+        })
+    }
+
+    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
+        Some(changes(s, &[Topic::Uploads]))
     }
 }
 
 /// Who is taking what from us, grouped by person: the fastest first.
-#[derive(Template)]
-#[template(path = "uploads/peers.html")]
-pub(in crate::web) struct Peers {
+struct Peers {
     peers: Vec<Peer>,
     sending: usize,
     queued: usize,
@@ -83,7 +91,7 @@ impl Peers {
         }
     }
 
-    pub(in crate::web) fn now(app: &App) -> Self {
+    fn now(app: &App) -> Self {
         let mut view = Self {
             peers: Vec::new(),
             sending: 0,
@@ -131,12 +139,6 @@ impl Peers {
     fn leaf<'a>(&self, name: &'a str) -> &'a str {
         crate::web::leaf(name)
     }
-    fn cancel(&self, t: &Transfer) -> String {
-        place_url(
-            "/uploads/cancel",
-            &[("username", &t.username), ("filename", &t.filename)],
-        )
-    }
     /// What has gone, moved on from this reading until the next.
     fn transfer(&self, t: &Transfer) -> kit::Transfer<'static> {
         kit::Transfer::new(t.bytes, t.size)
@@ -154,23 +156,19 @@ impl Peers {
 }
 
 /// What has been sent, and the day's and week's totals.
-#[derive(Template)]
-#[template(path = "uploads/history.html")]
-pub(in crate::web) struct History {
+struct History {
     history: Vec<crate::db::UploadRow>,
     /// Older history exists beyond that shown.
     more: bool,
     /// Completed uploads today and this week: (files, bytes).
     today: (i64, i64),
     week: (i64, i64),
-    /// The words the history is narrowed to.
-    filter: String,
 }
 
 impl History {
     /// The newest `shown` uploads finished whose peer or file holds every
     /// word of `filter`.
-    pub(in crate::web) async fn newest(app: &App, shown: i64, filter: &str) -> Self {
+    async fn newest(app: &App, shown: i64, filter: &str) -> Self {
         let filter = filter.trim();
         let now = chrono::Utc::now();
         let midnight = now
@@ -194,7 +192,6 @@ impl History {
             more,
             today,
             week,
-            filter: filter.to_string(),
         }
     }
 
@@ -221,24 +218,15 @@ impl History {
     fn leaf<'a>(&self, name: &'a str) -> &'a str {
         crate::web::leaf(name)
     }
-    fn page(&self) -> i64 {
-        crate::web::PAGE
-    }
 }
 
-#[derive(serde::Deserialize)]
-pub(in crate::web) struct UploadQuery {
-    username: String,
-    filename: String,
-}
-
-/// One upload stopped; the stream draws it gone.
 pub(in crate::web) async fn cancel(
     State(s): State<UiState>,
-    Query(q): Query<UploadQuery>,
-) -> Response {
+    back: Back,
+    Cancel { username, filename }: Cancel,
+) -> Redirect {
     if let Some(e) = s.app.session.engine() {
-        e.cancel_upload(&q.username, &RawStr::from(q.filename));
+        e.cancel_upload(&username, &RawStr::from(filename));
     }
-    askama_datastar::events([kit::Flash::region().patch().into()])
+    back.or(&Uploads::at())
 }

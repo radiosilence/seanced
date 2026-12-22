@@ -30,7 +30,6 @@ use super::page::Tab;
 use super::{Draw, UiState};
 use crate::live::{Seen, TOPICS, Topic};
 
-pub(super) mod activity;
 pub(super) mod browse;
 pub(super) mod chat;
 pub(super) mod downloads;
@@ -38,7 +37,6 @@ pub(super) mod job;
 pub(super) mod library;
 pub(super) mod profile;
 pub(super) mod search;
-pub(super) mod uploads;
 
 /// A page's live stream.
 pub(super) trait Live: Sized + Send + 'static {
@@ -95,31 +93,6 @@ impl Handover {
         }
         self.sent = Some(now.clone());
         After::Send(now.clone())
-    }
-}
-
-/// A page with nothing live of its own: the status line and nav alone.
-pub(super) struct Quiet<const TAB: u8>;
-
-/// The tab a [`Quiet`] stream serves, by its place in [`Tab::ALL`].
-pub(super) const fn tab(t: Tab) -> u8 {
-    let mut i = 0;
-    while i < Tab::ALL.len() {
-        if Tab::ALL[i] as u8 == t as u8 {
-            return i as u8;
-        }
-        i += 1;
-    }
-    0
-}
-
-impl<const TAB: u8> Live for Quiet<TAB> {
-    const TAB: Tab = Tab::ALL[TAB as usize];
-    async fn open(_: &UiState, _: Shown) -> Self {
-        Self
-    }
-    async fn draw(&mut self, _: &UiState, _: &Changed) -> Vec<Event> {
-        Vec::new()
     }
 }
 

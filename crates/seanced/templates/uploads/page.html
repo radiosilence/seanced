@@ -1,14 +1,44 @@
+{% extends "frame.html" %}
+{% block main %}
 <div class="grid min-w-0 gap-6 *:min-w-0">
-  {{ peers }}
+  <div id="uploads-peers">
+    <p class="text-meta text-muted">{{ peers.sending }} sending · {{ peers.queued }} queued · {{ peers.sent }} sent recently · sharing {{ peers.shared }} files</p>
+    {% if peers.peers.is_empty() %}{{ kit::Empty::new("Nobody is taking anything from you right now.") }}{% endif %}
+    <div class="grid gap-3">
+      {% for p in peers.peers %}
+        {%
+            filter kit::wrap(
+                kit::Card::new(p.username.as_str())
+                    .href(crate::web::profile_href(p.username))
+                    .trailing(peers.speed(p))
+                    .about(peers.about(p)),
+            )
+        %}
+          <ul class="mt-2">
+            {% for t in p.files %}
+              <li class="flex min-w-0 items-center gap-2 py-1">
+                <span class="min-w-0 flex-auto truncate" title="{{ t.filename }}">{{ peers.leaf(t.filename) }}</span>
+                <span class="flex-none text-meta text-muted">{{ peers.label(t) }}</span>
+                <form{{ Cancel::at().form() }} class="flex-none">{{ kit::Input::hidden(Cancel::USERNAME, t.username) }}{{ kit::Input::hidden(Cancel::FILENAME, t.filename) }}{{ kit::Button::quiet("Cancel").submit() }}</form>
+              </li>
+              {% if t.state == "transferring" %}<li class="pb-1">{{ peers.transfer(t) }}</li>{% endif %}
+            {% endfor %}
+          </ul>
+          <div class="mt-2.5 flex flex-wrap items-center gap-2">
+            <span class="flex-1 max-sm:hidden"></span>
+            {{ crate::web::peer::ban_button(p.username, false) }}
+          </div>
+        {% endfilter %}
+      {% endfor %}
+    </div>
+  </div>
   <section class="min-w-0">
     <h2 class="section-title">History</h2>
-    {#- Outside the region the stream sends again, so a redraw never undoes what is being typed. -#}
-    {% let narrow = kit::Form::get("/uploads").live() %}
-    <form {{ narrow.attrs() }} class="mt-2 flex">
+    <form{{ at.live_form() }} class="mt-2 flex">
       {{
           kit::FilterField::new(
-              kit::Input::search("filter")
-                  .value(filter)
+              kit::Input::search(Uploads::FILTER)
+                  .value(at.filter.as_str())
                   .label("Filter by file or peer")
                   .placeholder("Filter by file or peer")
                   .autocomplete("off"),
@@ -17,6 +47,19 @@
           .class("flex-auto")
       }}
     </form>
-    {{ history }}
+    <div id="uploads-history">
+      <p class="text-meta text-muted">Today {{ history.files(history.today.0) }} · {{ history.bytes(history.today.1) }} · this week {{ history.files(history.week.0) }} · {{ history.bytes(history.week.1) }}</p>
+      {% if history.history.is_empty() %}{% if at.filter.trim().is_empty() %}{{ kit::Empty::new("Nothing uploaded yet.").compact() }}{% else %}{{ kit::Empty::new("Nothing uploaded by that name.").compact() }}{% endif %}{% endif %}
+      <ul class="mt-2">
+        {% for h in history.history %}
+          <li class="flex min-w-0 items-center gap-2 py-1">
+            <span class="min-w-0 flex-auto truncate" title="{{ h.filename }}">{{ history.leaf(h.filename) }}</span>
+            <span class="flex-none text-meta text-muted"><a href="{{ crate::web::profile_href(h.username) }}">{{ h.username }}</a> · {% if h.state == "completed" %}{{ history.bytes(h.size) }}{% else %}{{ history.bytes(h.bytes) }} of {{ history.bytes(h.size) }}{% endif %}{% if !history.rate(h).is_empty() %} · {{ history.rate(h) }}{% endif %} · {{ history.ago(h) }}{% if h.state != "completed" %} · {{ h.state }}{% endif %}</span>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if history.more %}<a{{ at.shown(at.shown + crate::web::PAGE).more() }}>Show more</a>{% endif %}
+    </div>
   </section>
 </div>
+{% endblock %}

@@ -231,7 +231,7 @@ dependencies = [
 [[package]]
 name = "askamastar"
 version = "0.1.0"
-source = "git+https://github.com/radiosilence/askamastar?branch=seanced#80e7b36840177a1f724fa5669af23e91b07007fc"
+source = "git+https://github.com/radiosilence/askamastar?branch=seanced#2f3a0129a42c3fb2bfbb417a2ce348d9f58a9f15"
 dependencies = [
  "askama",
  "askama_datastar",
@@ -250,7 +250,7 @@ dependencies = [
 [[package]]
 name = "askamastar-macros"
 version = "0.1.0"
-source = "git+https://github.com/radiosilence/askamastar?branch=seanced#80e7b36840177a1f724fa5669af23e91b07007fc"
+source = "git+https://github.com/radiosilence/askamastar?branch=seanced#2f3a0129a42c3fb2bfbb417a2ce348d9f58a9f15"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3149,7 +3149,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "969cde0349344dbbf58b5f9badbfb8f806db13969364eb8007c057ef687007d9"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.22.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",

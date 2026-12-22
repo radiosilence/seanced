@@ -62,8 +62,8 @@ the tab (`page/downloads/job.rs`).
 
 The pages are moving to [askamastar](https://github.com/radiosilence/askamastar)
 one at a time ([#399](https://github.com/radiosilence/seanced/issues/399)).
-Triage, Wishlist and Settings are on it; the sections after this one describe
-the others. A link between the two kinds loads whole, and both share the status
+Uploads, Activity, Wishlist, Bans, Settings and Triage are on it; the sections
+after this one describe the others. A link between the two kinds loads whole, and both share the status
 line, the nav and the session layer.
 
 On askamastar a page's address is a struct (`#[get("/wishlist")]`), `load` reads
@@ -84,6 +84,12 @@ that the POST came from this site, so it is merged outside
 announces it: a write to a table `live::of_table` lists, a `live::note` for a
 table SQLite does not report, or the engine's `changed`.
 
+An open page runs its `load` at every change, up to four times a second while
+anything downloads, so `load` reads from memory or an index. A page takes under
+half a millisecond, or two for triage's two thousand rows. What costs more is
+kept by what owns it, as `Activity::week` keeps the week's totals for a minute.
+`web::cost::page_load_cost` measures each page.
+
 What askamastar cannot express is fixed there, on its `seanced` branch, which
 `Cargo.toml` follows and `Cargo.lock` pins.
 
@@ -93,8 +99,7 @@ What askamastar cannot express is fixed there, on its `seanced` branch, which
 
 - **Pages**: `GET /<tab>` to `page::serve::<Tab>`.
 - **Streams**: `GET /stream/<tab>` to `stream::serve::<Live>`. Every page has
-  one, since every page shows the status line and nav; a page with nothing of
-  its own live uses `stream::Quiet`.
+  one, since every page shows the status line and nav.
 - **Actions**: everything a page posts to or reads in place, each a handler in
   its page's module.
 
@@ -106,13 +111,11 @@ is refused, which stops cross-site forgery) and the session layer.
 Every page implements `page::Page`:
 
 ```rust
-impl Page for Bans {
-    const TAB: Tab = Tab::Bans;                   // the nav entry it is shown under
-    const STREAM: &'static str = "/stream/bans";  // the stream it holds open
-    type Args = ();                               // what it reads from the request
-    async fn body(s: &UiState, (): ()) -> anyhow::Result<Body> {
-        Ok(Body::of(&BansPage { list: List::of(&s.app).await.draw() }))
-    }
+impl Page for ProfilePage {
+    const TAB: Tab = Tab::Profile;                   // the nav entry it is shown under
+    const STREAM: &'static str = "/stream/profile";  // the stream it holds open
+    type Args = View<ProfileQuery>;                  // what it reads from the request
+    async fn body(s: &UiState, View(q): View<ProfileQuery>) -> anyhow::Result<Body> { … }
 }
 ```
 
@@ -143,8 +146,8 @@ a shared link, back and forward all draw exactly what the address names.
 Every live stream implements `stream::Live`:
 
 ```rust
-impl Live for Uploads {
-    const TAB: Tab = Tab::Uploads;
+impl Live for Profile {
+    const TAB: Tab = Tab::Profile;
     async fn open(s: &UiState, shown: Shown) -> Self { … }       // from the page's signals
     async fn draw(&mut self, s: &UiState, c: &Changed) -> Vec<Event> { … }
     fn wakes(&self) -> Option<BoxStream<'static, ()>> { … }  // optional: changes of its own
@@ -162,8 +165,7 @@ sends a region only when it differs from what was last sent. The kit names a
 control's busy signal by what the control is, so a region drawn twice from one
 state is the same markup. Relative times are `kit::Time`, which the browser
 keeps current, so the minute redraws only what is counted over a window of
-time: the hour's search budget, the activity feed's hour and week, the day's
-and week's uploads, and the search tabs (a tab's age in its title, and
+time: the hour's search budget and the search tabs (a tab's age in its title, and
 whether it is stale).
 
 A page opens its stream through `askama_datastar::reopen_on`, which opens it
@@ -212,10 +214,8 @@ An action changes something and answers with as little as it can:
   it from beside the region so no flash replaces the handlers.
 - When the page's stream draws what changed, the action answers with a flash
   or nothing, and closes the page's question (`kit::Confirm::close`) if one
-  was asked. The change arriving is the confirmation. Downloads, search tabs,
-  chat and uploads work this way.
-- When nothing streams the region (bans), the action answers with
-  the region it changed.
+  was asked. The change arriving is the confirmation. Downloads, search tabs
+  and chat work this way.
 - When the action moves the page (opening a conversation, leaving a room), it
   answers with the page it leads to (`page::shown`).
 - A region the server filled that the person closes (a preview, an edit form)
@@ -254,9 +254,6 @@ where the server sends a region again, declared once in its template:
 | Downloads | `jobs-live`, `jobs-settled`, each card's `job-<id>`, a card disclosure's own id |
 | Job | `job` |
 | Search | `search-tabs`, `results`, each result's `r-<id>` and its peer status `peer-<id>` |
-| Uploads | `uploads-peers`, `uploads-history` |
-| Activity | `activity-feed`, `activity-trends` |
-| Bans | `bans` |
 | Library | `library`, `lib-rows`, `lib-more`, `lib-run`, `lib-run-head`, `lib-run-rows`, `lib-preview`, each open album's slot and its `-artinfo`, `-retag`, `-edit`, `-preview` |
 | Browse, Profile | `browse`, `profile` |
 | Chat | `chat`, `lines`, `rooms` |

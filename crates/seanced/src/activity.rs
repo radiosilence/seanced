@@ -13,7 +13,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use chrono::{DateTime, Timelike, Utc};
@@ -126,6 +126,8 @@ pub struct Activity {
     ended: parking_lot::Mutex<Vec<Hour>>,
     /// Rows kept this minute per user: the minute, and how many.
     kept: parking_lot::Mutex<HashMap<String, (i64, u32)>>,
+    /// The week's trends, and when they were worked out.
+    week: tokio::sync::Mutex<Option<(Instant, Arc<Trends>)>>,
 }
 
 /// A search's words as they are counted: lower case, letters and digits
@@ -209,6 +211,7 @@ impl Activity {
             pending: Default::default(),
             ended: Default::default(),
             kept: Default::default(),
+            week: Default::default(),
         })
     }
 
@@ -510,6 +513,20 @@ impl Activity {
                 }
             })
             .await?)
+    }
+
+    /// The last week's trends, at most a minute old. An open page reads them
+    /// at every event, and they sum thousands of rows.
+    pub async fn week(&self) -> Result<Arc<Trends>> {
+        let mut week = self.week.lock().await;
+        if let Some((at, trends)) = &*week
+            && at.elapsed() < Duration::from_secs(60)
+        {
+            return Ok(trends.clone());
+        }
+        let trends = Arc::new(self.trends(7).await?);
+        *week = Some((Instant::now(), trends.clone()));
+        Ok(trends)
     }
 
     /// What people have been after over the last `days`, the hour in hand

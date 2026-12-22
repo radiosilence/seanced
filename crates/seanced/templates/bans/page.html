@@ -1,8 +1,10 @@
+{% extends "frame.html" %}
+{% block main %}
 <div class="grid min-w-0 gap-3 *:min-w-0">
   {#- Banning asks first, once the name is filled; the question's yes posts the form. -#}
   <form id="ban" class="flex flex-wrap items-center gap-2">
     {{
-        kit::Input::text("username")
+        kit::Input::text(Ban::USERNAME)
             .label("Username to ban")
             .placeholder("Username")
             .autocomplete("off")
@@ -14,26 +16,43 @@
     {{
         kit::Button::primary("Ban")
             .class("flex-auto")
-            .post("/bans/add")
+            .post(Ban::at().to_string())
             .sends("ban")
             .confirm("Ban this user?", "Ban")
             .detail("They will get nothing more from you.")
     }}
   </form>
-  {% let pattern = kit::Form::post("/bans/patterns/add") %}
-  <form {{ pattern.attrs() }} class="flex flex-wrap items-center gap-2">
+  <form{{ BanMatching::at().form() }} class="flex flex-wrap items-center gap-2">
     {{
-        kit::Input::text("pattern")
+        kit::Input::text(BanMatching::PATTERN)
             .label("Pattern to ban")
             .placeholder("^bot\\d+$")
             .autocomplete("off")
             .attr("autocapitalize", "off")
             .attr("spellcheck", "false")
             .required()
-            .bind("_banpattern")
             .class("flex-[1_1_12em]")
     }}
-    {{ pattern.submit(kit::Button::bordered("Ban matching names")) }}
+    {{ kit::Button::bordered("Ban matching names").submit() }}
   </form>
-  {{ list }}
+  <div id="bans">
+    {% match list.error %}{% when Some with (e) %}{{ kit::Notice::bad(e) }}{% when None %}
+        <p class="text-meta text-muted">A banned user gets no uploads, browsing or search results from you.</p>
+        {% if list.bans.is_empty() %}{{ kit::Empty::new("Nobody is banned.") }}{% endif %}
+        <ul class="rows">
+          {% for b in list.bans %}
+            <li><a class="min-w-0 flex-[1_1_60%] truncate" href="{{ crate::web::profile_href(b) }}">{{ b }}</a><form{{ Unban::at().form() }}>{{ kit::Input::hidden(Unban::USERNAME, b) }}{{ kit::Button::bordered("Unban").submit() }}</form></li>
+          {% endfor %}
+        </ul>
+        <h2 class="section-title">Patterns</h2>
+        <p class="text-meta text-muted">Bans everyone whose name matches a regular expression, case ignored. A pattern matches anywhere in a name unless anchored, as in <code>^bot\d+$</code>.</p>
+        {% if list.patterns.is_empty() %}{{ kit::Empty::new("No patterns.") }}{% endif %}
+        <ul class="rows">
+          {% for p in list.patterns %}
+            <li><code class="min-w-0 flex-[1_1_60%] truncate">{{ p.pattern }}</code>{% if p.configured %}<span class="text-meta text-muted">set in BAN_PATTERNS</span>{% else %}<form{{ UnbanMatching::at().form() }}>{{ kit::Input::hidden(UnbanMatching::PATTERN, p.pattern) }}{{ kit::Button::bordered("Remove").submit() }}</form>{% endif %}</li>
+          {% endfor %}
+        </ul>
+    {% endmatch %}
+  </div>
 </div>
+{% endblock %}

@@ -32,7 +32,7 @@
     </main>
     {#- What the browser fills and the server does not know: a question being asked, what was last said, and the clock the
         page was loaded by. -#}
-    <div id="kept"{{ askamastar::keep() }}{{ kit::server_clock() }}>
+    <div{{ askamastar::keep("kept") }}{{ kit::server_clock() }}>
       {{ kit::Confirm::new("Cancel") }}
       {{
           kit::Flash::region()

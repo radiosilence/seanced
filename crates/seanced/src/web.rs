@@ -95,14 +95,11 @@ fn routes(state: UiState) -> Router {
         profile::ProfilePage, search, search::Search, settings, settings::Settings, triage::Triage,
         uploads, uploads::Uploads, wishlist, wishlist::Wishlist,
     };
-    use stream::{Quiet, tab};
 
     let pages = Router::new()
         .route("/", get(page::serve::<Downloads>))
         .route("/jobs/{id}", get(page::serve::<Job>))
         .route("/search", get(page::serve::<Search>))
-        .route("/uploads", get(page::serve::<Uploads>))
-        .route("/activity", get(page::serve::<Activity>))
         .route("/library", get(page::serve::<Library>))
         .route("/browse", get(page::serve::<Browse>))
         .route("/chat", get(page::serve::<Chat>))
@@ -112,7 +109,9 @@ fn routes(state: UiState) -> Router {
                 .post(profile::save)
                 .layer(DefaultBodyLimit::max(profile::MAX_UPLOAD)),
         )
-        .route("/bans", get(page::serve::<Bans>))
+        .page::<Uploads>()
+        .page::<Activity>()
+        .page::<Bans>()
         .page::<Settings>()
         .page::<Triage>()
         .page::<Wishlist>();
@@ -127,14 +126,6 @@ fn routes(state: UiState) -> Router {
             get(stream::serve::<stream::search::Search>),
         )
         .route(
-            "/stream/uploads",
-            get(stream::serve::<stream::uploads::Uploads>),
-        )
-        .route(
-            "/stream/activity",
-            get(stream::serve::<stream::activity::Activity>),
-        )
-        .route(
             "/stream/library",
             get(stream::serve::<stream::library::Library>),
         )
@@ -146,10 +137,6 @@ fn routes(state: UiState) -> Router {
         .route(
             "/stream/profile",
             get(stream::serve::<stream::profile::Profile>),
-        )
-        .route(
-            "/stream/bans",
-            get(stream::serve::<Quiet<{ tab(page::Tab::Bans) }>>),
         );
     let actions = Router::new()
         // The status line and every page's peers.
@@ -176,8 +163,6 @@ fn routes(state: UiState) -> Router {
             get(downloads::pick).post(downloads::pick_files),
         )
         .route("/jobs/{id}/compare/{release}", get(downloads::compare))
-        // Uploads
-        .route("/uploads/cancel", post(uploads::cancel))
         // Library
         .route("/library/more", post(library::more))
         .route("/library/album", get(library::album))
@@ -216,13 +201,15 @@ fn routes(state: UiState) -> Router {
         // Profile
         .route("/profile/picture", get(profile::picture))
         // Bans
-        .route("/bans/add", post(bans::ban))
-        .route("/bans/remove", post(bans::unban))
-        .route("/bans/patterns/add", post(bans::ban_pattern))
-        .route("/bans/patterns/remove", post(bans::unban_pattern));
+;
     // Each checks where a POST came from itself, and works without scripts, so the layer that wants Datastar's header is
     // not for them.
     let typed = Router::new()
+        .handle(uploads::cancel)
+        .handle(bans::ban)
+        .handle(bans::unban)
+        .handle(bans::ban_matching)
+        .handle(bans::unban_matching)
         .handle(wishlist::add)
         .handle(wishlist::remove)
         .handle(settings::slots)
