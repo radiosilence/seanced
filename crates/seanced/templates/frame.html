@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    {{ kit::Head::new(frame.css()) }}
+    {{ askamastar::head() }}
+    {{ frame.title() }}
+    {% let icons = frame.icons() %}
+    <link rel="icon" href="{{ icons[0] }}" sizes="32x32">
+    <link rel="icon" href="{{ icons[1] }}" sizes="192x192">
+    <link rel="apple-touch-icon" href="{{ icons[2] }}">
+  </head>
+  {#- `data-reopen-url` is how the kit's flash tells a stream, whose failures it leaves to mend themselves, from a request
+      somebody made. -#}
+  <body{{ askamastar::body() }} data-reopen-url="/">
+    {{ kit::SkipLink::new("Skip to content", "main") }}
+    {%
+        filter kit::wrap(
+            kit::TopBar::new("séanced", "/")
+                .home_label("séanced: downloads")
+                .release(kit::Release::new(
+                    "séanced",
+                    frame.version(),
+                    "https://github.com/radiosilence/seanced",
+                )),
+        )
+    %}{{ frame.status() }}{{ frame.nav() }}{% endfilter %}
+    <main
+      id="main"
+      class="mx-auto grid max-w-[1100px] grid-cols-[minmax(0,1fr)] gap-6 p-4 max-sm:gap-4 max-sm:p-3"
+    >
+      {% block main %}{% endblock %}
+    </main>
+    {#- What the browser fills and the server does not know: a question being asked, what was last said, and the clock the
+        page was loaded by. An error is taken down as the next thing asked for is sent, which may well answer it. -#}
+    <div{{ askamastar::keep("kept") }}{{ kit::server_clock() }}
+      data-on:datastar-fetch__document="evt.detail.type == 'started' && !evt.detail.el?.dataset?.reopenUrl && el.querySelector('.toast.bad')?.remove()">
+      {{ kit::Confirm::new("Cancel") }}
+      <div id="download-confirm"></div>
+      {{
+          kit::Flash::region()
+              .failed("That did not work. Try again.")
+              .unreachable("The server could not be reached.")
+              .sign_in("/auth/login")
+      }}
+    </div>
+  </body>
+</html>

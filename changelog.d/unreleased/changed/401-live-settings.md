@@ -1,0 +1,1 @@
+- **Settings stays current.** Speed limits, upload slots, interests and the shared file count update on an open page when they change elsewhere, and the forms on Settings and Wishlist work without scripts.

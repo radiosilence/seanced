@@ -7,19 +7,21 @@ use std::sync::Arc;
 
 use askama::Template;
 use askama_datastar::ElementPatchMode;
+use askamastar::{get, post};
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt as _;
 use koan_kit_web as kit;
 
-use super::{AlbumQuery, Dup, Filter, Row, key, rel, selection, slot_in, slot_of, stashed};
+use super::{Dismiss, Dup, Part, Row, key, rel, selection, slot_in, slot_of, stashed};
 use crate::art::{ArtRemoved, ArtSet, Image, Target};
-use crate::library::{CreditWrite, LibraryAlbum, Preview, TagEdits, by_path};
+use crate::library::{CreditWrite, LibraryAlbum, Preview as Refiled, TagEdits, by_path};
 use crate::web::{Draw, UiState, failed, field, fields, insert};
 
 /// What can be done to the albums ticked in the list.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub(in crate::web) enum Action {
     Refile,
     Credit,
@@ -350,11 +352,8 @@ impl Lyric {
 #[template(path = "library/plan.html")]
 struct PlanView<'a> {
     action: Action,
-    filter: &'a Filter,
     /// Where it is drawn: `lib`, or an album's slot.
     slot: &'a str,
-    /// Every album the filter admits was selected.
-    all: bool,
     selected: usize,
     shown: usize,
     /// The separator credits are split on, carried to applying.
@@ -461,7 +460,7 @@ async fn plan_one(
     let result: anyhow::Result<()> = async {
         match action {
             Action::Refile => match library.preview(&by_path([path.as_str()])).await? {
-                Some(Preview::Moves(moves)) => {
+                Some(Refiled::Moves(moves)) => {
                     let dirs: std::collections::HashSet<_> =
                         moves.iter().map(|(_, to)| to.parent()).collect();
                     let one_dir = dirs.len() == 1;
@@ -487,13 +486,13 @@ async fn plan_one(
                     p.applicable = true;
                     p.ticked = true;
                 }
-                Some(Preview::Refused(why)) => {
+                Some(Refiled::Refused(why)) => {
                     p.note = Some(format!(
                         "Left where it is: {}",
                         why.replace(&format!("{root}/"), "")
                     ))
                 }
-                Some(Preview::InPlace) => p.note = Some("Already where the rules file it.".into()),
+                Some(Refiled::InPlace) => p.note = Some("Already where the rules file it.".into()),
                 None => p.note = Some("No longer in the library.".into()),
             },
             Action::Credit => {
@@ -597,7 +596,7 @@ async fn plan_one(
                 };
                 let plan = library.edit_plan(&path, tracks, edits).await?;
                 let moves: HashMap<_, _> = match &plan.refile {
-                    Preview::Moves(m) => m.iter().cloned().collect(),
+                    Refiled::Moves(m) => m.iter().cloned().collect(),
                     _ => HashMap::new(),
                 };
                 let files: Vec<FileChanges> = plan
@@ -611,7 +610,7 @@ async fn plan_one(
                 p.applicable = files.iter().any(|f| !f.changes.is_empty());
                 p.ticked = p.applicable;
                 p.note = match &plan.refile {
-                    Preview::Refused(why) => Some(format!(
+                    Refiled::Refused(why) => Some(format!(
                         "The tags change, but the album stays where it is: {}",
                         why.replace(&format!("{root}/"), "")
                     )),
@@ -714,19 +713,22 @@ async fn plan_one(
     p
 }
 
-/// Work out what an action would do to each selected album, streaming each
+/// Works out what an action would do to each selected album, streaming each
 /// into the preview as it is known. Nothing is changed; the preview ends
 /// with the button that applies it.
+#[post("/library/preview/{action}")]
+pub(in crate::web) struct Preview {
+    action: Action,
+}
+
 pub(in crate::web) async fn preview(
+    Preview { action }: Preview,
     State(s): State<UiState>,
-    Path(action): Path<String>,
     body: Bytes,
 ) -> Response {
-    let Some(action) =
-        Action::parse(&action).filter(|a| !matches!(a, Action::Convert | Action::Doubles))
-    else {
+    if matches!(action, Action::Convert | Action::Doubles) {
         return failed(&anyhow::anyhow!("no such action"));
-    };
+    }
     previewed(s, action, fields(&body)).await
 }
 
@@ -735,7 +737,7 @@ pub(in crate::web) async fn previewed(
     action: Action,
     form: Vec<(String, String)>,
 ) -> Response {
-    let (filter, rows) = match selection(&s, &form).await {
+    let rows = match selection(&s, &form).await {
         Ok(r) => r,
         Err(e) => return failed(&e),
     };
@@ -748,12 +750,11 @@ pub(in crate::web) async fn previewed(
         Err(e) => return failed(&e),
     };
     let slot = slot_in(&form);
-    let all = field(&form, "all").is_some();
     askama_datastar::stream(async_stream::stream! {
         let selected = rows.len();
         let shown = action.cap().map_or(selected, |c| selected.min(c));
         let split = field(&form, "split").unwrap_or_default().trim().to_string();
-        let shell = PlanView { action, filter: &filter, slot: &slot, all, selected, shown, split: &split };
+        let shell = PlanView { action, slot: &slot, selected, shown, split: &split };
         yield shell.draw().patch().into();
         let known = if matches!(action, Action::Credit | Action::Enrich) {
             match s.app.library.known_artists().await {
@@ -841,10 +842,7 @@ struct ApplyRow<'a> {
 
 impl ApplyRow<'_> {
     fn dismiss(&self) -> String {
-        crate::web::place_url(
-            "/library/dismiss",
-            &[("slot", self.slot), ("part", "preview")],
-        )
+        Dismiss::at(self.slot, Part::Preview).to_string()
     }
 }
 
@@ -1232,7 +1230,6 @@ async fn ask(
 struct EditView<'a> {
     path: &'a str,
     slot: String,
-    filter: &'a Filter,
     tracks: Vec<sift::meta::Track>,
 }
 
@@ -1295,24 +1292,25 @@ impl EditView<'_> {
         t.path.to_string_lossy().into_owned()
     }
     fn dismiss(&self) -> String {
-        crate::web::place_url(
-            "/library/dismiss",
-            &[("slot", self.slot.as_str()), ("part", "edit")],
-        )
+        Dismiss::at(&self.slot, Part::Edit).to_string()
     }
 }
 
 /// The album's tags as a form: album-wide fields, then each file's own.
+#[get("/library/album/edit")]
+pub(in crate::web) struct EditForm {
+    path: String,
+}
+
 pub(in crate::web) async fn edit_form(
     State(s): State<UiState>,
-    Query(AlbumQuery { filter, path }): Query<AlbumQuery>,
+    EditForm { path }: EditForm,
 ) -> Response {
     match s.app.library.tracks(&path).await {
         Ok(tracks) => crate::web::one(
             EditView {
                 slot: slot_of(&path),
                 path: &path,
-                filter: &filter,
                 tracks,
             }
             .draw(),
@@ -1324,11 +1322,13 @@ pub(in crate::web) async fn edit_form(
 #[derive(Template)]
 #[template(path = "library/batch.html")]
 struct BatchView<'a> {
-    filter: &'a Filter,
     rows: &'a [Row],
 }
 
 impl BatchView<'_> {
+    fn dismiss(&self) -> String {
+        Dismiss::at("lib", Part::Preview).to_string()
+    }
     fn fields(&self) -> Vec<(&'static str, &'static str)> {
         batch_fields().collect()
     }
@@ -1348,19 +1348,20 @@ impl BatchView<'_> {
 }
 
 /// Album-wide fields for the albums ticked in the list, set on all of them.
-pub(in crate::web) async fn batch_form(State(s): State<UiState>, body: Bytes) -> Response {
-    let (filter, rows) = match selection(&s, &fields(&body)).await {
+#[post("/library/edit")]
+pub(in crate::web) struct BatchForm {}
+
+pub(in crate::web) async fn batch_form(
+    _: BatchForm,
+    State(s): State<UiState>,
+    body: Bytes,
+) -> Response {
+    let rows = match selection(&s, &fields(&body)).await {
         Ok(r) => r,
         Err(e) => return failed(&e),
     };
     if rows.is_empty() {
         return failed(&anyhow::anyhow!("nothing selected"));
     }
-    crate::web::one(
-        BatchView {
-            filter: &filter,
-            rows: &rows,
-        }
-        .draw(),
-    )
+    crate::web::one(BatchView { rows: &rows }.draw())
 }

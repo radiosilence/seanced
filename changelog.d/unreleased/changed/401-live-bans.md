@@ -1,0 +1,1 @@
+- **Bans, Uploads and Activity stay current.** A ban or a pattern set in another window, through GraphQL or by MCP shows on an open Bans page. Changing the period on Triage no longer loads the page whole, and the upload history goes on as its end comes into view.

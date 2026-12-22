@@ -22,9 +22,7 @@
               .none("Tick an album to apply this to."),
       )
   %}
-    {% include "library/filter.html" %}
     {{ kit::Input::hidden("slot", slot) }}
-    {% if all %}{{ kit::Input::hidden("all", "1") }}{% endif %}
     {% if !split.is_empty() %}{{ kit::Input::hidden("split", split) }}{% endif %}
     <ul id="{{ slot }}-pv-albums" class="rows"></ul>
     <p id="{{ slot }}-pv-progress" class="text-meta text-muted">{{ kit::Spinner::new() }} Working out each album…</p>

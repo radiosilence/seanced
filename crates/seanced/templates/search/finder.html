@@ -1,19 +1,18 @@
-{% let finder = kit::Form::plain_get("/search") %}
-<form {{ finder.attrs() }} class="grid gap-2">
+<form{{ crate::web::page::search::Search::at().form() }} class="grid gap-2">
   {{
       kit::Combo::new(
-          kit::Input::text("q")
+          kit::Input::text(crate::web::page::search::Search::Q)
               .value(q)
               .label("Artist and album")
               .placeholder("Artist album")
               .autocomplete("off")
               .autofocus()
               .required(),
-          finder.submit(kit::Button::primary("Search")),
+          kit::Button::primary("Search").submit(),
       )
   }}
   {{
-      kit::Check::new("lossless", "lossless")
+      kit::Check::new(crate::web::page::search::Search::LOSSLESS, "lossless")
           .value("true")
           .checked(lossless)
           .class("justify-self-end")

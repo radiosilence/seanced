@@ -34,8 +34,6 @@ fn nothing_waits_for_datastar_to_be_hidden() {
 }
 
 mod library {
-    use axum::extract::Query;
-
     use crate::library::{AlbumMove, by_path, discogs_master, release_id};
     use crate::web::page::library::plan::*;
     use crate::web::page::library::*;
@@ -77,14 +75,6 @@ mod library {
         assert!(stashed(&art, &first).is_none());
         assert!(rest.iter().all(|t| stashed(&art, t).is_some()));
         assert!(stashed(&art, "made-up").is_none());
-    }
-
-    #[test]
-    fn an_address_that_does_not_parse_is_the_default_view() {
-        let f: Filter = askama_datastar::View::<Filter>::of("/library?q=a&q=b").0;
-        assert_eq!(f, Filter::default());
-        let f: Filter = askama_datastar::View::<Filter>::of("/library?q=+a+&datastar=%7B%7D").0;
-        assert_eq!(f.q, "a");
     }
 
     #[test]
@@ -259,23 +249,6 @@ mod library {
     }
 
     #[test]
-    fn the_address_round_trips_the_filter() {
-        let f = Filter {
-            q: "burial".into(),
-            since: "date".into(),
-            from: "2026-09-01".into(),
-            show: "dups".into(),
-            format: "WAV".into(),
-        };
-        let url = f.url_with(&[]);
-        let Query(back) = Query::<Filter>::try_from_uri(&url.parse().unwrap()).unwrap();
-        assert_eq!(back, f);
-        let Query(AlbumQuery { filter, path }) =
-            Query::try_from_uri(&format!("{url}&path=%2Fm%2FX").parse().unwrap()).unwrap();
-        assert_eq!((filter, path.as_str()), (f, "/m/X"));
-    }
-
-    #[test]
     fn a_form_carries_the_filter_beside_its_other_fields() {
         let form: Vec<(String, String)> = [("path", "/a"), ("q", " burial "), ("path", "/b")]
             .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -285,13 +258,8 @@ mod library {
     }
 
     #[test]
-    fn the_address_lists_every_open_album() {
-        let open = askama_datastar::View::<Open>::of(
-            "/library?q=x&album=%2Fm%2FA&album=&album=%2Fm%2FB%20%26%20C",
-        );
-        assert_eq!(open.0.albums(), ["/m/A", "/m/B & C"]);
-        // An album's slot is named after its path, and only a plain name is
-        // taken from a form, since it is spliced into selectors.
+    fn a_slot_is_a_plain_name() {
+        // It is spliced into selectors.
         let slot = slot_of("/m/A");
         assert!(slot.starts_with('a') && slot.chars().all(|c| c.is_ascii_alphanumeric()));
     }
@@ -781,9 +749,6 @@ mod library {
 }
 
 mod browse {
-    use axum_extra::extract::Query;
-    use base64::Engine as _;
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use slsk_engine::slsk_proto::RawStr;
     use slsk_engine::slsk_proto::peer::{Directory, FileEntry};
 
@@ -961,32 +926,35 @@ mod browse {
         assert_eq!(names(&p).1, 0);
         // Going to a folder drops the filter.
         assert!(reread(&p.go(b"@@music\\Autechre")).filter.is_empty());
-        assert_eq!(reread(&p.href()).filter, "music");
+        assert_eq!(reread(&p.address()).filter, "music");
     }
 
-    fn query(href: &str) -> BrowseQuery {
-        Query::try_from_uri(&href.parse().unwrap()).unwrap().0
+    /// The address as a request for it reads.
+    fn query(at: &Browse) -> Browse {
+        let at = at.to_string().parse().unwrap();
+        let axum_extra::extract::Query(at) = axum_extra::extract::Query::try_from_uri(&at).unwrap();
+        at
     }
 
-    fn reread(href: &str) -> Place {
-        Place::from_query(&query(href)).unwrap()
+    fn reread(at: &Browse) -> Place {
+        Place::of(&query(at))
     }
 
     #[test]
     fn the_address_names_expanded_folders_relative_to_the_open_one() {
         let p = place("@@music\\A", &["@@music\\A\\One", "@@music\\A\\One\\CD1"]);
-        let q = query(&p.href());
+        let q = query(&p.address());
         assert_eq!(q.open, vec!["One", "One/CD1"]);
-        assert_eq!(Place::from_query(&q).unwrap(), p);
+        assert_eq!(Place::of(&q), p);
     }
 
     #[test]
     fn a_name_the_address_cannot_spell_goes_as_its_bytes() {
         let mut p = place("@@m", &["@@m\\a/b"]);
         p.open.insert(b"@@m\\Bj\xf6rk".to_vec());
-        let q = query(&p.href());
+        let q = query(&p.address());
         assert!(q.open.iter().all(|o| o.starts_with(RAW)));
-        assert_eq!(Place::from_query(&q).unwrap(), p);
+        assert_eq!(Place::of(&q), p);
     }
 
     #[test]
@@ -1030,10 +998,7 @@ mod browse {
             c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
             vec!["@@music", "A", "One"]
         );
-        assert_eq!(
-            URL_SAFE_NO_PAD.decode(&c[1].key).unwrap(),
-            b"@@music\\A".to_vec()
-        );
+        assert_eq!(c[1].path, b"@@music\\A");
     }
 }
 

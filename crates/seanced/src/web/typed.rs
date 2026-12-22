@@ -1,0 +1,197 @@
+//! The pages on askamastar, asked for as a browser asks: an action works as a plain form, is refused from another site,
+//! and shows on a page already open without that page being sent again.
+
+use std::time::Duration;
+
+use askama_datastar::escaping::{get, send};
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use slsk_testserver::TestServer;
+
+use super::UiState;
+
+/// A form posted from a page of `site`, by a browser that has not run Datastar.
+fn form(at: &str, fields: &[(&str, &str)], site: &str) -> Request<Body> {
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(fields)
+        .finish();
+    Request::post(at)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("sec-fetch-site", site)
+        .body(Body::from(body))
+        .unwrap()
+}
+
+/// What an action answers, and what a page open at `at` as it is asked for is sent.
+async fn open_during(router: &Router, at: &str, action: Request<Body>) -> (StatusCode, String) {
+    let wait = Duration::from_secs(3);
+    let (_, page) = get(router, at, false, wait).await;
+    let (_, seen) = page.split_once("data-seen=\"").unwrap();
+    let open = Request::get(at)
+        .header("datastar-request", "true")
+        .header("last-event-id", seen.split('"').next().unwrap())
+        .body(Body::empty())
+        .unwrap();
+    let asked = async {
+        // Once the page is being followed.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        send(router, action, wait).await
+    };
+    let ((_, sent), (status, _)) = tokio::join!(send(router, open, wait), asked);
+    (status, sent)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_form_works_without_scripts_from_this_site_alone_and_shows_on_an_open_page() {
+    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
+    let server = TestServer::start().await;
+    let app = super::fixture::app(&server, &root, "listener").await;
+    let router = super::routes(UiState::new(app.clone()));
+    let wait = Duration::from_secs(5);
+
+    let wish = |site| form("/wishlist/add", &[("q", "Burial Untrue")], site);
+    let (status, _) = send(&router, wish("cross-site"), wait).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(app.social.wishes().await.unwrap().is_empty());
+
+    let (status, sent) = open_during(&router, "/wishlist", wish("same-origin")).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let wishes = app.social.wishes().await.unwrap();
+    let [wish] = wishes.as_slice() else {
+        panic!("one wish: {}", wishes.len());
+    };
+    assert!(!wish.lossless && !wish.grab, "neither box was ticked");
+    assert!(sent.contains("Burial Untrue"), "{sent}");
+    assert!(!sent.contains("</body>"), "only what changed: {sent}");
+
+    let limits = form(
+        "/settings/limits",
+        &[("up", "10"), ("down", "20")],
+        "same-origin",
+    );
+    let (status, sent) = open_during(&router, "/settings", limits).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let engine = app.session.engine().unwrap();
+    assert_eq!(engine.limits(), (10 << 10, 20 << 10));
+    assert!(sent.contains("down 20"), "{sent}");
+
+    let like = form(
+        "/settings/interest",
+        &[("item", "dub techno"), ("liked", "true")],
+        "same-origin",
+    );
+    let (status, sent) = open_during(&router, "/settings", like).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert!(sent.contains("dub techno</span>"), "{sent}");
+
+    let ban = form(
+        "/bans/patterns/add",
+        &[("pattern", "^spam$")],
+        "same-origin",
+    );
+    let (status, sent) = open_during(&router, "/bans", ban).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert!(sent.contains("^spam$</code>"), "{sent}");
+    assert!(!sent.contains("</body>"), "only what changed: {sent}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Every form an album in the library opens onto, and what an action over it leaves on an open page.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_album_is_acted_on_and_the_open_list_follows() {
+    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
+    let server = TestServer::start().await;
+    let app = super::fixture::app(&server, &root, "listener").await;
+    let album = app.library.root().join("Burial").join("Untrue & more");
+    std::fs::create_dir_all(&album).unwrap();
+    crate::flac::tests::wav(&album.join("01 Archangel.wav"), 16, 2, 20_000);
+    app.library.rescan().await.unwrap();
+    let router = super::routes(UiState::new(app.clone()));
+    let wait = Duration::from_secs(5);
+    let path = album.to_string_lossy().into_owned();
+    let open = super::page::library::Library::showing(&path).to_string();
+    let slot = super::page::library::slot_of(&path);
+
+    let (status, page) = get(&router, &open, false, wait).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("01 Archangel.wav"), "opened in its row");
+    // The list is a form, and a form written inside another is dropped by the browser.
+    let list = page.split_once("id=\"lib-sel\"").unwrap().1;
+    let list = list.split_once("</form>").unwrap().0;
+    assert!(!list.contains("<form"), "no form within the list: {list}");
+    assert!(page.contains(&format!("<form id=\"{slot}-one\">")));
+
+    // Each thing asked for lands in a region the open album has.
+    let q = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("path", &path)
+        .finish();
+    for (at, region) in [
+        ("/library/album/releases", "retag"),
+        ("/library/album/edit", "edit"),
+        ("/library/album/art", "art"),
+    ] {
+        let (status, form) = get(&router, &format!("{at}?{q}"), true, wait).await;
+        assert_eq!(status, StatusCode::OK, "{at}");
+        let region = format!("id=\"{slot}-{region}\"");
+        assert!(page.contains(&region) && form.contains(&region), "{form}");
+    }
+    let one = [("path", path.as_str()), ("slot", slot.as_str())];
+    let (_, preview) = send(
+        &router,
+        form("/library/preview/bin", &one, "same-origin"),
+        wait,
+    )
+    .await;
+    assert!(preview.contains("/library/apply/bin"), "{preview}");
+
+    let (status, _) = send(&router, form("/library/convert", &one, "cross-site"), wait).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let convert = form("/library/convert", &one, "same-origin");
+    let (status, sent) = open_during(&router, &open, convert).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(sent.contains("1 file converted"), "the run: {sent}");
+    assert!(
+        sent.contains("01 Archangel.flac"),
+        "the album after it: {sent}"
+    );
+    // A form filled from the files as they were would write that back.
+    let asked = |page: &str| {
+        let (_, rest) = page.split_once(&format!("{slot}-asked-")).unwrap();
+        rest.split('"').next().unwrap().to_string()
+    };
+    assert_ne!(asked(&page), asked(&sent), "what was asked for is closed");
+
+    // A cover put there by another program is in no index.
+    let before = super::page::library::folder(&path).await;
+    std::fs::write(album.join("cover.jpg"), "one").unwrap();
+    let with = super::page::library::folder(&path).await;
+    std::fs::write(album.join("cover.jpg"), "other").unwrap();
+    assert!(before != with && with != super::page::library::folder(&path).await);
+    assert!(!sent.contains("</body>"), "only what changed: {sent}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A name completed by a phone's keyboard ends in a space, and a download removed from its own page has no history.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_for_somebody_misspelt_or_something_gone_is_still_a_page() {
+    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
+    let server = TestServer::start().await;
+    let app = super::fixture::app(&server, &root, "listener").await;
+    let router = super::routes(UiState::new(app));
+    let wait = Duration::from_secs(5);
+
+    let (_, chat) = get(&router, "/chat?kind=pm&name=alice+", false, wait).await;
+    assert!(chat.contains("\"/chat/pm/alice/say\""), "{chat}");
+    let (_, blank) = get(&router, "/chat?kind=pm&name=+", false, wait).await;
+    assert!(!blank.contains("/say\""), "{blank}");
+
+    let gone = format!("/jobs/{}", uuid::Uuid::new_v4());
+    let (status, job) = get(&router, &gone, false, wait).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        job.contains("Nothing is known of this job") && job.contains("← Downloads"),
+        "{job}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

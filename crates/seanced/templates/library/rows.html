@@ -1,25 +1,19 @@
-{% for r in rows %}
-  {% if r.leads %}<li class="pt-4 text-meta text-muted"><span class="min-w-0 wrap-anywhere">{{ self.title(r) }}: {{ r.others.len() + 1 }} copies</span></li>{% endif %}
-  <li class="flex-wrap items-start">
+{% for r in self.drawn(list) %}
+  {% if r.leads %}<li id="{{ self.row_id(r) }}-set" class="pt-4 text-meta text-muted"><span class="min-w-0 wrap-anywhere">{{ self.title(r) }}: {{ r.others.len() + 1 }} copies</span></li>{% endif %}
+  <li id="{{ self.row_id(r) }}" class="flex-wrap items-start">
     {%
         let select = kit::Check::new("path", "Select {}"|format(self.rel(r.album.path)))
             .value(r.album.path)
-            .checked(all)
             .bare()
             .class("mx-0.5 mt-1 flex-none")
     %}
     {% if r.spare().is_some() %}{{ select.data("kit-tags", "spare") }}{% else %}{{ select }}{% endif %}
     <div class="min-w-0 flex-1">
       <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-        {#- A plain click opens or closes the album in its row; a modified one opens the page with it open. -#}
         {{
-            kit::Link::new(self.title(r), self.href(r.album.path))
+            kit::Link::new(self.title(r), self.toggle(r))
                 .class("min-w-0 font-semibold wrap-anywhere")
-                .data("toggle", self.toggle(r.album.path))
-                .datastar(
-                    "on:click",
-                    "evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey || evt.button || (evt.preventDefault(), @get(el.dataset.toggle))",
-                )
+                .data("visit", "stay")
         }}
         {% if r.spare().is_some() %}{{ crate::web::state("spare", "spare") }}{% endif %}
         {% if r.kept() %}{{ crate::web::state("keep", "kept") }}{% endif %}
@@ -33,6 +27,6 @@
       {% if !r.others.is_empty() %}<div class="pt-1.5">{{ self.keep(r) }}</div>{% endif %}
     </div>
     <span class="flex-none text-meta whitespace-nowrap text-muted">{% if let Some(t) = self.imported(r.album) %}{{ t }}{% endif %}</span>
-    {% let slot = self.slot(r.album.path) %}{% include "library/slot.html" %}
+    {% if let Some(o) = self.opened(r) %}{{ o.detail }}{% endif %}
   </li>
 {% endfor %}

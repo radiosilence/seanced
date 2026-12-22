@@ -1,7 +1,10 @@
 <ul id="rooms" class="rows">
-  {% if !listed %}<li class="text-meta text-muted">The server has not sent its room list yet.</li>{% else if rooms.is_empty() %}<li class="text-meta text-muted">No room by that name; join it to make it.</li>{% endif %}
+  {% if !listed %}<li class="text-meta text-muted">The server has not sent its room list yet.</li>{% endif %}
+  {% if let Some(name) = new %}
+    <li><span class="min-w-0 flex-[1_1_60%] truncate">{{ name }}</span><span class="text-meta text-muted">not a public room; joining makes it</span><form{{ crate::web::page::chat::Join::at().form() }}>{{ kit::Input::hidden(crate::web::page::chat::Join::ROOM, name) }}{{ kit::Button::bordered("Join").submit() }}</form></li>
+  {% endif %}
   {% for r in rooms %}
-    <li><span class="min-w-0 flex-[1_1_60%] truncate">{{ r.0 }}</span><span class="text-meta text-muted wrap-anywhere">{{ r.1 }}</span>{{ kit::Button::bordered("Join").post(crate::web::row_url("/chat/join", "room", r.0)) }}</li>
+    <li><span class="min-w-0 flex-[1_1_60%] truncate">{{ r.0 }}</span><span class="text-meta text-muted wrap-anywhere">{{ r.1 }}</span><form{{ crate::web::page::chat::Join::at().form() }}>{{ kit::Input::hidden(crate::web::page::chat::Join::ROOM, r.0) }}{{ kit::Button::bordered("Join").submit() }}</form></li>
   {% endfor %}
   {% if hidden > 0 %}<li class="text-meta text-muted">{{ hidden }} more; type a name to narrow the list.</li>{% endif %}
 </ul>

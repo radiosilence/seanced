@@ -32,9 +32,9 @@ The static binaries are built once per architecture (`linux-build`); the image o
 
 ## Web UI
 
-The web UI's layout (the route table, one page module and template directory per tab, one stream per page, how
-actions answer, where ids go) is in `ARCHITECTURE.md`; follow it for any change there, and add a new page, stream or
-field a person controls to the escaping test in `src/web/escaping.rs`.
+The web UI's layout (one page module and template directory per tab, how actions answer, where ids go) is in
+`ARCHITECTURE.md`; follow it for any change there, and add a new page or field a person controls to the escaping test in
+`src/web/escaping.rs`.
 
 ## Check
 

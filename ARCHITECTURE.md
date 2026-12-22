@@ -41,161 +41,78 @@ the glue between them is [askama_datastar](https://github.com/radiosilence/askam
 
 ```
 crates/seanced/src/web.rs            the route table, shared state, assets, helpers
-crates/seanced/src/web/layout.rs     the document, title, status line and nav
-crates/seanced/src/web/page.rs       the Page shape, Body, and serve
+crates/seanced/src/web/layout.rs     the document, title, status line and nav, and what wakes a page
+crates/seanced/src/web/page.rs       the tabs
 crates/seanced/src/web/page/<tab>.rs one module per tab in the nav
-crates/seanced/src/web/stream.rs     the Live shape and serve
-crates/seanced/src/web/stream/<tab>.rs one module per page that has live parts
-crates/seanced/src/web/peer.rs       the Ban button every page naming a peer shows
-crates/seanced/templates/layout.html and layout/   the document and its regions
-crates/seanced/templates/<tab>/page.html           each tab's body
-crates/seanced/templates/<tab>/<fragment>.html     the regions it sends again
+crates/seanced/src/web/peer.rs       what is asked of peers, and the Ban button every page naming one shows
+crates/seanced/templates/frame.html                the document, which every page extends
+crates/seanced/templates/layout/                   its status line, nav and title
+crates/seanced/templates/<tab>/page.html           each tab's page
+crates/seanced/templates/<tab>/<fragment>.html     what it is made of, or reads in place
 ```
 
-A tab's module, its stream and its templates carry the name the nav shows:
-Downloads is `page/downloads.rs`, `stream/downloads.rs` and
-`templates/downloads/`. A page under a tab, such as a job's, is a submodule of
+A tab's module and its templates carry the name the nav shows: Downloads is
+`page/downloads.rs` and `templates/downloads/`. A page under a tab, such as a job's, is a submodule of
 the tab (`page/downloads/job.rs`).
-
-### The route table
-
-`web::routes` declares every route in one place, in three groups:
-
-- **Pages**: `GET /<tab>` to `page::serve::<Tab>`.
-- **Streams**: `GET /stream/<tab>` to `stream::serve::<Live>`. Every page has
-  one, since every page shows the status line and nav; a page with nothing of
-  its own live uses `stream::Quiet`.
-- **Actions**: everything a page posts to or reads in place, each a handler in
-  its page's module.
-
-All of it sits behind `require_datastar_on_post` (a POST Datastar did not send
-is refused, which stops cross-site forgery) and the session layer.
 
 ### Pages
 
-Every page implements `page::Page`:
+The pages are drawn by [askamastar](https://github.com/radiosilence/askamastar).
+A page's address is a struct (`#[get("/wishlist")]`), `load` reads
+what the page shows into a `#[view]`, and `changes` says when to read it again.
+There is no stream module, no patch and no signal: a page follows its own
+address, is drawn whole at each change, and is sent the elements that differ by
+their `id`, so a row that can come, go or change needs one (`wish-<id>`).
+`layout::changes` wakes a page for the `live` topics it names and for what the
+status line and nav show. Its template extends `frame.html`, whose `#kept`
+element holds what belongs to the browser: the question being asked, the flash
+and the server's clock. A preview or a form read into the Library is in such an
+element too, so it outlives the page being drawn again.
 
-```rust
-impl Page for Wishlist {
-    const TAB: Tab = Tab::Wishlist;               // the nav entry it is shown under
-    const STREAM: &'static str = "/stream/wishlist"; // the stream it holds open
-    type Args = ();                               // what it reads from the request
-    async fn body(s: &UiState, (): ()) -> anyhow::Result<Body> {
-        Ok(Body::of(&WishlistPage { list: Wishes::of(&s.app).await.draw() }))
-    }
-}
-```
+An action is a struct too (`#[post("/wishlist/add")]`), registered with
+`.handle()`. It redirects to the page, which shows the change, and answers with
+an error flash when it fails. It works without scripts and checks for itself
+that the POST came from this site. Two routes take a file and so are plain axum
+ones, behind `require_datastar_on_post`: the profile's picture and an album's
+art. An action whose fields are not known ahead, as the tags of each file of an
+album are not, has its path alone in its struct and reads the body itself; so
+does one a list's selection is sent to. A kit button posts signals and not a
+form, so what it posts to has every field in its path, or it `sends` a form. An
+open page shows a change only if something
+announces it: a write to a table `live::of_table` lists, a `live::note` for a
+table SQLite does not report, or the engine's `changed`.
 
-`Args` is any axum extractor: `askama_datastar::View<Q>` reads the address's
-query leniently (an address that does not parse is the default view, not an
-error), and
-`Path<Uuid>` names a job. `Body` carries the rendered body and what the layout
-needs: a heading for the title, a status, the page's own signals, or a
-redirect when the address now shows another page.
+An open page runs its `load` at every change, up to four times a second while
+anything downloads, so `load` reads from memory or an index. A page takes under
+half a millisecond, or two for triage's two thousand rows. What costs more is
+kept by what owns it, as `Activity::week` keeps the week's totals for a minute
+and `library::Shelf` a list until the index changes and an open album until its
+files do, both as they were for as long as a run goes over the library. What
+takes longer than a page should wait, as a large library's list or an album's
+art does, is worked out beside it: the page is drawn without, and again once it
+is there.
+`web::cost::page_load_cost` measures each page.
 
-`page::serve::<P>` draws any page two ways. A browser asking for the address
-gets the layout around the body. The page itself asking, through a link or
-form that loads in place (`kit::Link::in_place`, `kit::Form::get`), gets the
-body morphed into `main`, the title, and the address as `$url`
-(`askama_datastar::address`, the request's address less Datastar's own
-`datastar` parameter, spelled as the person wrote it). The layout's
-`kit::Navigation` owns the history: it pushes `$url` once a load has settled,
-loads Back and Forward in place, and loads every link inside an element marked
-`data-kit-in-place` in place through one listener, which suits a long list
-such as the browse tree. Links that lead to another tab load whole, since each
-tab holds its own stream. An action
-that takes the page elsewhere answers the same way, through `page::shown`, or
-with `askama_datastar::go` when it must load another page whole. So a reload,
-a shared link, back and forward all draw exactly what the address names.
+A question to a peer or the server (a share list, a profile, whether a user is
+online) is asked through `peer::Peers`, an `asked::Asked` per kind of question:
+once, however many pages want it, and its answer, a refusal included, is
+remembered. `load` asks, and `Asked` announces the `Peers` topic when the
+answer lands. An answer from a peer lapses some minutes after a page last showed
+it, so an open page never asks a peer twice, and a good one stands if they do
+not answer again; the server's lapse by age, and the
+old one stands while it is asked again. Refresh forgets an answer, and the pages
+showing it ask again. A search is likewise run by the server: `load` starts one
+that has not finished, or joins it, and what it hears announces `Search`.
 
-### Streams
+A download that moves sends its `kit::Transfer` and the status line alone,
+because the transfer has an `id` of its own within its card.
 
-Every live stream implements `stream::Live`:
+What askamastar cannot express is fixed there and released, not worked around here.
 
-```rust
-impl Live for Wishlist {
-    const TAB: Tab = Tab::Wishlist;
-    async fn open(s: &UiState, shown: Shown) -> Self { … }       // from the page's signals
-    async fn draw(&mut self, s: &UiState, c: &Changed) -> Vec<Event> { … }
-    fn wakes(&self) -> Option<BoxStream<'static, ()>> { … }  // optional: changes of its own
-}
-```
-
-`stream::serve::<L>` runs it: it opens the stream from the page's signals and
-turns what changes the page (the `live` topics, transfers, the connection,
-the minute turning, and the stream's own `wakes`, such as a running search's
-answers) into a stream of `Changed`, which `askama_datastar::paced` spaces at
-most one every 250 ms and ends after a minute. Each `Changed` draws the status
-line and nav, then the page's regions; it says what moved, so each stream
-draws only the regions that could have changed, and `askama_datastar::Last`
-sends a region only when it differs from what was last sent. The kit names a
-control's busy signal by what the control is, so a region drawn twice from one
-state is the same markup. Relative times are `kit::Time`, which the browser
-keeps current, so the minute redraws only what is counted over a window of
-time: the hour's search budget, the activity feed's hour and week, the day's
-and week's uploads, and the search tabs (a tab's age in its title, and
-whether it is stale).
-
-A page opens its stream through `askama_datastar::reopen_on`, which opens it
-again when it ends or goes quiet, and afresh when `$url` changes or the body is
-drawn again at the same address (`$_drawn`, new with each drawing). A stream
-therefore never tracks navigation: it draws the page its address names, and is
-replaced when the address moves. Ending after a minute bounds how long a page
-can sit on a connection that died without either end noticing. Every signal
-`reopen_on` names (`url`, `jobs`, `history`, `files`, `librows`, `_drawn`) is declared on
-every page: an undeclared one stops the stream reopening without a console
-message.
-
-Because streams open so often, two rules keep an opening cheap.
-
-**A stream draws only what changed after the page did.** A page records the
-`live` topics' counts as they stood before its body was drawn, with the boot
-they were counted in (the `seen` signal, `live::Seen`), and its stream's
-first pass draws only the topics that moved since. The counts restart with
-the process, so a `seen` from another boot matches nothing and the page is
-drawn whole. After a pass the stream sets `seen` to the counts it has drawn up
-to, so the stream that replaces it carries on from there. A pass that could
-not read what it draws (`Live::failed`: the database did not answer) ends the
-stream with `seen` where it was, so no later pass hands over counts it never
-drew, and the stream the page opens next draws it again. Nothing the body drew,
-or the last stream sent, is sent again.
-
-**Work a page asks for is owned by the server, never by a stream.** A
-question to a peer or the server (a share list, a profile, whether a user is
-online) is asked through `peer::Peers`, an `asked::Asked` per kind of
-question: asked once however many pages want it at the same moment, and its
-answer remembered for a while, a refusal included, so neither reopening nor
-moving within a page asks again. The page body asks; when the answer lands,
-`Asked` announces the `Peers` topic and the streams showing it draw it. A
-stream never starts work: it follows a running search (`graphql::listening`)
-but never sends one, and a search's own run asks who is online behind what it
-found. Refresh is the one way to ask again: it forgets the answer and loads
-the address afresh.
-
-### Actions
-
-An action changes something and answers with as little as it can:
-
-- An action that fails answers with an error flash (`web::failed`). A request
-  that fails outright (an error status, a server that cannot be reached, a
-  session that has ended) is said by the layout's flash region, which hears
-  it from beside the region so no flash replaces the handlers.
-- When the page's stream draws what changed, the action answers with a flash
-  or nothing, and closes the page's question (`kit::Confirm::close`) if one
-  was asked. The change arriving is the confirmation. Downloads, search tabs,
-  the wishlist, chat and uploads work this way.
-- When nothing streams the region (bans, settings), the action answers with
-  the region it changed.
-- When the action moves the page (opening a conversation, leaving a room), it
-  answers with the page it leads to (`page::shown`).
-- A region the server filled that the person closes (a preview, an edit form)
-  is closed by an action answering `askama_datastar::clear("#region")`, which
-  empties it in place. The region's empty markup is declared once, in the
-  template that places it (`library/closed.html`).
-
-Form bodies whose fields repeat are read with `web::fields`; a button's row is
-named in its URL's query, since a button posts the page's signals rather than
-a form.
+Text that no form holds, such as the answer to an error, is said by
+`web::failed` as a flash. A request that fails outright (an error status, a
+server that cannot be reached, a session that has ended) is said by the frame's
+flash region.
 
 ### Templates and markup
 
@@ -207,34 +124,18 @@ nothing calls `Html::trusted`, and no template uses `|safe`. A wrapper is a
 template, or a kit component with a slot (`{% filter kit::wrap(…) %}`).
 
 Datastar expressions are constants. A value that differs per row goes in a
-`data-*` attribute, escaped, and the expression reads `el.dataset`. Signals are
-named by the program, never built from data. Datastar sends a request every signal
-except those whose names start with `_`, so a signal the server reads (the
-address `url`, the rows shown, `libseen`) has no underscore, and one only the
-page reads (a form's text, the open art form) has one.
+`data-*` attribute, escaped, and the expression reads `el.dataset`.
 
-### Patch targets
+### Ids
 
-Datastar morphs a region by the id of its top-level element, so ids exist only
-where the server sends a region again, declared once in its template:
-
-| Where | Ids |
-|---|---|
-| Layout | `title`, `status`, `nav`, `main`, `download-confirm` |
-| Downloads | `jobs-live`, `jobs-settled`, each card's `job-<id>`, a card disclosure's own id |
-| Job | `job` |
-| Search | `search-tabs`, `results`, each result's `r-<id>` and its peer status `peer-<id>` |
-| Uploads | `uploads-peers`, `uploads-history` |
-| Activity | `activity-feed`, `activity-trends` |
-| Wishlist, Bans, Settings | `wishlist`, `bans`, `settings` |
-| Library | `library`, `lib-rows`, `lib-more`, `lib-run`, `lib-run-head`, `lib-run-rows`, `lib-preview`, each open album's slot and its `-artinfo`, `-retag`, `-edit`, `-preview` |
-| Browse, Profile | `browse`, `profile` |
-| Chat | `chat`, `lines`, `rooms` |
-
-A region sent whole is preferred to many small ones. A repeated control that
-changes everywhere at once (a peer's Ban button) is found by a `data-` key
-instead of an id. Forms carry an id only where something outside them names
-them: `kit::Button::sends`, or an input's `form=`.
+An open page is sent the elements that differ by their `id`, so an element that
+comes, goes or changes on its own has one, named after what it shows
+(`job-<id>`, `wish-<id>`, `r<key>` for an album). An album's detail is a slot
+named after its path, `a<key>`, and what is read into it after the slot:
+`-art`, `-retag`, `-edit`, `-preview`. Forms carry an id where something outside
+them names them: `kit::Button::sends`, or an input's `form=`. The Library's list
+is a form, and a browser drops a form within a form, so what an open album's
+buttons send stands after the list.
 
 ### The kit
 
@@ -253,14 +154,14 @@ radiosilence/koan#2365.
 
 `web::escaping` builds the real service against the in-process test server
 (`web::fixture`), fills every field a person or peer controls with
-markup-shaped text, and requests every page (whole and in place), every
-stream and every disclosure region through the router with
+markup-shaped text, and requests every page (whole, in place and as it
+follows changes) and every region read in place through the router with
 `askama_datastar::escaping::get`. `escaping::Guard`, told the hostile texts,
 the templates directory and the element names the kit writes, finds what is
 wrong with each answer: markup of the templates' own escaped (a fragment
 spliced in as text, which shows a page of raw HTML), the text escaped twice,
 or the text left as markup. Where a page shows the text, the test checks it
 is there as `escaping::escaped` writes it. The seeding and the addresses are
-séanced's own; a new page, stream or field a person controls belongs in it.
+séanced's own; a new page or field a person controls belongs in it.
 
 Job projections and triage live in `jobs::views`, account bans in `social::bans`, and shared searches in `search`. The GraphQL adapter owns field names and ID conversion so templates can use the domain types directly.

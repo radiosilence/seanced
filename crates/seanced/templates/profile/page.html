@@ -1,8 +1,9 @@
+{% extends "frame.html" %}
+{% block main %}
 <div class="grid min-w-0 gap-3 *:min-w-0">
-  {% let lookup = kit::Form::get("/profile") %}
-  <form {{ lookup.attrs() }} class="flex flex-wrap items-center gap-2">
+  <form{{ Profile::at().form() }} class="flex flex-wrap items-center gap-2">
     {{
-        kit::Input::text("username")
+        kit::Input::text(Profile::USERNAME)
             .value(username)
             .label("Username")
             .placeholder("Username, or empty for your own")
@@ -10,10 +11,9 @@
             .attr("autocapitalize", "off")
             .class("basis-full")
     }}
-    {{ lookup.submit(kit::Button::primary("View profile").class("flex-auto")) }}
+    {{ kit::Button::primary("View profile").class("flex-auto").submit() }}
   </form>
   {% if let Some(html) = card %}{{ html }}{% else %}{{ kit::Empty::new("Sign in to Soulseek first.") }}{% endif %}
-  {#- Outside the card, which the stream redraws as answers arrive, so nothing being typed is redrawn over. -#}
   {% if let Some((description, picture)) = edit %}
     <h2 class="section-title">Edit</h2>
     <p class="text-meta text-muted">Peers see this when they look you up.</p>
@@ -34,3 +34,4 @@
     </form>
   {% endif %}
 </div>
+{% endblock %}

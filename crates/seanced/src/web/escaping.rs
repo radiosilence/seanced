@@ -88,13 +88,6 @@ fn folder() -> Folder {
     }
 }
 
-/// A stream's address, with the signals of the page at `url`.
-fn stream(path: &str, url: &str) -> String {
-    let signals =
-        serde_json::json!({ "url": url, "jobs": 100, "history": 100, "files": "", "libseen": 0 });
-    super::place_url(path, &[("datastar", &signals.to_string())])
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     let root = std::env::temp_dir().join(format!("slsk-escaping-{}", uuid::Uuid::new_v4()));
@@ -157,22 +150,22 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     let browse_url = format!("/browse?username={}", enc(PEER));
     let chat_url = format!("/chat?kind=pm&name={}", enc(PEER));
     let profile_url = format!("/profile?username={}", enc(PEER));
-    // Each page, whether its body must show the hostile text, and its stream.
+    // Each page, whether its body must show the hostile text, and its stream: an askamastar page's is its own address.
     let pages: Vec<(&str, bool, &str)> = vec![
-        ("/", true, "/stream/downloads"),
-        (&job_url, true, "/stream/job"),
-        (&search_url, true, "/stream/search"),
-        ("/uploads", false, "/stream/uploads"),
-        ("/activity", false, "/stream/activity"),
-        ("/wishlist", true, "/stream/wishlist"),
-        (&library_url, true, "/stream/library"),
-        (&browse_url, false, "/stream/browse"),
-        (&chat_url, true, "/stream/chat"),
-        ("/profile", true, "/stream/profile"),
-        (&profile_url, false, "/stream/profile"),
-        ("/bans", true, "/stream/bans"),
-        ("/settings", true, "/stream/settings"),
-        ("/triage", false, "/stream/triage"),
+        ("/", true, "/"),
+        (&job_url, true, &job_url),
+        (&search_url, true, &search_url),
+        ("/uploads", false, "/uploads"),
+        ("/activity", false, "/activity"),
+        ("/wishlist", true, "/wishlist"),
+        (&library_url, true, &library_url),
+        (&browse_url, false, &browse_url),
+        (&chat_url, true, &chat_url),
+        ("/profile", true, "/profile"),
+        (&profile_url, false, &profile_url),
+        ("/bans", true, "/bans"),
+        ("/settings", true, "/settings"),
+        ("/triage", false, "/triage"),
     ];
     let guard = Guard::new(&[HOSTILE, PEER])
         .templates(concat!(env!("CARGO_MANIFEST_DIR"), "/templates"))
@@ -198,13 +191,18 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
                 missing.push(format!("{url}: the hostile text is missing"));
             }
         }
-        let wait = if live.ends_with("browse") || live.ends_with("profile") {
+        let wait = if live.starts_with("/browse") || live.starts_with("/profile?") {
             6
         } else {
             2
         };
-        let (status, text) =
-            get(&router, &stream(live, url), true, Duration::from_secs(wait)).await;
+        let wait = Duration::from_secs(wait);
+        let request = axum::http::Request::get(*url)
+            .header("datastar-request", "true")
+            .header("last-event-id", "none")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let (status, text) = askama_datastar::escaping::send(&router, request, wait).await;
         check(live, status, &text);
         streamed.push_str(&text);
     }
@@ -212,7 +210,7 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         format!("/jobs/{}/sources", job.id),
         format!("/jobs/{}/files", job.id),
         format!("/jobs/{}/pick", job.id),
-        format!("/chat/rooms?q={}", enc(HOSTILE)),
+        format!("/chat?rooms={}", enc(HOSTILE)),
         format!(
             "/library/album/releases?path={}",
             enc(&album_dir.to_string_lossy())
@@ -247,17 +245,6 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     if !named {
         missing.push("the run's results: the file left is missing".into());
     }
-    // A page loaded in place at the address it shows reopens its stream, which
-    // is all that fills the body just drawn.
-    let mut drawings = Vec::new();
-    for _ in 0..2 {
-        let (_, text) = get(&router, "/library", true, Duration::from_secs(5)).await;
-        let at = text.find("\"_drawn\":").expect("names the drawing");
-        drawings.push(text[at..at + 45].to_string());
-    }
-    assert_ne!(drawings[0], drawings[1], "each drawing is told apart");
-    let (_, text) = get(&router, "/library", false, Duration::from_secs(5)).await;
-    assert!(text.contains("$_drawn; "), "the stream follows the drawing");
     for (what, text) in [("the peer's name", PEER), ("their words", HOSTILE)] {
         if !streamed.contains(&escaped(text)) {
             missing.push(format!("no stream drew {what} escaped"));

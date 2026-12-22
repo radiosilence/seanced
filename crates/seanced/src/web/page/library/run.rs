@@ -6,18 +6,18 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use askama::Template;
-use askama_datastar::View;
+use askamastar::post;
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::response::sse::Event;
 use axum::response::{IntoResponse, Response};
 use koan_kit_web as kit;
 
 use super::plan::{Action, ArtChoice};
-use super::{ArtStash, copies, key, rel, selection, slot_in, stashed};
+use super::{ArtStash, Library, Part, copies, copies_key, key, rel, selection, slot_in, stashed};
 use crate::library::{AlbumEdit, TagEdits, by_path};
 use crate::live::{Topic, Watched};
-use crate::web::{Draw, UiState, failed, field, fields, one, signals};
+use crate::web::{UiState, accepted, failed, field, fields};
 
 /// The library's runs: the one going or the last, the slot each takes in
 /// turn, and the lock held while one joins the queue.
@@ -58,6 +58,8 @@ pub(in crate::web) fn resume(s: &UiState) {
 /// started it, and the page follows it.
 #[derive(Default)]
 pub(in crate::web) struct LibraryRun {
+    /// Which index and overview it began with.
+    since: (u64, u64),
     /// Counts runs, so a page following one knows when another starts.
     id: u64,
     action: Option<Action>,
@@ -208,7 +210,7 @@ impl Outcome {
             .filter(|w| !w.is_empty())
             .map(|w| format!("path:{w}"))
             .collect();
-        crate::web::place_url("/library", &[("q", &q.join(" ")), ("album", path)])
+        Library::showing(path).q(q.join(" ")).to_string()
     }
     fn trouble(&self) -> bool {
         !self.ok || !self.problems.is_empty()
@@ -223,45 +225,25 @@ pub(in crate::web) struct RunPanel<'a> {
     pub(in crate::web) root: &'a str,
 }
 
-/// The panel's head alone: what the run is doing and how far it has got.
-#[derive(Template)]
-#[template(path = "library/run_head.html")]
-pub(in crate::web) struct RunHead<'a> {
-    pub(in crate::web) run: &'a LibraryRun,
-    pub(in crate::web) root: &'a str,
-}
-
-/// One album the run has done.
-#[derive(Template)]
-#[template(path = "library/run_row.html")]
-pub(in crate::web) struct RunRow<'a> {
-    pub(in crate::web) r: &'a Outcome,
-    pub(in crate::web) root: &'a str,
-}
-
 impl LibraryRun {
-    pub(in crate::web) fn id(&self) -> u64 {
-        self.id
-    }
     pub(in crate::web) fn running(&self) -> bool {
         self.running
-    }
-    pub(in crate::web) fn results(&self) -> &[Outcome] {
-        &self.results
     }
 }
 
 /// Apply an action to the albums ticked in its preview, in the background.
 /// The response follows the run and, when it ends, says how it went; the
-/// page's stream draws the run and, once it ends, the list as it now is.
+/// page shows the run and, once it ends, the list as it now is.
+#[post("/library/apply/{action}")]
+pub(in crate::web) struct Apply {
+    action: Action,
+}
+
 pub(in crate::web) async fn apply(
+    Apply { action }: Apply,
     State(s): State<UiState>,
-    Path(action): Path<String>,
     body: Bytes,
 ) -> Response {
-    let Some(action) = Action::parse(&action) else {
-        return failed(&anyhow::anyhow!("no such action"));
-    };
     let form = fields(&body);
     let paths: Vec<String> = form
         .iter()
@@ -285,12 +267,10 @@ pub(in crate::web) async fn apply(
     askama_datastar::stream(async_stream::stream! {
         // What it was applied from goes back to how it reads, every form on
         // it closed.
-        let closed = |part| Event::from(askama_datastar::clear(&format!("#{from}-{part}")));
-        yield closed("preview");
-        if from != "lib" {
-            yield closed("edit");
-            yield closed("retag");
-            yield signals(serde_json::json!({ "_artform": "" }));
+        for part in Part::ALL {
+            if from != "lib" || matches!(part, Part::Preview) {
+                yield part.close(&from);
+            }
         }
         let Ok(Ended { words, ok }) = rx.await else {
             return;
@@ -301,48 +281,53 @@ pub(in crate::web) async fn apply(
     .into_response()
 }
 
-/// The copies a list shows of an album: which to keep, and the rest, to bin.
-#[derive(serde::Deserialize, Default)]
-#[serde(default)]
+/// Keeps one copy of an album and bins the others, as the list showed them:
+/// `copies` is all of them and `album` the one kept, by their keys. Refused
+/// when they are no longer the copies, so only an album another copy of which
+/// is kept goes.
+#[post("/library/keep/{show}/{copies}/{album}")]
 pub(in crate::web) struct Keep {
     show: String,
-    path: String,
-    bin: Vec<String>,
+    copies: String,
+    album: String,
 }
 
-/// Keep one copy of an album and bin the others, as the list showed them.
-/// Refused when they are no longer the copies, so only an album another copy
-/// of which is kept goes.
-pub(in crate::web) async fn keep(State(s): State<UiState>, View(k): View<Keep>) -> Response {
+pub(in crate::web) async fn keep(State(s): State<UiState>, k: Keep) -> Response {
     let overview = match s.app.library.overview().await {
         Ok(o) => o,
         Err(e) => return confirmed(Err(e)),
     };
-    let mut asked = k.bin.clone();
-    asked.push(k.path);
-    asked.sort();
-    let held = copies(&overview, &k.show)
+    let bin = copies(&overview, &k.show)
         .unwrap_or_default()
         .into_iter()
-        .any(|mut set| {
-            set.sort();
-            set == asked
-        });
-    if !held || k.bin.is_empty() {
+        .find(|set| {
+            copies_key(set.iter().map(String::as_str)) == k.copies
+                && set.iter().any(|p| key(p) == k.album)
+        })
+        .map(|set| set.into_iter().filter(|p| key(p) != k.album).collect())
+        .unwrap_or_else(Vec::new);
+    if bin.is_empty() {
         return confirmed(Err(anyhow::anyhow!(
             "The copies have changed since the list was drawn. Find them again."
         )));
     }
-    let n = k.bin.len();
+    let n = bin.len();
     confirmed(
-        queue(&s, Action::Bin, k.bin, HashMap::new(), String::new())
+        queue(&s, Action::Bin, bin, HashMap::new(), String::new())
             .await
             .map(|_| format!("Binning {n} album{}.", if n == 1 { "" } else { "s" })),
     )
 }
 
 /// Bin the files named of tracks the album holds twice.
-pub(in crate::web) async fn doubles(State(s): State<UiState>, body: Bytes) -> Response {
+#[post("/library/doubles")]
+pub(in crate::web) struct BinDoubles {}
+
+pub(in crate::web) async fn doubles(
+    _: BinDoubles,
+    State(s): State<UiState>,
+    body: Bytes,
+) -> Response {
     let form = fields(&body);
     let path = field(&form, "path").unwrap_or_default().to_string();
     let files: Vec<&str> = form
@@ -362,18 +347,16 @@ pub(in crate::web) async fn doubles(State(s): State<UiState>, body: Bytes) -> Re
     )
 }
 
-#[derive(serde::Deserialize, Default)]
-#[serde(default)]
+/// Takes the results of the run `id` off the page, once it is over. A run
+/// started since is left.
+#[post("/library/run/{id}/clear")]
 pub(in crate::web) struct Clear {
     id: u64,
 }
 
-/// Take the results of the run `id` off the page, once it is over. A run
-/// started since is left.
-pub(in crate::web) async fn clear(State(s): State<UiState>, Query(c): Query<Clear>) -> Response {
-    let root = s.app.library.root().to_string_lossy().into_owned();
+pub(in crate::web) async fn clear(State(s): State<UiState>, Clear { id }: Clear) -> Response {
     let mut run = s.library.run.lock();
-    if run.id == c.id && !run.running {
+    if run.id == id && !run.running {
         *run = LibraryRun {
             id: run.id,
             waiting: std::mem::take(&mut run.waiting),
@@ -381,21 +364,19 @@ pub(in crate::web) async fn clear(State(s): State<UiState>, Query(c): Query<Clea
             ..Default::default()
         };
     }
-    let panel = RunPanel {
-        run: &run,
-        root: &root,
-    }
-    .draw();
-    one(panel)
+    accepted()
 }
 
 /// Convert the albums ticked, or all the filter admits, to FLAC. The index
 /// says which hold anything to convert, and converting checks every file
 /// before it changes one, so there is nothing for a preview to work out.
-pub(in crate::web) async fn convert(State(s): State<UiState>, body: Bytes) -> Response {
+#[post("/library/convert")]
+pub(in crate::web) struct Convert {}
+
+pub(in crate::web) async fn convert(_: Convert, State(s): State<UiState>, body: Bytes) -> Response {
     let form = fields(&body);
     let started: anyhow::Result<String> = async {
-        let (_, rows) = selection(&s, &form).await?;
+        let rows = selection(&s, &form).await?;
         anyhow::ensure!(!rows.is_empty(), "Select an album first.");
         let selected = rows.len();
         let paths = s
@@ -487,6 +468,7 @@ fn run_next(s: &UiState) {
                     action: Some(q.action),
                     total: q.paths.len(),
                     running: true,
+                    since: app.library.version(),
                     waiting: std::mem::take(&mut run.waiting),
                     tickets: run.tickets,
                     ..Default::default()
@@ -612,12 +594,15 @@ async fn resume_queued(s: UiState, queueing: tokio::sync::OwnedMutexGuard<()>) {
 }
 
 impl LibraryRun {
-    /// The last run that ended: the one before the run going, if one is.
-    pub(in crate::web) fn seen(&self) -> u64 {
+    /// What the page shows of `library` is as of: the index and overview as they
+    /// are, or as the run going found them, and the last run that ended, whose
+    /// changes may be to files the index does not hold.
+    pub(in crate::web) fn shown_of(&self, library: &crate::library::Library) -> (u64, u64, u64) {
         if self.running {
-            self.id.saturating_sub(1)
+            (self.since.0, self.since.1, self.id.saturating_sub(1))
         } else {
-            self.id
+            let (index, overview) = library.version();
+            (index, overview, self.id)
         }
     }
 }

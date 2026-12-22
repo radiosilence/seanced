@@ -1,76 +1,93 @@
 //! The Downloads tab: the jobs in hand, card by card, then the ones done
 //! with; each job's own page; and what can be done to a job. An action
-//! changes the job and answers with nothing more: the page's stream draws
-//! the change, which is the confirmation.
+//! changes the job and says nothing more: the open page shows the change,
+//! which is the confirmation.
+
+use std::collections::{BTreeSet, HashSet};
 
 use askama::Template;
-use askama_datastar::Html;
-use axum::extract::{Path, State};
+use askamastar::{Address as _, Back, Changes, Page, get, post, view};
+use axum::extract::State;
 use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response, Result};
 use koan_kit_web as kit;
 use uuid::Uuid;
 
-use super::{Body, Page, Tab, View};
+use super::Tab;
+use super::library::Library;
+use super::search::Search;
 use crate::App;
 use crate::jobs::views;
-use crate::web::{Draw, MOST, UiState, failed, fields, place_url};
+use crate::live::Topic;
+use crate::web::layout::{Frame, changes};
+use crate::web::{Draw as _, MOST, PAGE, UiState, accepted, failed, unread};
 
 pub(in crate::web) mod card;
 pub(in crate::web) mod job;
 
 use card::{Card, Lazy};
 
-pub(in crate::web) struct Downloads;
-
-/// The Downloads address: the words narrowing the jobs done with. It once
-/// drew searches too, at `/?q=…`.
-#[derive(serde::Deserialize, Default)]
-pub(in crate::web) struct DownloadsQuery {
-    #[serde(default)]
-    pub(in crate::web) filter: String,
-    #[serde(default)]
+#[get("/")]
+pub(in crate::web) struct Downloads {
+    /// The words narrowing the jobs done with.
+    filter: String,
+    /// How many are shown of the jobs in hand, and of those done with.
+    #[default(PAGE)]
+    shown: i64,
+    /// The jobs whose list of files is open.
+    open: BTreeSet<Uuid>,
+    /// Searches were once drawn here, at `/?q=…`.
     q: String,
-    #[serde(default)]
     lossless: String,
 }
 
-#[derive(Template)]
-#[template(path = "downloads/page.html")]
-struct DownloadsPage {
-    live: Html,
-    settled: Html,
-    any_settled: bool,
-    filter: String,
+impl Downloads {
+    /// The same page with `job`'s list of files opened, or closed.
+    fn toggled(&self, job: Uuid) -> Self {
+        let mut open = self.open.clone();
+        if !open.remove(&job) {
+            open.insert(job);
+        }
+        self.open(open)
+    }
+}
+
+#[view("downloads/page.html")]
+pub(in crate::web) struct DownloadsView {
+    frame: Frame,
+    at: Downloads,
+    live: Live,
+    settled: Settled,
 }
 
 impl Page for Downloads {
-    const TAB: Tab = Tab::Downloads;
-    const STREAM: &'static str = "/stream/downloads";
-    type Args = View<DownloadsQuery>;
+    type Cx = State<UiState>;
+    type View = DownloadsView;
 
-    async fn body(s: &UiState, View(q): View<DownloadsQuery>) -> anyhow::Result<Body> {
-        if !q.q.trim().is_empty() {
-            return Ok(Body::redirect(place_url(
-                "/search",
-                &[("q", &q.q), ("lossless", &q.lossless)],
-            )));
+    async fn load(&self, s: &State<UiState>) -> Result<DownloadsView> {
+        if !self.q.trim().is_empty() {
+            let search = Search::at()
+                .q(vec![self.q.clone()])
+                .lossless(&self.lossless);
+            return Err(search.redirect().into());
         }
-        let settled = Settled::newest(&s.app, crate::web::PAGE, &q.filter).await;
-        let live = Live::of(&s.app, crate::web::PAGE, "", settled.any()).await;
-        Ok(Body::of(&DownloadsPage {
-            live: live.draw(),
-            settled: settled.draw(),
-            any_settled: settled.any(),
-            filter: q.filter.trim().to_string(),
-        }))
+        let settled = Settled::newest(&s.app, self.shown, &self.filter).await?;
+        Ok(DownloadsView {
+            frame: Frame::of(&s.app, Tab::Downloads).await,
+            live: Live::of(&s.app, self).await?,
+            at: self.clone(),
+            settled,
+        })
+    }
+
+    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
+        Some(changes(s, &[Topic::Jobs]))
     }
 }
 
 /// A job that landed or was cancelled, as its one line.
-#[derive(PartialEq)]
-pub(in crate::web) struct Done {
-    id: String,
+struct Done {
+    id: Uuid,
     /// What landed, as filed ("Artist — (Year) Album"), which is the
     /// confirmation a person wants; the query that asked for it otherwise.
     title: String,
@@ -94,9 +111,9 @@ impl From<crate::db::SettledJob> for Done {
         let href = j
             .library_path
             .as_ref()
-            .map(|path| place_url("/library", &[("album", path)]));
+            .map(|path| Library::showing(path).to_string());
         Self {
-            id: j.id.to_string(),
+            id: j.id,
             title,
             href,
             cancelled: j.status == "cancelled",
@@ -105,185 +122,118 @@ impl From<crate::db::SettledJob> for Done {
 }
 
 /// The jobs done with: the long part of the list, none of which moves.
-#[derive(Template, PartialEq)]
-#[template(path = "downloads/settled.html")]
-pub(in crate::web) struct Settled {
+struct Settled {
     /// Imported, or cancelled by someone: the newest shown.
-    pub(in crate::web) jobs: Vec<Done>,
+    jobs: Vec<Done>,
     /// Older jobs exist beyond those shown.
     more: bool,
-    /// The database did not answer, so this is not the list as it stands.
-    pub(in crate::web) failed: bool,
-    /// The words the list is narrowed to.
-    filter: String,
     /// Some job is done with, whether or not the filter shows it.
-    exists: bool,
+    any: bool,
 }
 
 impl Settled {
-    pub(in crate::web) async fn newest(app: &App, shown: i64, filter: &str) -> Self {
+    async fn newest(app: &App, shown: i64, filter: &str) -> Result<Self, Response> {
         let shown = shown.clamp(1, MOST);
         let filter = filter.trim();
-        let read = crate::db::settled_jobs(&app.db, shown + 1, filter)
+        let mut jobs = crate::db::settled_jobs(&app.db, shown + 1, filter)
             .await
-            .inspect_err(|e| tracing::warn!(error = %e, "could not list settled jobs"));
-        let failed = read.is_err();
-        let mut jobs = read.unwrap_or_default();
+            .map_err(unread)?;
         let more = shown < MOST && jobs.len() as i64 > shown;
         jobs.truncate(shown as usize);
-        let exists = !jobs.is_empty()
+        let any = !jobs.is_empty()
             || (!filter.is_empty()
-                && crate::db::settled_jobs(&app.db, 1, "")
+                && !crate::db::settled_jobs(&app.db, 1, "")
                     .await
-                    .is_ok_and(|j| !j.is_empty()));
-        Self {
+                    .map_err(unread)?
+                    .is_empty());
+        Ok(Self {
             jobs: jobs.into_iter().map(Done::from).collect(),
             more,
-            failed,
-            filter: filter.to_string(),
-            exists,
-        }
-    }
-
-    /// Some job is done with, for the line an empty page shows and the
-    /// filter's box: one the filter hides counts too.
-    pub(in crate::web) fn any(&self) -> bool {
-        self.exists
-    }
-
-    fn page(&self) -> i64 {
-        crate::web::PAGE
+            any,
+        })
     }
 }
 
 /// The jobs in hand: those waiting on a decision, then those on their way.
-#[derive(Template)]
-#[template(path = "downloads/live.html")]
-pub(in crate::web) struct Live {
+struct Live {
     /// Review, suspect, failed.
-    pub(in crate::web) attention: Vec<Card>,
+    attention: Vec<Card>,
     /// Downloading, importing, or waiting on a metadata service.
-    pub(in crate::web) underway: Vec<Card>,
-    /// Nothing in hand and nothing settled either.
-    empty: bool,
-    /// The database did not answer, so this is not the list as it stands.
-    pub(in crate::web) failed: bool,
+    underway: Vec<Card>,
 }
 
 impl Live {
-    /// The newest `shown` jobs in hand, with the files drawn of those `files`
-    /// names. `settled` is whether any job is done with, for the line an
-    /// empty list shows.
-    pub(in crate::web) async fn of(app: &App, shown: i64, files: &str, settled: bool) -> Self {
-        let mut failed = false;
-        let active = crate::db::active_jobs(&app.db, shown.clamp(1, MOST))
+    async fn of(app: &App, at: &Downloads) -> Result<Self, Response> {
+        let active = crate::db::active_jobs(&app.db, at.shown.clamp(1, MOST))
             .await
-            .inspect_err(|e| tracing::warn!(error = %e, "could not list jobs"))
-            .unwrap_or_else(|_| {
-                failed = true;
-                Vec::new()
-            });
-        let jobs = views::job_views(app, active, true)
+            .map_err(unread)?;
+        let (attention, underway) = views::job_views(app, active, true)
             .await
-            .unwrap_or_else(|e| {
-                tracing::warn!(error = ?e, "could not show jobs");
-                failed = true;
-                Vec::new()
-            });
-        let empty = jobs.is_empty() && !settled;
-        let (attention, underway) = jobs
+            .map_err(unread)?
             .into_iter()
-            .map(|j| {
-                let open = files.split(',').any(|f| f == j.id.as_str());
-                Card::of(app, j, false, open)
-            })
+            .map(|j| Card::listed(app, j, at))
             .partition(|c| c.warn);
-        Self {
+        Ok(Self {
             attention,
             underway,
-            empty,
-            failed,
-        }
+        })
     }
 
-    /// The sections and the order of the cards in them: while this stays as
-    /// it was, the cards can be sent one by one.
-    pub(in crate::web) fn shape(&self) -> String {
-        let ids = |cards: &[Card]| {
-            cards
-                .iter()
-                .map(|c| c.j.id.as_str())
-                .collect::<Vec<_>>()
-                .join(",")
-        };
-        format!(
-            "{}|{}|{}",
-            self.empty,
-            ids(&self.attention),
-            ids(&self.underway)
-        )
+    fn is_empty(&self) -> bool {
+        self.attention.is_empty() && self.underway.is_empty()
     }
 }
 
-#[derive(serde::Deserialize)]
-pub(in crate::web) struct UrlForm {
+#[post("/import-url")]
+pub(in crate::web) struct ImportUrl {
     url: String,
 }
 
 /// A download link, such as a Bandcamp purchase, fetched and imported.
 pub(in crate::web) async fn import_url(
     State(s): State<UiState>,
-    axum::Form(form): axum::Form<UrlForm>,
-) -> Response {
-    match s.app.jobs.from_url(&form.url).await {
-        Ok(_) => accepted(),
-        Err(e) => failed(&e),
+    ImportUrl { url }: ImportUrl,
+) -> Result<Redirect, Response> {
+    match s.app.jobs.from_url(&url).await {
+        Ok(_) => Ok(Downloads::at().redirect()),
+        Err(e) => Err(failed(&e)),
     }
 }
 
-/// An action taken: any earlier error cleared and the page's question
-/// closed. The stream draws what changed.
-fn accepted() -> Response {
-    askama_datastar::events([
-        kit::Flash::region().patch().into(),
-        kit::Confirm::close().into(),
-    ])
+/// What can be done to a job.
+#[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(in crate::web) enum Step {
+    Retry,
+    Cancel,
+    Remove,
+    Approve,
+    Next,
+    AsIs,
+    Finish,
+    Scam,
 }
 
-pub(in crate::web) async fn act(
-    State(s): State<UiState>,
-    Path((id, action)): Path<(Uuid, String)>,
-) -> Response {
+#[post("/jobs/{id}/{step}")]
+pub(in crate::web) struct Act {
+    id: Uuid,
+    step: Step,
+}
+
+pub(in crate::web) async fn act(State(s): State<UiState>, Act { id, step }: Act) -> Response {
     let jobs = &s.app.jobs;
-    if action == "scam" {
-        return match views::mark_scam(&s.app, id).await {
-            Ok(scam) => {
-                let moved = scam.jobs.iter().filter(|j| j.moved_to.is_some()).count();
-                let msg = format!(
-                    "Banned {}; {moved} of {} albums moved to another peer",
-                    scam.peer,
-                    scam.jobs.len()
-                );
-                askama_datastar::events([
-                    kit::Flash::ok(&msg).patch().into(),
-                    kit::Confirm::close().into(),
-                ])
-            }
-            Err(e) => failed(&e),
-        };
-    }
-    let result = match action.as_str() {
-        "retry" => jobs.retry(id).await,
-        "cancel" => jobs.cancel(id).await,
-        "remove" => jobs.remove(id).await,
-        "approve" => jobs.import_soon(id, true, None).await,
-        "next" => jobs.next_source(id, crate::jobs::cause::REQUESTED).await,
+    let result = match step {
+        Step::Retry => jobs.retry(id).await,
+        Step::Cancel => jobs.cancel(id).await,
+        Step::Remove => jobs.remove(id).await,
+        Step::Approve => jobs.import_soon(id, true, None).await,
+        Step::Next => jobs.next_source(id, crate::jobs::cause::REQUESTED).await,
         // Not waited for: filing waits behind any other import. The card
         // shows it importing, then filed, or back in review with the reason
         // it was refused.
-        "as-is" => jobs.import_as_is_soon(id, sift::Edits::default()).await,
-        "finish" => jobs.finish(id).await,
-        _ => return StatusCode::NOT_FOUND.into_response(),
+        Step::AsIs => jobs.import_as_is_soon(id, sift::Edits::default()).await,
+        Step::Finish => jobs.finish(id).await,
+        Step::Scam => return scam(&s.app, id).await,
     };
     match result {
         Ok(()) => accepted(),
@@ -291,10 +241,34 @@ pub(in crate::web) async fn act(
     }
 }
 
+async fn scam(app: &App, id: Uuid) -> Response {
+    match views::mark_scam(app, id).await {
+        Ok(scam) => {
+            let moved = scam.jobs.iter().filter(|j| j.moved_to.is_some()).count();
+            let msg = format!(
+                "Banned {}; {moved} of {} albums moved to another peer",
+                scam.peer,
+                scam.jobs.len()
+            );
+            askama_datastar::events([
+                kit::Flash::ok(&msg).patch().into(),
+                kit::Confirm::close().into(),
+            ])
+        }
+        Err(e) => failed(&e),
+    }
+}
+
+#[post("/jobs/{id}/resolve/{release}")]
+pub(in crate::web) struct Resolve {
+    id: Uuid,
+    release: String,
+}
+
 /// One of the job's candidate releases, applied.
 pub(in crate::web) async fn resolve(
     State(s): State<UiState>,
-    Path((id, release)): Path<(Uuid, String)>,
+    Resolve { id, release }: Resolve,
 ) -> Response {
     let Some(release) = crate::library::release_id(&release) else {
         return StatusCode::BAD_REQUEST.into_response();
@@ -305,33 +279,41 @@ pub(in crate::web) async fn resolve(
     }
 }
 
-#[derive(serde::Deserialize)]
-pub(in crate::web) struct ReleaseForm {
+#[post("/jobs/{id}/release")]
+pub(in crate::web) struct UseRelease {
+    id: Uuid,
     release: String,
 }
 
 /// A release named by hand, for when MusicBrainz or Discogs has it but the
 /// matcher did not offer it. Takes the bare id or a pasted release link.
-pub(in crate::web) async fn resolve_pasted(
+pub(in crate::web) async fn use_release(
     State(s): State<UiState>,
-    Path(id): Path<Uuid>,
-    axum::Form(form): axum::Form<ReleaseForm>,
-) -> Response {
-    let release = match s.app.jobs.release_from(id, &form.release).await {
-        Ok(release) => release,
-        Err(e) => return failed(&e),
+    back: Back,
+    UseRelease { id, release }: UseRelease,
+) -> Result<Redirect, Response> {
+    let jobs = &s.app.jobs;
+    let applied = async {
+        let release = jobs.release_from(id, &release).await?;
+        jobs.import_soon(id, false, Some(release)).await
     };
-    match s.app.jobs.import_soon(id, false, Some(release)).await {
-        Ok(()) => accepted(),
-        Err(e) => failed(&e),
+    match applied.await {
+        Ok(()) => Ok(back.or(&Downloads::at())),
+        Err(e) => Err(failed(&e)),
     }
+}
+
+#[get("/jobs/{id}/spectrogram/{n}")]
+pub(in crate::web) struct Spectrogram {
+    id: Uuid,
+    n: u32,
 }
 
 /// Behind the session layer like everything else: a spectrogram is a
 /// picture of someone's music.
 pub(in crate::web) async fn spectrogram(
     State(s): State<UiState>,
-    Path((id, n)): Path<(Uuid, u32)>,
+    Spectrogram { id, n }: Spectrogram,
 ) -> Response {
     match tokio::fs::read(s.app.jobs.spectrogram(id, n)).await {
         Ok(png) => (
@@ -375,7 +357,10 @@ impl SourceLine {
             folder: folder.map(|(f, raw)| {
                 (
                     f.to_string(),
-                    crate::web::browse_href(username, &super::browse::key(raw)),
+                    super::browse::Browse::at()
+                        .username(username)
+                        .key(super::browse::Key(raw.to_vec()))
+                        .to_string(),
                 )
             }),
             found,
@@ -460,19 +445,26 @@ struct Trouble {
     error: String,
 }
 
+#[get("/jobs/{id}/sources")]
+pub(in crate::web) struct SourcesOf {
+    id: Uuid,
+}
+
 /// A card's sources and history, read when it is opened.
-pub(in crate::web) async fn sources(State(s): State<UiState>, Path(id): Path<Uuid>) -> Response {
+pub(in crate::web) async fn sources(
+    State(s): State<UiState>,
+    SourcesOf { id }: SourcesOf,
+) -> Response {
     let (job, events) = tokio::join!(
         crate::db::job(&s.app.db, id),
         crate::db::job_events(&s.app.db, id)
     );
     match (job, events) {
-        (Ok(job), Ok(events)) => Lazy::sources(
-            &id.to_string(),
-            job.as_ref().map_or(0, |j| j.alternates.0.len()),
-        )
-        .answer(Sources::new(job.as_ref(), events).markup()),
-        (Err(e), _) | (_, Err(e)) => Lazy::sources(&id.to_string(), 0).answer(
+        (Ok(job), Ok(events)) => {
+            Lazy::sources(id, job.as_ref().map_or(0, |j| j.alternates.0.len()))
+                .answer(Sources::new(job.as_ref(), events).markup())
+        }
+        (Err(e), _) | (_, Err(e)) => Lazy::sources(id, 0).answer(
             Trouble {
                 error: format!("Couldn't read the history: {e:#}"),
             }
@@ -523,7 +515,12 @@ impl Files {
     }
 }
 
-pub(in crate::web) async fn files(State(s): State<UiState>, Path(id): Path<Uuid>) -> Response {
+#[get("/jobs/{id}/files")]
+pub(in crate::web) struct FilesOf {
+    id: Uuid,
+}
+
+pub(in crate::web) async fn files(State(s): State<UiState>, FilesOf { id }: FilesOf) -> Response {
     let (tracks, error) = match s.app.jobs.tracks(id).await {
         Ok(mut t) => {
             t.sort_by_key(|t| (t.disc, t.track, t.path.clone()));
@@ -554,7 +551,7 @@ pub(in crate::web) async fn files(State(s): State<UiState>, Path(id): Path<Uuid>
             .finish();
         albums.push((shown, format!("https://musicbrainz.org/search?{search}")));
     }
-    Lazy::files(&id.to_string()).answer(
+    Lazy::files(id).answer(
         Files {
             error,
             albums,
@@ -589,27 +586,32 @@ impl Pick {
     }
 }
 
-pub(in crate::web) async fn pick(State(s): State<UiState>, Path(id): Path<Uuid>) -> Response {
-    Lazy::pick(&id.to_string()).answer(Pick::of(&s.app, id, None).await.markup())
+#[get("/jobs/{id}/pick")]
+pub(in crate::web) struct PickOf {
+    id: Uuid,
+}
+
+pub(in crate::web) async fn pick(State(s): State<UiState>, PickOf { id }: PickOf) -> Response {
+    Lazy::pick(id).answer(Pick::of(&s.app, id, None).await.markup())
+}
+
+#[post("/jobs/{id}/pick")]
+pub(in crate::web) struct PickFiles {
+    id: Uuid,
+    /// The files the form showed, and those of them ticked.
+    shown: Vec<String>,
+    want: Vec<String>,
 }
 
 /// The ticked files are fetched and the rest skipped.
 pub(in crate::web) async fn pick_files(
     State(s): State<UiState>,
-    Path(id): Path<Uuid>,
-    body: axum::body::Bytes,
+    PickFiles { id, shown, want }: PickFiles,
 ) -> Response {
-    let form = fields(&body);
+    let want: HashSet<String> = want.into_iter().collect();
     // Only the files the form showed: a source changed since it was drawn
     // brings files nobody has chosen about.
-    let named = |name: &str| -> std::collections::HashSet<String> {
-        form.iter()
-            .filter(|(k, _)| k == name)
-            .map(|(_, v)| v.clone())
-            .collect()
-    };
-    let want = named("want");
-    let skip = named("shown").difference(&want).cloned().collect();
+    let skip = shown.into_iter().filter(|f| !want.contains(f)).collect();
     let error = s
         .app
         .jobs
@@ -618,7 +620,7 @@ pub(in crate::web) async fn pick_files(
         .err()
         .map(|e| format!("{e:#}"));
     let pick = Pick::of(&s.app, id, error).await.markup();
-    Lazy::pick(&id.to_string()).answer(pick)
+    Lazy::pick(id).answer(pick)
 }
 
 /// A job's files against one release, track by track, as beets shows a
@@ -639,9 +641,15 @@ impl Compare {
     }
 }
 
+#[get("/jobs/{id}/compare/{release}")]
+pub(in crate::web) struct CompareTo {
+    id: Uuid,
+    release: String,
+}
+
 pub(in crate::web) async fn compare(
     State(s): State<UiState>,
-    Path((id, release)): Path<(Uuid, String)>,
+    CompareTo { id, release }: CompareTo,
 ) -> Response {
     let Some(release) = crate::library::release_id(&release) else {
         return StatusCode::BAD_REQUEST.into_response();
@@ -650,25 +658,25 @@ pub(in crate::web) async fn compare(
         Ok(c) => (Some(c), None),
         Err(e) => (None, Some(format!("Couldn't compare: {e:#}"))),
     };
-    Lazy::compare(&id.to_string(), &release).answer(Compare { error, cmp }.markup())
+    Lazy::compare(id, &release).answer(Compare { error, cmp }.markup())
 }
 
 #[cfg(test)]
 mod tests {
-    use base64::Engine as _;
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use uuid::Uuid;
 
-    use super::Sources;
-    use super::job::of_path as job_of_path;
-    use crate::web::browse_href;
+    use super::{Downloads, Sources};
 
     #[test]
-    fn a_job_page_is_named_by_its_id_alone() {
-        let id = Uuid::new_v4();
-        assert_eq!(job_of_path(&format!("/jobs/{id}")), Some(id));
-        assert_eq!(job_of_path(&format!("/jobs/{id}/files")), None);
-        assert_eq!(job_of_path("/jobs/nope"), None);
+    fn a_list_of_files_opens_and_closes_in_the_address() {
+        let (one, two) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let at = Downloads::at().filter("burial");
+        let both = at.toggled(two).toggled(one);
+        assert_eq!(
+            both.to_string(),
+            format!("/?filter=burial&open={one}&open={two}")
+        );
+        assert_eq!(both.toggled(one).toggled(two).to_string(), at.to_string());
     }
 
     #[test]
@@ -702,7 +710,7 @@ mod tests {
         let current = view.current.as_ref().unwrap();
         assert_eq!(
             current.folder.as_ref().unwrap().1,
-            browse_href("peer", &URL_SAFE_NO_PAD.encode(&raw))
+            "/browse?username=peer&key=bXVzaWNcY2Fm6Q"
         );
         let found: Vec<_> = view.others.iter().map(|o| o.found).collect();
         assert_eq!(found, [None, Some((2, 15))]);

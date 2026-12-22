@@ -219,8 +219,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Bumped whenever something changes that a person watching would see: the
 /// login status, a transfer's state, queue place or measured rate (once a
 /// second while it moves), the smoothed total speeds (once a second until
-/// they settle at zero), a search spending the budget, or the distributed
-/// network's parent or children. Shared by every engine in the process.
+/// they settle at zero), a search spending the budget, the distributed
+/// network's parent or children, or the upload slots or speed limits being
+/// set. Shared by every engine in the process.
 static CHANGES: std::sync::LazyLock<watch::Sender<u64>> =
     std::sync::LazyLock::new(|| watch::channel(0).0);
 
@@ -513,11 +514,13 @@ impl Engine {
 
     pub fn set_upload_slots(&self, slots: usize) {
         self.0.uploads.set_slots(slots);
+        changed();
     }
 
     pub fn set_limits(&self, upload: u64, download: u64) {
         self.0.up_limit.set_rate(upload);
         self.0.down_limit.set_rate(download);
+        changed();
     }
 
     pub fn set_profile(&self, profile: Profile) {

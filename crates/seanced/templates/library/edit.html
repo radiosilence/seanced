@@ -1,8 +1,13 @@
-{% let form = kit::Form::post("/library/preview/edit").id("{}-edit"|format(slot)) %}
+{%
+    let form = kit::Form::post(crate::web::page::library::plan::Preview::at(
+        crate::web::page::library::Action::Edit,
+    )
+    .to_string())
+    .id("{}-edit"|format(slot))
+%}
 <form {{ form.attrs() }} class="my-2 border-l-2 border-rule px-3 py-2.5">
   {{ kit::Input::hidden("path", path) }}
   {{ kit::Input::hidden("slot", slot) }}
-  {% include "library/filter.html" %}
   <p class="text-meta text-muted">Change what needs changing; the preview lists each field as it is and as it would be. A field the files disagree on is left alone unless typed. The release type is MusicBrainz's: one primary type, and any of the secondary types beside it. Changing an artist clears that file's list of artists and their MusicBrainz ids; Credit artists splits it again.</p>
   <div class="my-2 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2">
     {% for (field, label) in self.fields() %}

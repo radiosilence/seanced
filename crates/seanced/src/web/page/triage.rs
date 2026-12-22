@@ -1,32 +1,35 @@
 //! The Triage tab: why albums did not land cleanly, by cause, with every
 //! example, over a period chosen in the address.
 
-use askama::Template;
+use askamastar::{Changes, Page, get, view};
+use axum::extract::State;
+use axum::response::Result;
 use koan_kit_web as kit;
 
-use super::{Body, Page, Tab, View};
+use super::Tab;
 use crate::jobs::views::TriageCause;
+use crate::live::Topic;
 use crate::web::UiState;
+use crate::web::layout::{Frame, changes};
 
 /// The newest events drawn for each cause; the count covers the rest.
 const EXAMPLES: usize = 20;
 
-pub(in crate::web) struct Triage;
-
-#[derive(serde::Deserialize, Default)]
-pub(in crate::web) struct Days {
-    days: Option<i64>,
+#[get("/triage")]
+pub(in crate::web) struct Triage {
+    #[default(7)]
+    days: i64,
 }
 
-#[derive(Template)]
-#[template(path = "triage/page.html")]
-struct TriagePage {
-    days: i64,
+#[view("triage/page.html")]
+pub(in crate::web) struct TriageView {
+    frame: Frame,
+    at: Triage,
     causes: Vec<TriageCause>,
     error: Option<String>,
 }
 
-impl TriagePage {
+impl TriageView {
     fn periods(&self) -> &'static [i64] {
         &[7, 30, 90]
     }
@@ -39,21 +42,24 @@ impl TriagePage {
 }
 
 impl Page for Triage {
-    const TAB: Tab = Tab::Triage;
-    const STREAM: &'static str = "/stream/triage";
-    type Args = View<Days>;
+    type Cx = State<UiState>;
+    type View = TriageView;
 
-    async fn body(s: &UiState, View(q): View<Days>) -> anyhow::Result<Body> {
-        let days = q.days.unwrap_or(7).clamp(1, 365);
-        let (causes, error) = match crate::jobs::views::triage(&s.app, days, EXAMPLES).await {
+    async fn load(&self, s: &State<UiState>) -> Result<TriageView> {
+        let (causes, error) = match crate::jobs::views::triage(&s.app, self.days, EXAMPLES).await {
             Ok(causes) => (causes, None),
             Err(e) => (Vec::new(), Some(e.to_string())),
         };
-        Ok(Body::of(&TriagePage {
-            days,
+        Ok(TriageView {
+            frame: Frame::of(&s.app, Tab::Triage).await,
+            at: self.clone(),
             causes,
             error,
-        }))
+        })
+    }
+
+    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
+        Some(changes(s, &[Topic::Jobs]))
     }
 }
 

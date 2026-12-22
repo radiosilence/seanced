@@ -1,12 +1,11 @@
 //! The web UI: server-rendered HTML patched over SSE by Datastar.
 //!
 //! Each tab in the nav is a module under [`page`], drawn by its own template
-//! under `templates/<tab>/` around the shared layout ([`layout`]). A page
-//! names a few regions by id, and Datastar morphs a region whole when the
-//! server sends it again: a handler answering an action, or the page's live
-//! stream ([`stream`]), which sends a region only when it changed. Markup
-//! comes from templates and the kit's components alone, so every value in it
-//! is escaped exactly once, where a template writes it.
+//! under `templates/<tab>/` within the shared document ([`layout`]). A page
+//! says what it shows and when that changes, and askamastar sends an open one
+//! the elements that differ. Markup comes from templates and the kit's
+//! components alone, so every value in it is escaped exactly once, where a
+//! template writes it.
 //!
 //! Every route but sign-in, the probe and the static assets sits behind the
 //! session layer, which wraps the router whole so a route added later is
@@ -15,7 +14,8 @@
 use std::sync::Arc;
 
 use askama::Template;
-use askama_datastar::{Asset, Csp, ElementPatchMode, Html, PatchSignals, SecurityHeaders};
+use askama_datastar::{Asset, Csp, ElementPatchMode, Html, SecurityHeaders};
+use askamastar::RouterExt as _;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::Request;
@@ -39,9 +39,10 @@ mod fixture;
 mod layout;
 mod page;
 mod peer;
-mod stream;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod typed;
 
 #[derive(Clone)]
 pub struct UiState {
@@ -50,6 +51,8 @@ pub struct UiState {
     pub sessions: Sessions,
     pub http: reqwest::Client,
     library: page::library::Runs,
+    /// What pages show of the library.
+    shelf: page::library::Shelf,
     /// Album art previewed and not yet applied.
     art: page::library::ArtStash,
     /// This account's own share listing, read from the index.
@@ -58,10 +61,8 @@ pub struct UiState {
     peers: peer::Peers,
 }
 
-/// Every route the UI answers, in one place: the pages, each page's live
-/// stream, and the actions the pages post to. A page is drawn by
-/// [`page::serve`] and a stream run by [`stream::serve`], each from the
-/// module named after its tab; an action is a handler in its page's module.
+/// Every route the UI answers, in one place: the pages, and the actions they
+/// post to, each in the module named after its tab.
 pub fn router(app: Arc<App>) -> Router {
     let state = UiState::new(app);
     page::library::resume(&state);
@@ -76,6 +77,7 @@ impl UiState {
             app,
             http: reqwest::Client::new(),
             library: page::library::Runs::new(),
+            shelf: Default::default(),
             art: Default::default(),
             own: Default::default(),
             peers: Default::default(),
@@ -89,160 +91,98 @@ fn routes(state: UiState) -> Router {
     use page::{
         activity::Activity, bans, bans::Bans, browse, browse::Browse, chat, chat::Chat, downloads,
         downloads::Downloads, downloads::job::Job, library, library::Library, profile,
-        profile::ProfilePage, search, search::Search, settings, settings::Settings, triage::Triage,
+        profile::Profile, search, search::Search, settings, settings::Settings, triage::Triage,
         uploads, uploads::Uploads, wishlist, wishlist::Wishlist,
     };
-    use stream::{Quiet, tab};
 
     let pages = Router::new()
-        .route("/", get(page::serve::<Downloads>))
-        .route("/jobs/{id}", get(page::serve::<Job>))
-        .route("/search", get(page::serve::<Search>))
-        .route("/uploads", get(page::serve::<Uploads>))
-        .route("/activity", get(page::serve::<Activity>))
-        .route("/wishlist", get(page::serve::<Wishlist>))
-        .route("/library", get(page::serve::<Library>))
-        .route("/browse", get(page::serve::<Browse>))
-        .route("/chat", get(page::serve::<Chat>))
+        .page::<Downloads>()
+        .page::<Job>()
+        .page::<Search>()
+        .page::<Browse>()
+        .page::<Chat>()
+        .page::<Library>()
+        .page::<Profile>()
+        .page::<Uploads>()
+        .page::<Activity>()
+        .page::<Bans>()
+        .page::<Settings>()
+        .page::<Triage>()
+        .page::<Wishlist>();
+    // Files are sent as multipart, which askamastar does not read, so these have the check it would make made for them.
+    let uploads = Router::new()
         .route(
             "/profile",
-            get(page::serve::<ProfilePage>)
-                .post(profile::save)
-                .layer(DefaultBodyLimit::max(profile::MAX_UPLOAD)),
+            post(profile::save).layer(DefaultBodyLimit::max(profile::MAX_UPLOAD)),
         )
-        .route("/bans", get(page::serve::<Bans>))
-        .route("/settings", get(page::serve::<Settings>))
-        .route("/triage", get(page::serve::<Triage>));
-    let streams = Router::new()
-        .route(
-            "/stream/downloads",
-            get(stream::serve::<stream::downloads::Downloads>),
-        )
-        .route("/stream/job", get(stream::serve::<stream::job::Job>))
-        .route(
-            "/stream/search",
-            get(stream::serve::<stream::search::Search>),
-        )
-        .route(
-            "/stream/uploads",
-            get(stream::serve::<stream::uploads::Uploads>),
-        )
-        .route(
-            "/stream/activity",
-            get(stream::serve::<stream::activity::Activity>),
-        )
-        .route(
-            "/stream/wishlist",
-            get(stream::serve::<stream::wishlist::Wishlist>),
-        )
-        .route(
-            "/stream/library",
-            get(stream::serve::<stream::library::Library>),
-        )
-        .route(
-            "/stream/browse",
-            get(stream::serve::<stream::browse::Browse>),
-        )
-        .route("/stream/chat", get(stream::serve::<stream::chat::Chat>))
-        .route(
-            "/stream/profile",
-            get(stream::serve::<stream::profile::Profile>),
-        )
-        .route(
-            "/stream/bans",
-            get(stream::serve::<Quiet<{ tab(page::Tab::Bans) }>>),
-        )
-        .route(
-            "/stream/settings",
-            get(stream::serve::<Quiet<{ tab(page::Tab::Settings) }>>),
-        )
-        .route(
-            "/stream/triage",
-            get(stream::serve::<Quiet<{ tab(page::Tab::Triage) }>>),
-        );
-    let actions = Router::new()
-        // The status line and every page's peers.
-        .route("/account", post(layout::account))
-        .route("/reconnect", post(layout::reconnect))
-        .route("/peer/ban", post(peer::ban))
-        .route("/peer/unban", post(peer::unban))
-        // Search
-        .route("/download", post(search::download))
-        .route("/search/tabs/{id}/pin", post(search::pin))
-        .route("/search/tabs/{id}/close", post(search::close))
-        .route("/search/tabs/{id}/again", post(search::again))
-        .route("/search/tabs/close-unpinned", post(search::close_unpinned))
-        // Downloads
-        .route("/import-url", post(downloads::import_url))
-        .route("/jobs/{id}/{action}", post(downloads::act))
-        .route("/jobs/{id}/resolve/{release}", post(downloads::resolve))
-        .route("/jobs/{id}/release", post(downloads::resolve_pasted))
-        .route("/jobs/{id}/spectrogram/{n}", get(downloads::spectrogram))
-        .route("/jobs/{id}/sources", get(downloads::sources))
-        .route("/jobs/{id}/files", get(downloads::files))
-        .route(
-            "/jobs/{id}/pick",
-            get(downloads::pick).post(downloads::pick_files),
-        )
-        .route("/jobs/{id}/compare/{release}", get(downloads::compare))
-        // Uploads
-        .route("/uploads/cancel", post(uploads::cancel))
-        // Wishlist
-        .route("/wishlist/add", post(wishlist::add))
-        .route("/wishlist/{id}/remove", post(wishlist::remove))
-        // Library
-        .route("/library/more", post(library::more))
-        .route("/library/album", get(library::album))
-        .route("/library/album/releases", get(library::releases))
-        .route(
-            "/library/album/releases/search",
-            get(library::find_releases),
-        )
-        .route("/library/album/edit", get(library::edit_form))
-        .route("/library/album/cover", get(library::cover))
-        .route("/library/dismiss", get(library::dismiss))
         .route(
             "/library/art/preview",
             post(library::art_preview)
                 .layer(DefaultBodyLimit::max(crate::art::MAX_BYTES + (1 << 20))),
         )
-        .route("/library/art/pending/{token}", get(library::pending_art))
-        .route("/library/edit", post(library::batch_form))
-        .route("/library/preview/{action}", post(library::plan::preview))
-        .route("/library/apply/{action}", post(library::run::apply))
-        .route("/library/keep", post(library::run::keep))
-        .route("/library/convert", post(library::run::convert))
-        .route("/library/doubles", post(library::run::doubles))
-        .route("/library/run/clear", post(library::run::clear))
-        // Browse
-        .route("/browse/files", post(browse::download_files))
-        .route("/browse/tree", post(browse::download_tree))
-        // Chat
-        .route("/chat/rooms", get(chat::rooms))
-        .route("/chat/open", post(chat::open))
-        .route("/chat/send", post(chat::send))
-        .route("/chat/join", post(chat::join))
-        .route("/chat/leave", post(chat::leave))
-        .route("/chat/buddy/add", post(chat::add_buddy))
-        .route("/chat/buddy/remove", post(chat::remove_buddy))
-        // Profile
-        .route("/profile/picture", get(profile::picture))
-        // Bans
-        .route("/bans/add", post(bans::ban))
-        .route("/bans/remove", post(bans::unban))
-        .route("/bans/patterns/add", post(bans::ban_pattern))
-        .route("/bans/patterns/remove", post(bans::unban_pattern))
-        // Settings
-        .route("/settings/slots", post(settings::slots))
-        .route("/settings/limits", post(settings::limits))
-        .route("/settings/rescan", post(settings::rescan))
-        .route("/settings/interest", post(settings::interest));
-    let protected = pages
-        .merge(streams)
-        .merge(actions)
         .layer(axum::middleware::from_fn(
             askama_datastar::require_datastar_on_post,
-        ))
+        ));
+    let actions = Router::new()
+        .handle(layout::account)
+        .handle(layout::reconnect)
+        .handle(peer::set_ban)
+        .handle(chat::say)
+        .handle(chat::join)
+        .handle(chat::leave)
+        .handle(chat::add_buddy)
+        .handle(chat::set_buddy)
+        .handle(profile::refresh)
+        .handle(profile::picture)
+        .handle(browse::refresh)
+        .handle(library::releases)
+        .handle(library::find_releases)
+        .handle(library::art_form)
+        .handle(library::cover)
+        .handle(library::pending_art)
+        .handle(library::dismiss)
+        .handle(library::plan::edit_form)
+        .handle(library::plan::batch_form)
+        .handle(library::plan::preview)
+        .handle(library::run::apply)
+        .handle(library::run::keep)
+        .handle(library::run::convert)
+        .handle(library::run::doubles)
+        .handle(library::run::clear)
+        .handle(browse::download_files)
+        .handle(browse::download_file)
+        .handle(browse::download_tree)
+        .handle(search::download)
+        .handle(search::pin)
+        .handle(search::close)
+        .handle(search::again)
+        .handle(search::close_unpinned)
+        .handle(downloads::import_url)
+        .handle(downloads::act)
+        .handle(downloads::resolve)
+        .handle(downloads::use_release)
+        .handle(downloads::spectrogram)
+        .handle(downloads::sources)
+        .handle(downloads::files)
+        .handle(downloads::pick)
+        .handle(downloads::pick_files)
+        .handle(downloads::compare)
+        .handle(uploads::cancel)
+        .handle(bans::ban)
+        .handle(bans::unban)
+        .handle(bans::ban_matching)
+        .handle(bans::unban_matching)
+        .handle(wishlist::add)
+        .handle(wishlist::remove)
+        .handle(settings::slots)
+        .handle(settings::limits)
+        .handle(settings::rescan)
+        .handle(settings::interest)
+        .handle(settings::forget);
+    let protected = pages
+        .merge(actions)
+        .merge(uploads)
+        .layer(axum::middleware::map_response(unstored))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::auth::extract::require_session,
@@ -251,7 +191,7 @@ fn routes(state: UiState) -> Router {
         .merge(protected)
         .merge(crate::auth::routes::router(state.sessions.clone()))
         .route("/healthz", get(|| async { "ok" }))
-        .route("/assets/datastar.js", get(askama_datastar::script::serve))
+        .datastar()
         .route("/assets/app.css", get(APP_CSS.serve()))
         .route("/assets/geist-mono.woff2", get(kit::font::serve))
         // Public like the other assets: a browser asks for the icon before anyone signs in.
@@ -262,6 +202,17 @@ fn routes(state: UiState) -> Router {
         .layer(axum::middleware::from_fn(compress_events))
         .layer(tower_http::compression::CompressionLayer::new())
         .with_state(state)
+}
+
+/// What is behind a session is not kept by the browser, which would show it
+/// again on Back after signing out. A picture says for itself how long it is
+/// good for.
+async fn unstored(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .entry(http::header::CACHE_CONTROL)
+        .or_insert(http::HeaderValue::from_static("no-store"));
+    response
 }
 
 /// Event streams compressed as they go: tower-http leaves them alone,
@@ -372,9 +323,24 @@ fn insert(selector: &str, mode: ElementPatchMode, html: &Html) -> Event {
     html.patch().selector(selector).mode(mode).into()
 }
 
-/// Signals set from the server, as JSON: how a form is cleared once what it sent has been accepted.
-fn signals(json: serde_json::Value) -> Event {
-    PatchSignals::new(json.to_string()).into()
+/// A read that failed, as a page's answer: an open page is left as it is and
+/// asks again.
+fn unread(e: impl Into<anyhow::Error>) -> Response {
+    tracing::warn!(error = ?e.into(), "could not read a page");
+    let answer = (
+        http::StatusCode::SERVICE_UNAVAILABLE,
+        "This could not be read. Try again.",
+    );
+    axum::response::IntoResponse::into_response(answer)
+}
+
+/// An action taken: any earlier error cleared and the page's question
+/// closed.
+fn accepted() -> Response {
+    askama_datastar::events([
+        kit::Flash::region().patch().into(),
+        kit::Confirm::close().into(),
+    ])
 }
 
 /// An error, as the flash over the page.
@@ -386,12 +352,6 @@ fn failed(e: &anyhow::Error) -> Response {
 /// which `axum::Form` does not collect.
 fn fields(body: &[u8]) -> Vec<(String, String)> {
     url::form_urlencoded::parse(body).into_owned().collect()
-}
-
-/// What an action was sent: a button posts the page's signals, so it names
-/// its row in the address's query; a form posts its fields.
-fn sent(query: Option<&str>, body: &[u8]) -> Vec<(String, String)> {
-    fields(query.map_or(body, str::as_bytes))
 }
 
 fn field<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -458,44 +418,20 @@ fn folder_heading(folder: &str) -> Option<String> {
     }
 }
 
-/// A user's shares at a folder (the top when `key` is empty).
-fn browse_href(username: &str, key: &str) -> String {
-    place_url("/browse", &[("username", username), ("key", key)])
+/// A user's shares, from the top.
+fn browse_href(username: &str) -> String {
+    page::browse::Browse::at().username(username).to_string()
 }
 
 /// A user's profile; this account's own when `username` is empty.
 fn profile_href(username: &str) -> String {
-    place_url("/profile", &[("username", username)])
+    page::profile::Profile::at().username(username).to_string()
 }
 
-/// A conversation: `kind` is `room` or `pm`.
-fn chat_href(kind: &str, name: &str) -> String {
-    place_url("/chat", &[("kind", kind), ("name", name)])
-}
-
-/// An address with its query, as the page keeps it.
-fn place_url(path: &str, params: &[(&str, &str)]) -> String {
-    let query: String = url::form_urlencoded::Serializer::new(String::new())
-        .extend_pairs(params.iter().filter(|(_, v)| !v.is_empty()))
-        .finish();
-    if query.is_empty() {
-        path.to_string()
-    } else {
-        format!("{path}?{query}")
-    }
-}
-
-/// The address of an action on one row of a list. A button posts the page's
-/// signals, not a form, so the row it acts on travels in the query.
-fn row_url(path: &str, key: &str, value: &str) -> String {
-    place_url(path, &[(key, value)])
-}
-
-/// Where the page now is, for the address bar. Every action that moves
-/// within a page reports it, so a reload, a shared link or back and forward
-/// return to the same place: the address is the one that draws it.
-fn place(url: &str) -> Event {
-    signals(serde_json::json!({ "url": url }))
+/// A private conversation with a user.
+fn message_href(username: &str) -> String {
+    use page::chat::{Chat, Kind};
+    Chat::with(Kind::Pm, username).to_string()
 }
 
 /// Rows shown at first, and added by each "Show more", in the lists that

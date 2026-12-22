@@ -2,7 +2,7 @@
 <div id="{{ slot }}-pv-apply" class="mt-2.5 flex flex-wrap items-center gap-2">
   {%- if let Some(action) = action %}{{
       kit::Button::primary(action.name())
-          .post("/library/apply/{}"|format(action.slug()))
+          .post(crate::web::page::library::run::Apply::at(*action).to_string())
           .sends("{}-apply"|format(slot))
   }}{{ kit::SelectionCount::new("{} album ticked", "{} albums ticked").class("text-meta text-muted") }}{% endif -%}
   {{ kit::Button::quiet("Cancel").get(self.dismiss()) }}</div>

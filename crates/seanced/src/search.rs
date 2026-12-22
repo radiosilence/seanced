@@ -95,16 +95,13 @@ pub(crate) fn listen(
     })
 }
 
-/// The answers to a search of `query` already under way, to follow it
-/// without sending another: `None` when no search of those words is
-/// listening.
-pub(crate) fn listening(query: &str) -> Option<tokio::sync::watch::Receiver<Heard>> {
+/// What a search of `query` has heard, without sending another: `None` when
+/// those words were not searched for lately.
+pub(crate) fn heard(query: &str) -> Option<Heard> {
     let key = query.trim().to_lowercase();
-    SEARCHES
-        .lock()
-        .get(&key)
-        .map(|(_, _, heard)| heard.clone())
-        .filter(|heard| !heard.borrow().done && heard.has_changed().is_ok())
+    let searches = SEARCHES.lock();
+    let (_, _, heard) = searches.get(&key)?;
+    Some(heard.borrow().clone())
 }
 
 /// Registers the search before it is paced, under the same lock as the
@@ -166,6 +163,7 @@ where
                     error: Some(format!("{e:#}").into()),
                     ..Default::default()
                 });
+                crate::live::changed(crate::live::Topic::Search);
                 return;
             }
         };
@@ -202,6 +200,7 @@ where
                     finished: done.then(chrono::Utc::now),
                     error: None,
                 });
+                crate::live::changed(crate::live::Topic::Search);
             }
             if done {
                 break;

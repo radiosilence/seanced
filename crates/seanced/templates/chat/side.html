@@ -5,9 +5,12 @@
       <ul class="rows">
         {% for r in rooms %}
           <li>{{
-              kit::Link::new(r.0, crate::web::chat_href("room", r.0))
-                  .in_place()
-                  .class("wrap-anywhere")
+              kit::Link::new(
+                  r.0,
+                  crate::web::page::chat::Chat::with(crate::web::page::chat::Kind::Room, r.0)
+                      .to_string(),
+              )
+              .class("wrap-anywhere")
           }}<span class="text-meta text-muted wrap-anywhere">{{ r.1 }} in the room</span></li>
         {% endfor %}
       </ul>
@@ -19,13 +22,11 @@
             <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 basis-full">
               {% if c.unread > 0 %}{%
                   filter kit::wrap(
-                      kit::Link::new("", crate::web::chat_href("pm", c.username))
-                          .in_place()
+                      kit::Link::new("", crate::web::message_href(c.username))
                           .class("wrap-anywhere"),
                   )
               %}<strong>{{ c.username }}</strong>{% endfilter %}{% else %}{{
-                  kit::Link::new(c.username, crate::web::chat_href("pm", c.username))
-                      .in_place()
+                  kit::Link::new(c.username, crate::web::message_href(c.username))
                       .class("wrap-anywhere")
               }}{% endif %}
               {% if c.unread > 0 %}{{ kit::Status::ok("{} new"|format(c.unread)) }}{% endif %}
@@ -35,6 +36,26 @@
           </li>
         {% endfor %}
       </ul>
+      <form{{ crate::web::page::chat::Chat::at().form() }}
+        class="flex flex-wrap items-center gap-2"
+      >
+        {{
+            kit::Input::hidden(
+                crate::web::page::chat::Chat::KIND,
+                crate::web::page::chat::Kind::Pm.word(),
+            )
+        }}
+        {{
+            kit::Input::text(crate::web::page::chat::Chat::NAME)
+                .label("Who to message")
+                .placeholder("Username")
+                .autocomplete("off")
+                .attr("autocapitalize", "off")
+                .required()
+                .class("min-w-0 flex-[1_1_160px]")
+        }}
+        {{ kit::Button::primary("Message").submit() }}
+      </form>
       <h2 class="section-title">Buddies</h2>
       {% if buddies.is_empty() %}{{ kit::Empty::new("No buddies.").compact() }}{% endif %}
       <ul class="rows">
@@ -42,22 +63,39 @@
           <li>
             <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 basis-full">
               {{
-                  kit::Link::new(b.username, crate::web::chat_href("pm", b.username))
-                      .in_place()
+                  kit::Link::new(b.username, crate::web::message_href(b.username))
                       .class("wrap-anywhere")
               }}
               {{ crate::web::state(b.status, b.status) }}
               <span class="flex-1 max-sm:hidden"></span>
               {{ kit::Button::quiet("Profile").href(crate::web::profile_href(b.username)) }}
-              {{ kit::Button::quiet("Browse").href(crate::web::browse_href(b.username, "")) }}
-              {{
-                  kit::Button::quiet("Remove")
-                      .post(crate::web::row_url("/chat/buddy/remove", "username", b.username))
-              }}
+              {{ kit::Button::quiet("Browse").href(crate::web::browse_href(b.username)) }}
+              {{ crate::web::page::chat::buddy_button(b.username, true) }}
             </div>
             {% if !b.note.is_empty() %}<div class="basis-full text-meta text-muted wrap-anywhere">{{ b.note }}</div>{% endif %}
           </li>
         {% endfor %}
       </ul>
+      <form{{ crate::web::page::chat::AddBuddy::at().form() }}
+        class="flex flex-wrap items-center gap-2"
+      >
+        {{
+            kit::Input::text(crate::web::page::chat::AddBuddy::USERNAME)
+                .label("Who to add")
+                .placeholder("Username")
+                .autocomplete("off")
+                .attr("autocapitalize", "off")
+                .required()
+                .class("min-w-0 flex-[1_1_160px]")
+        }}
+        {{
+            kit::Input::text(crate::web::page::chat::AddBuddy::NOTE)
+                .label("Note")
+                .placeholder("Note")
+                .autocomplete("off")
+                .class("min-w-0 flex-[1_1_160px]")
+        }}
+        {{ kit::Button::bordered("Add buddy").submit() }}
+      </form>
   {% endmatch %}
 </div>

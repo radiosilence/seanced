@@ -5,18 +5,18 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use askama_datastar::ElementPatchMode;
-use axum::extract::{Query, State};
+use askamastar::post;
+use axum::extract::State;
 use axum::response::Response;
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::peer::UserInfo;
 use slsk_engine::slsk_proto::server::{FromServer, ToServer, UserStatus};
 use slsk_engine::{Engine, Event};
 
-use super::asked::{Asked, Outcome};
+use super::asked::{Asked, Lapse, Outcome};
 use super::page::browse::{Info, Listing};
 use super::page::profile::Server;
-use super::{UiState, failed, insert, place_url};
+use super::{UiState, failed};
 
 /// A peer's whole share list and what they say of themselves.
 pub(super) type Shares = (Listing, Option<Info>);
@@ -34,7 +34,7 @@ const MAX_PICTURE: usize = 1 << 20;
 #[derive(Clone)]
 pub(super) struct Peers {
     /// Share lists: large, slow to send, and a burden on the peer, so kept
-    /// ten minutes and only the last few.
+    /// ten minutes after they were last looked at, and only the last few.
     pub(super) shares: Arc<Asked<Shares>>,
     /// What a peer says of themselves: description, picture, slots.
     pub(super) info: Arc<Asked<Arc<UserInfo>>>,
@@ -48,10 +48,10 @@ impl Default for Peers {
     fn default() -> Self {
         let minute = Duration::from_secs(60);
         Self {
-            shares: Arc::new(Asked::new(10 * minute, minute, 4)),
-            info: Arc::new(Asked::new(10 * minute, minute, 16)),
-            server: Arc::new(Asked::new(minute, minute, 64)),
-            status: Arc::new(Asked::new(5 * minute, minute, 2000)),
+            shares: Arc::new(Asked::new(Lapse::Unseen, 10 * minute, 2 * minute, 4)),
+            info: Arc::new(Asked::new(Lapse::Unseen, 10 * minute, 2 * minute, 16)),
+            server: Arc::new(Asked::new(Lapse::Aged, minute, minute, 64)),
+            status: Arc::new(Asked::new(Lapse::Aged, 5 * minute, minute, 2000)),
         }
     }
 }
@@ -142,51 +142,32 @@ async fn status(engine: &Engine, username: &str) -> Outcome<&'static str> {
         .unwrap_or_else(|_| Err("no answer".to_string()))
 }
 
-/// A peer an action names in its address, since a button posts the page's
-/// signals rather than a form.
-#[derive(serde::Deserialize)]
-pub(super) struct PeerQuery {
-    pub(super) username: String,
-}
-
-/// The key a peer's Ban button carries, so one press redraws every copy of
-/// it on the page whatever characters the name holds.
-fn key(username: &str) -> String {
-    username.bytes().map(|b| format!("{b:02x}")).collect()
+/// Bans a peer, or no longer does.
+#[post("/peers/{username}/banned/{banned}")]
+pub(super) struct SetBan {
+    username: String,
+    banned: bool,
 }
 
 /// A Ban button for a peer, or Unban once banned. Banning asks first: it
 /// refuses the peer everything and stops them being downloaded from.
 pub(super) fn ban_button(username: &str, banned: bool) -> kit::Button<'static> {
-    let (button, action) = if banned {
-        (kit::Button::quiet("Unban"), "/peer/unban")
+    let button = if banned {
+        kit::Button::quiet("Unban")
     } else {
-        (
-            kit::Button::quiet("Ban")
-                .bad()
-                .confirm("Ban this user?", "Ban")
-                .detail("They get nothing more from you, and nothing is downloaded from them."),
-            "/peer/ban",
-        )
+        kit::Button::quiet("Ban")
+            .bad()
+            .confirm("Ban this user?", "Ban")
+            .detail("They get nothing more from you, and nothing is downloaded from them.")
     };
-    button
-        .post(place_url(action, &[("username", username)]))
-        .data("peer-ban", key(username))
+    button.post(SetBan::at(username, !banned).to_string())
 }
 
-pub(super) async fn ban(State(s): State<UiState>, Query(p): Query<PeerQuery>) -> Response {
-    set(&s, &p.username, true).await
-}
-
-pub(super) async fn unban(State(s): State<UiState>, Query(p): Query<PeerQuery>) -> Response {
-    set(&s, &p.username, false).await
-}
-
-/// Every copy of the peer's button on the page swapped for its other state.
-/// They are found by the key they carry rather than an id, since one peer's
-/// button can appear many times.
-async fn set(s: &UiState, username: &str, banned: bool) -> Response {
-    if let Err(e) = crate::social::bans::set_ban(&s.app, username, banned).await {
+pub(super) async fn set_ban(
+    State(s): State<UiState>,
+    SetBan { username, banned }: SetBan,
+) -> Response {
+    if let Err(e) = crate::social::bans::set_ban(&s.app, &username, banned).await {
         return failed(&e);
     }
     if !banned
@@ -194,7 +175,7 @@ async fn set(s: &UiState, username: &str, banned: bool) -> Response {
             .app
             .session
             .engine()
-            .and_then(|e| e.ban_pattern_for(username))
+            .and_then(|e| e.ban_pattern_for(&username))
     {
         return failed(&anyhow::anyhow!(
             "{username} is still banned by the pattern {pattern}; remove it on the Bans page"
@@ -206,11 +187,6 @@ async fn set(s: &UiState, username: &str, banned: bool) -> Response {
         format!("Unbanned {username}")
     };
     askama_datastar::events([
-        insert(
-            &format!("[data-peer-ban=\"{}\"]", key(username)),
-            ElementPatchMode::Replace,
-            &ban_button(username, banned).html(),
-        ),
         kit::Flash::ok(&said).patch().into(),
         kit::Confirm::close().into(),
     ])

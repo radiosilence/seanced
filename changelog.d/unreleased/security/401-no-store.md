@@ -1,0 +1,1 @@
+- **Pages are not kept by the browser.** Everything behind sign-in is sent with `Cache-Control: no-store`, so Back shows none of it after signing out. Pictures keep their own caching.

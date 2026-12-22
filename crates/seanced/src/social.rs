@@ -648,6 +648,14 @@ impl Social {
             .collect())
     }
 
+    pub(crate) async fn is_buddy(&self, username: &str) -> bool {
+        let Ok(engine) = self.engine() else {
+            return false;
+        };
+        let names = self.buddy_names(&engine.username()).await;
+        names.iter().any(|n| n == username)
+    }
+
     pub async fn add_buddy(&self, username: &str, note: &str) -> Result<()> {
         let engine = self.engine()?;
         let (account, buddy, note) = (engine.username(), username.to_string(), note.to_string());
@@ -659,6 +667,7 @@ impl Social {
                 )
             })
             .await?;
+        crate::live::changed(crate::live::Topic::Chat);
         engine.send(ToServer::WatchUser {
             username: username.into(),
         })?;
@@ -680,6 +689,7 @@ impl Social {
             username: username.into(),
         })?;
         self.statuses.remove(username);
+        crate::live::changed(crate::live::Topic::Chat);
         Ok(())
     }
 
@@ -786,6 +796,7 @@ impl Social {
             let (account, item) = (account.clone(), item.to_string());
             self.db
                 .run(move |c| {
+                    crate::live::note(crate::live::Topic::Social);
                     c.query_row(
                         "DELETE FROM interests WHERE account = ?1 AND item = ?2 RETURNING liked",
                         params![account, item],
@@ -804,6 +815,7 @@ impl Social {
             let thing = item.to_string();
             self.db
                 .run(move |c| {
+                    crate::live::note(crate::live::Topic::Social);
                     c.execute(
                         "INSERT INTO interests (account, item, liked) VALUES (?1, ?2, ?3)",
                         params![account, thing, liked],
