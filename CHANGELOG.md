@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.46.0
+
+### Added
+
+- **Discs of one album join in one folder.** Albums filed a disc at a time join when `modifyAlbums` or `editTracks` gives them one album name and their own disc numbers; two covers of the same name are both kept. Joining, and any hand edit, fills in disc numbers and disc and track totals that are absent or too low, shown in the preview first. `libraryTracks` and `jobTracks` report `trackTotal` and `discTotal`.
+
 ## 0.45.0
 
 ### Changed
