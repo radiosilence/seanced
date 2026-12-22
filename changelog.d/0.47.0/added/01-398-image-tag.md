@@ -1,0 +1,1 @@
+- **The Pulumi package can run a chosen build.** `image.tag` deploys that image instead of the release the package was published with. Images built on main are tagged with their commit's full SHA, so a change can be tried on an installation before it is released.

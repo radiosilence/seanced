@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SeancedConfSchema, insideMediaRoot, networkEnv } from "./seanced.schemas.ts";
+import { APP_VERSION } from "./versions.ts";
 
 const base = { mediaRoot: "/mnt/kontent", library: "/mnt/kontent/music", downloads: "/mnt/kontent/slsk" };
 
@@ -9,6 +10,13 @@ describe("SeancedConfSchema", () => {
     expect(c.listenPort).toBe(2240);
     expect(c.statePath).toBe("/var/lib/slsk");
     expect(insideMediaRoot(c)).toBe(true);
+  });
+
+  it("runs the package's own release unless given a build", () => {
+    const repository = "ghcr.io/radiosilence/seanced";
+    expect(SeancedConfSchema.parse(base).image).toEqual({ repository, tag: `v${APP_VERSION}` });
+    expect(SeancedConfSchema.parse({ ...base, image: { tag: "abc123" } }).image).toEqual({ repository, tag: "abc123" });
+    expect(() => SeancedConfSchema.parse({ ...base, image: { tag: "" } })).toThrow();
   });
 
   it("refuses relative paths, which would mount the wrong thing silently", () => {

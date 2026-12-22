@@ -1,7 +1,19 @@
 import * as z from "zod";
 import { AbsolutePath, ResourcesSchema } from "./contract.ts";
+import { APP_VERSION } from "./versions.ts";
 
 export const SeancedConfSchema = z.strictObject({
+  image: z
+    .strictObject({
+      repository: z.string().min(1).default("ghcr.io/radiosilence/seanced"),
+      /**
+       * The release this package was published with, unless given. Every
+       * image built on main is tagged with its commit's full SHA, for running
+       * a build that is not released.
+       */
+      tag: z.string().min(1).default(`v${APP_VERSION}`),
+    })
+    .prefault({}),
   /**
    * The media drive's mountpoint, mounted whole as one local volume so the
    * library and the download area are one filesystem mount: an import is a

@@ -335,7 +335,7 @@ export function createSeanced(
             containers: [
               {
                 name: APP,
-                image: VERSIONS.seanced,
+                image: `${conf.image.repository}:${conf.image.tag}`,
                 imagePullPolicy: "IfNotPresent",
                 ports: [
                   { name: "ui", containerPort: UI_PORT },

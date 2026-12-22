@@ -3,7 +3,8 @@
 A Pulumi component that deploys [séanced](https://github.com/radiosilence/seanced),
 a Soulseek client and music library manager, into Kubernetes on the node that
 holds the music drive. It is published at the same version as the image and
-deploys that image, so pinning the package pins the build.
+deploys that image, so pinning the package pins the build unless `image.tag`
+names another.
 
 It depends on `@pulumi/kubernetes`, `@pulumi/pulumi` and `zod` and nothing
 else, so a deployment that knows nothing of the one it was written for can use
@@ -68,6 +69,7 @@ The third argument is checked against `SeancedConfSchema`:
 
 | Field | Default | |
 |---|---|---|
+| `image` | this package's release | `repository` and `tag`. Images built on main are tagged with their commit's full SHA, so `tag` can run a build before it is released. Such a build may migrate the database past what the last release opens. |
 | `mediaRoot` | required | The media drive's mountpoint, mounted whole as one local volume, so the library and the downloads are one mount and an import is a rename. The service refuses to start while `library` is missing, which is what an unmounted drive looks like. |
 | `library` | required | The library, inside `mediaRoot`. Spare copies are binned beside it. |
 | `downloads` | required | Holds `incomplete/` and `complete/`, inside `mediaRoot`. |
