@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.48.1
+
+### Changed
+
+- **A build of main says which it is.** The version under the name reads `0.47.1-main.412+62e0987`, the next patch with its run and commit, and leads to the commit. It used to read as the last release. A release still shows its own number.
+
 ## 0.48.0
 
 ### Security
