@@ -162,6 +162,30 @@ impl TagEdits {
             }
         }
     }
+
+    /// These edits, and the disc numbers and totals `tracks`, the album's
+    /// files, lack once edited. An edit that asks for nothing stays empty.
+    fn with_totals(&self, tracks: &[sift::meta::Track]) -> Self {
+        let mut out = self.clone();
+        if self.is_empty() {
+            return out;
+        }
+        let edited: Vec<sift::meta::Track> = tracks
+            .iter()
+            .map(|t| {
+                let mut e = t.clone();
+                e.apply(&self.for_file(&t.path));
+                e
+            })
+            .collect();
+        for (path, fill) in manage::totals(&edited) {
+            match out.tracks.iter_mut().find(|(p, _)| *p == path) {
+                Some((_, c)) => c.extend(fill),
+                None => out.tracks.push((path, fill)),
+            }
+        }
+        out
+    }
 }
 
 /// What a hand edit would change. See [`Library::edit_plan`].
@@ -1157,6 +1181,7 @@ impl Library {
         edits: &TagEdits,
     ) -> anyhow::Result<EditPlan> {
         check_editable(edits)?;
+        let edits = &edits.with_totals(tracks);
         let edited: Vec<sift::meta::Track> = tracks
             .iter()
             .map(|t| {
@@ -1227,8 +1252,9 @@ impl Library {
                 {
                     anyhow::bail!("{} is not a file of {dir}", p.display());
                 }
+                let edits = a.edits.with_totals(&tracks);
                 for t in tracks {
-                    let changes = a.edits.for_file(&t.path);
+                    let changes = edits.for_file(&t.path);
                     if changes.is_empty() {
                         continue;
                     }
@@ -2552,6 +2578,33 @@ mod tests {
                 .exists()
         );
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn an_edit_fills_in_the_totals_an_album_lacks() {
+        let track = |n| sift::meta::Track {
+            path: format!("/m/a/{n}.flac").into(),
+            track: Some(n),
+            ..Default::default()
+        };
+        let tracks = [track(1), track(2)];
+        assert!(TagEdits::default().with_totals(&tracks).is_empty());
+        let edits = TagEdits {
+            tracks: vec![(
+                "/m/a/2.flac".into(),
+                vec![("disc".into(), Some("2".into()))],
+            )],
+            ..Default::default()
+        }
+        .with_totals(&tracks);
+        let after = tracks.map(|mut t| {
+            t.apply(&edits.for_file(&t.path));
+            (t.disc, t.disc_total, t.track_total)
+        });
+        assert_eq!(
+            after,
+            [(Some(1), Some(2), Some(2)), (Some(2), Some(2), Some(2))]
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

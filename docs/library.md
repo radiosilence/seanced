@@ -37,6 +37,13 @@ Every album and file is checked before anything is written, including that no
 file changed since it was read; a write that fails puts back the fields
 already written, except MusicBrainz artist ids cleared with a credit list.
 
+Discs of one album filed in separate folders join when their tags name one
+album and artist and each has its own disc number. Where both folders hold a
+file of one name, such as `cover.jpg`, the second is kept as
+`cover (disc 2).jpg`. Joining, or editing an album's tags, fills in disc
+numbers and disc and track totals that are absent or too low; a total is never
+lowered, since it may say that tracks are missing.
+
 Each import is followed by what beets' `replaygain`, `lastgenre` and `lyrics`
 plugins add: loudness normalisation for players, genres from MusicBrainz, and
 synced lyrics from LRCLIB. `enrichLibrary` backfills albums imported before.
