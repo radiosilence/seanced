@@ -1,0 +1,1 @@
+- **What is typed stays on its page.** Text in a field of no form could follow a link to another page that draws the field the same. Forms on Chat and Browse are sent in place, where they used to load the page again.

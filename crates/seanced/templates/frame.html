@@ -9,9 +9,7 @@
     <link rel="icon" href="{{ icons[1] }}" sizes="192x192">
     <link rel="apple-touch-icon" href="{{ icons[2] }}">
   </head>
-  {#- `data-reopen-url` is how the kit's flash tells a stream, whose failures it leaves to mend themselves, from a request
-      somebody made. -#}
-  <body{{ askamastar::body() }} data-reopen-url="/">
+  <body{{ askamastar::body() }}>
     {{ kit::SkipLink::new("Skip to content", "main") }}
     {%
         filter kit::wrap(
