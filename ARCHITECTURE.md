@@ -106,8 +106,7 @@ that has not finished, or joins it, and what it hears announces `Search`.
 A download that moves sends its `kit::Transfer` and the status line alone,
 because the transfer has an `id` of its own within its card.
 
-What askamastar cannot express is fixed there, on its `seanced` branch, which
-`Cargo.toml` follows and `Cargo.lock` pins.
+What askamastar cannot express is fixed there and released, not worked around here.
 
 Text that no form holds, such as the answer to an error, is said by
 `web::failed` as a flash. A request that fails outright (an error status, a
