@@ -17,15 +17,15 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use axum::extract::State;
-use axum::response::IntoResponse;
-use futures_util::StreamExt;
+use askama_datastar::escaping::{get, send};
+use axum::Router;
+use axum::body::Body;
+use axum::http::Request;
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::{Engine, EngineConfig, Status};
 use slsk_testserver::TestServer;
 
 use super::UiState;
-use super::stream::{Shown, downloads::Downloads, serve};
 use crate::folders::{File, Folder};
 
 const JOBS: usize = 15;
@@ -114,42 +114,42 @@ fn folder(name: &str) -> Folder {
     }
 }
 
-/// Reads the Downloads page's stream for `secs`: raw bytes, brotli bytes
+/// What the open Downloads page is sent in `window`: raw bytes, brotli bytes
 /// and events.
-async fn read_stream(state: UiState, window: Duration) -> (u64, u64, u64) {
-    let response = serve::<Downloads>(
-        State(state),
-        askama_datastar::Signals(Shown {
-            url: "/".into(),
-            ..Shown::default()
-        }),
-    )
-    .await
-    .into_response();
-    let mut body = response.into_body().into_data_stream();
+async fn read_stream(router: &Router, window: Duration) -> (u64, u64, u64) {
+    let sent = follow(router, "/", window).await;
     let mut encoder = brotli::CompressorWriter::new(Vec::new(), 4096, 5, 22);
-    let (mut raw, mut br, mut events) = (0u64, 0u64, 0u64);
-    let ends = tokio::time::Instant::now() + window;
-    while let Ok(Some(Ok(chunk))) = tokio::time::timeout_at(ends, body.next()).await {
-        raw += chunk.len() as u64;
-        events += chunk.windows(6).filter(|w| w == b"event:").count() as u64;
-        encoder.write_all(&chunk).unwrap();
+    let mut events = 0;
+    for event in sent.split_inclusive("\n\n") {
+        events += u64::from(event.contains("event:"));
+        encoder.write_all(event.as_bytes()).unwrap();
         encoder.flush().unwrap();
-        br += std::mem::take(encoder.get_mut()).len() as u64;
     }
-    (raw, br, events)
+    (sent.len() as u64, encoder.get_ref().len() as u64, events)
 }
 
-/// The service with every album moving, and what keeps it so.
-async fn busy() -> (PathBuf, TestServer, Vec<Engine>, std::sync::Arc<crate::App>) {
+/// What a page open at `at` is sent in `window`.
+async fn follow(router: &Router, at: &str, window: Duration) -> String {
+    let (_, page) = get(router, at, false, Duration::from_secs(5)).await;
+    let (_, seen) = page.split_once("data-seen=\"").unwrap();
+    let open = Request::get(at)
+        .header("datastar-request", "true")
+        .header("last-event-id", seen.split('"').next().unwrap())
+        .body(Body::empty())
+        .unwrap();
+    send(router, open, window).await.1
+}
+
+/// The service with `jobs` albums moving, and what keeps them so.
+async fn busy(jobs: usize) -> (PathBuf, TestServer, Vec<Engine>, std::sync::Arc<crate::App>) {
     let root: PathBuf = std::env::temp_dir().join(format!("slsk-cost-{}", uuid::Uuid::new_v4()));
     let server = TestServer::start().await;
     let mut peers = Vec::new();
-    for i in 0..JOBS {
+    for i in 0..jobs {
         peers.push(peer(&server, &format!("peer{i:02}"), &root.join("peers")).await);
     }
     let app = super::fixture::app(&server, &root, "listener").await;
-    for i in 0..JOBS {
+    for i in 0..jobs {
         app.jobs
             .from_folder(&folder(&format!("peer{i:02}")), None, Vec::new())
             .await
@@ -166,7 +166,7 @@ async fn busy() -> (PathBuf, TestServer, Vec<Engine>, std::sync::Arc<crate::App>
             .map(|d| d.username.clone())
             .collect::<std::collections::HashSet<_>>()
             .len();
-        if moving == JOBS {
+        if moving == jobs {
             break;
         }
         assert!(
@@ -186,16 +186,16 @@ async fn live_stream_cost() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(30);
     let window = Duration::from_secs(secs);
-    let (root, _server, _peers, app) = busy().await;
+    let (root, _server, _peers, app) = busy(JOBS).await;
     let engine = app.session.engine().unwrap().clone();
-    let state = UiState::new(app.clone());
+    let router = super::routes(UiState::new(app.clone()));
 
     let before = cpu();
     tokio::time::sleep(window).await;
     let idle = cpu() - before;
 
     let before = cpu();
-    let (raw, br, events) = read_stream(state, window).await;
+    let (raw, br, events) = read_stream(&router, window).await;
     let busy = cpu() - before;
 
     let downloading = engine
@@ -226,7 +226,7 @@ async fn live_stream_cost() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "measures what a page costs to load; run explicitly"]
 async fn page_load_cost() {
-    let (root, _server, _peers, app) = busy().await;
+    let (root, _server, _peers, app) = busy(JOBS).await;
     for i in 0..50 {
         let wish = format!("Artist {i} Album {i}");
         app.social.add_wish(&wish, true, false).await.unwrap();
@@ -265,7 +265,7 @@ async fn page_load_cost() {
         for _ in 0..200 {
             let started = Instant::now();
             let wait = Duration::from_secs(5);
-            let (_, page) = askama_datastar::escaping::get(&router, at, false, wait).await;
+            let (_, page) = get(&router, at, false, wait).await;
             took.push(started.elapsed());
             bytes = page.len();
         }
@@ -275,5 +275,18 @@ async fn page_load_cost() {
             took[100], took[190]
         );
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The kit moves a transfer between readings, and askamastar sends the element that differs: a page following a download
+/// is sent the transfer it gave an id, and not the card around it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moving_download_sends_its_transfer_alone() {
+    let (root, _server, _peers, app) = busy(1).await;
+    let router = super::routes(UiState::new(app));
+    let sent = follow(&router, "/", Duration::from_secs(4)).await;
+    assert!(sent.contains("id=\"got-"), "{sent}");
+    assert!(!sent.contains("id=\"job-"), "the card with it: {sent}");
+    assert!(!sent.contains("</body>"), "the page with it: {sent}");
     let _ = std::fs::remove_dir_all(&root);
 }

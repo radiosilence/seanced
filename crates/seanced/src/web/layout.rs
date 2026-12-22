@@ -44,10 +44,7 @@ impl Layout {
     /// changes: `_drawn` among them, since a page loaded in place at the address it already shows has a new body the
     /// stream has drawn nothing into.
     fn stream(&self) -> Html {
-        askama_datastar::reopen_on(
-            self.stream,
-            &["url", "jobs", "history", "files", "librows", "_drawn"],
-        )
+        askama_datastar::reopen_on(self.stream, &["url", "librows", "_drawn"])
     }
 }
 
@@ -63,6 +60,8 @@ fn icons() -> [String; 3] {
 pub(super) struct Frame {
     status: Status,
     nav: Nav,
+    /// What the page shows, for its title, where the tab's name does not say.
+    heading: Option<String>,
 }
 
 impl Frame {
@@ -70,7 +69,13 @@ impl Frame {
         Self {
             status: Status::of(app),
             nav: Nav::of(app, tab).await,
+            heading: None,
         }
+    }
+
+    pub(super) fn heading(mut self, heading: String) -> Self {
+        self.heading = Some(heading);
+        self
     }
 
     pub(super) fn version(&self) -> &'static str {
@@ -83,7 +88,7 @@ impl Frame {
         icons()
     }
     pub(super) fn title(&self) -> Html {
-        Title::of(self.nav.tab, None).draw()
+        Title::of(self.nav.tab, self.heading.as_deref()).draw()
     }
     pub(super) fn status(&self) -> Html {
         self.status.draw()

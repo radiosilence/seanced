@@ -32,8 +32,6 @@ use crate::live::{Seen, TOPICS, Topic};
 
 pub(super) mod browse;
 pub(super) mod chat;
-pub(super) mod downloads;
-pub(super) mod job;
 pub(super) mod library;
 pub(super) mod profile;
 pub(super) mod search;
@@ -103,11 +101,6 @@ impl Handover {
 pub(super) struct Shown {
     /// The page's address, path and query.
     pub(super) url: String,
-    /// Rows of the long lists shown: each kind of job, and upload history.
-    pub(super) jobs: i64,
-    pub(super) history: i64,
-    /// The jobs whose files are open, each followed by a comma.
-    pub(super) files: String,
     /// The last library run whose changes the Library page has drawn; 0 for
     /// a page that has not drawn its list yet.
     pub(super) libseen: u64,
@@ -123,9 +116,6 @@ impl Default for Shown {
     fn default() -> Self {
         Self {
             url: String::new(),
-            jobs: super::PAGE,
-            history: super::PAGE,
-            files: String::new(),
             libseen: 0,
             librows: 0,
             seen: None,
@@ -134,11 +124,6 @@ impl Default for Shown {
 }
 
 impl Shown {
-    /// The page's path, without its query.
-    pub(super) fn path(&self) -> &str {
-        self.url.split(['?', '#']).next().unwrap_or_default()
-    }
-
     /// The view the address's query describes.
     pub(super) fn view<T: serde::de::DeserializeOwned + Default>(&self) -> T {
         askama_datastar::View::<T>::of(&self.url).0

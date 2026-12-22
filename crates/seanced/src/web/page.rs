@@ -153,11 +153,6 @@ impl Body {
         self
     }
 
-    pub(super) fn status(mut self, status: StatusCode) -> Self {
-        self.status = status;
-        self
-    }
-
     pub(super) fn signal(mut self, name: &str, value: impl Into<serde_json::Value>) -> Self {
         self.signals.insert(name.to_string(), value.into());
         self
@@ -234,9 +229,6 @@ pub(super) async fn serve<P: Page>(
     }
     // Every page has the signals its stream reads, so every stream reads the same names.
     let mut all = serde_json::json!({
-        "files": "",
-        "jobs": super::PAGE,
-        "history": super::PAGE,
         "librows": 0,
     });
     if let (Some(all), serde_json::Value::Object(own)) =

@@ -97,8 +97,6 @@ fn routes(state: UiState) -> Router {
     };
 
     let pages = Router::new()
-        .route("/", get(page::serve::<Downloads>))
-        .route("/jobs/{id}", get(page::serve::<Job>))
         .route("/search", get(page::serve::<Search>))
         .route("/library", get(page::serve::<Library>))
         .route("/browse", get(page::serve::<Browse>))
@@ -109,6 +107,8 @@ fn routes(state: UiState) -> Router {
                 .post(profile::save)
                 .layer(DefaultBodyLimit::max(profile::MAX_UPLOAD)),
         )
+        .page::<Downloads>()
+        .page::<Job>()
         .page::<Uploads>()
         .page::<Activity>()
         .page::<Bans>()
@@ -116,11 +116,6 @@ fn routes(state: UiState) -> Router {
         .page::<Triage>()
         .page::<Wishlist>();
     let streams = Router::new()
-        .route(
-            "/stream/downloads",
-            get(stream::serve::<stream::downloads::Downloads>),
-        )
-        .route("/stream/job", get(stream::serve::<stream::job::Job>))
         .route(
             "/stream/search",
             get(stream::serve::<stream::search::Search>),
@@ -150,19 +145,6 @@ fn routes(state: UiState) -> Router {
         .route("/search/tabs/{id}/close", post(search::close))
         .route("/search/tabs/{id}/again", post(search::again))
         .route("/search/tabs/close-unpinned", post(search::close_unpinned))
-        // Downloads
-        .route("/import-url", post(downloads::import_url))
-        .route("/jobs/{id}/{action}", post(downloads::act))
-        .route("/jobs/{id}/resolve/{release}", post(downloads::resolve))
-        .route("/jobs/{id}/release", post(downloads::resolve_pasted))
-        .route("/jobs/{id}/spectrogram/{n}", get(downloads::spectrogram))
-        .route("/jobs/{id}/sources", get(downloads::sources))
-        .route("/jobs/{id}/files", get(downloads::files))
-        .route(
-            "/jobs/{id}/pick",
-            get(downloads::pick).post(downloads::pick_files),
-        )
-        .route("/jobs/{id}/compare/{release}", get(downloads::compare))
         // Library
         .route("/library/more", post(library::more))
         .route("/library/album", get(library::album))
@@ -199,12 +181,20 @@ fn routes(state: UiState) -> Router {
         .route("/chat/buddy/add", post(chat::add_buddy))
         .route("/chat/buddy/remove", post(chat::remove_buddy))
         // Profile
-        .route("/profile/picture", get(profile::picture))
-        // Bans
-;
+        .route("/profile/picture", get(profile::picture));
     // Each checks where a POST came from itself, and works without scripts, so the layer that wants Datastar's header is
     // not for them.
     let typed = Router::new()
+        .handle(downloads::import_url)
+        .handle(downloads::act)
+        .handle(downloads::resolve)
+        .handle(downloads::use_release)
+        .handle(downloads::spectrogram)
+        .handle(downloads::sources)
+        .handle(downloads::files)
+        .handle(downloads::pick)
+        .handle(downloads::pick_files)
+        .handle(downloads::compare)
         .handle(uploads::cancel)
         .handle(bans::ban)
         .handle(bans::unban)

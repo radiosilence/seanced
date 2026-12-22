@@ -7,6 +7,9 @@ use axum::response::sse::Event;
 use koan_kit_web as kit;
 use uuid::Uuid;
 
+use super::{
+    Act, CompareTo, Downloads, FilesOf, PickOf, Resolve, SourcesOf, Spectrogram, Step, UseRelease,
+};
 use crate::App;
 use crate::jobs::views::{self, Job};
 use crate::web::{percent, place_url, status_label};
@@ -15,6 +18,7 @@ use crate::web::{percent, place_url, status_label};
 #[template(path = "downloads/card.html")]
 pub(in crate::web) struct Card {
     pub(in crate::web) j: Job,
+    id: Uuid,
     /// Drawn among those that need a decision.
     pub(in crate::web) warn: bool,
     /// On the job's own page, which shows everything known about it rather
@@ -26,24 +30,42 @@ pub(in crate::web) struct Card {
     discogs: bool,
     /// The list of files is open, so it is drawn.
     open: bool,
+    /// Where that list is the other way: open or closed. Empty on the job's
+    /// own page, where it is always open.
+    toggle: String,
     /// The job's peer is banned.
     banned: bool,
 }
 
 /// A suggested next step for a job, with the reason in a person's terms.
 pub(super) struct Advice {
-    /// The path under `/jobs/{id}/` that does it.
-    action: String,
+    choice: Choice,
     label: &'static str,
     why: String,
 }
 
+/// What a suggestion does.
+#[derive(PartialEq)]
+pub(super) enum Choice {
+    Step(Step),
+    Release(String),
+}
+
 impl Card {
-    pub(in crate::web) fn of(app: &App, j: Job, full: bool, open: bool) -> Self {
+    /// On the Downloads list at `at`.
+    pub(super) fn listed(app: &App, j: Job, at: &Downloads) -> Self {
+        let mut card = Self::full(app, j);
+        card.full = false;
+        card.open = at.open.contains(&card.id);
+        card.toggle = at.toggled(card.id).to_string();
+        card
+    }
+
+    /// On the job's own page.
+    pub(super) fn full(app: &App, j: Job) -> Self {
         let warn = matches!(j.status.as_str(), "review" | "suspect" | "failed");
-        let place = Uuid::parse_str(j.id.as_str())
-            .ok()
-            .and_then(|id| app.jobs.place(id));
+        let id = Uuid::parse_str(j.id.as_str()).unwrap_or_default();
+        let place = app.jobs.place(id);
         let banned = j
             .username
             .as_deref()
@@ -51,11 +73,13 @@ impl Card {
             .is_some_and(|(u, e)| e.is_banned(u));
         Self {
             j,
+            id,
             warn,
-            full,
+            full: true,
             place,
             discogs: app.jobs.discogs(),
-            open: full || open,
+            open: true,
+            toggle: String::new(),
             banned,
         }
     }
@@ -75,7 +99,7 @@ impl Card {
         if self.full {
             String::new()
         } else {
-            format!("/jobs/{}", self.j.id.as_str())
+            super::job::Job::at(self.id).to_string()
         }
     }
 
@@ -123,9 +147,22 @@ impl Card {
         }
     }
 
-    /// The address of one of the job's actions.
-    fn url(&self, action: impl std::fmt::Display) -> String {
-        format!("/jobs/{}/{action}", self.j.id.as_str())
+    /// Where a step posts.
+    fn step(&self, step: Step) -> String {
+        Act::at(self.id, step).to_string()
+    }
+
+    /// Where choosing one of the candidate releases posts.
+    fn resolve(&self, release: &str) -> String {
+        Resolve::at(self.id, release).to_string()
+    }
+
+    /// Where taking a suggestion posts.
+    fn take(&self, advice: &Advice) -> String {
+        match &advice.choice {
+            Choice::Step(step) => self.step(*step),
+            Choice::Release(release) => self.resolve(release),
+        }
     }
 
     /// The download as it arrives, moved on from the engine's reading until
@@ -135,18 +172,19 @@ impl Card {
         kit::Transfer::new(j.downloaded_bytes, j.total_bytes)
             .rate(j.bytes_per_sec, j.measured_at.timestamp_millis())
             .label("download")
+            .id(format!("got-{}", self.id))
             .class("mt-2")
     }
 
     /// One file of it.
-    fn file_transfer(&self, f: &views::JobFile) -> kit::Transfer<'static> {
+    fn file_transfer(&self, f: &views::JobFile, n: &usize) -> kit::Transfer<'static> {
         kit::Transfer::new(f.bytes, f.size)
+            .id(format!("got-{}-{n}", self.id))
             .rate(f.bytes_per_sec, f.measured_at.timestamp_millis())
             .label(format!("{} downloading", f.name))
             .class("basis-full")
     }
 
-    /// The files' toggle, as drawn before Datastar takes it over.
     fn files_label(&self) -> String {
         let arrow = if self.open { "▾" } else { "▸" };
         format!("{arrow} {} files", self.j.files.len())
@@ -233,7 +271,7 @@ impl Card {
     pub(super) fn advice(&self) -> Option<Advice> {
         let j = &self.j;
         let next = |why: String| Advice {
-            action: "next".into(),
+            choice: Choice::Step(Step::Next),
             label: "Try another copy",
             why,
         };
@@ -246,7 +284,7 @@ impl Card {
                     && c.distance <= 0.12
                 {
                     return Some(Advice {
-                        action: format!("resolve/{}", c.release_id),
+                        choice: Choice::Release(c.release_id.to_string()),
                         label: "Use this release",
                         why: format!(
                             "{} — {} lines up track for track; only details such as the credit differ.",
@@ -258,7 +296,7 @@ impl Card {
                 // refused, and a suggestion has to be one that works.
                 if best.is_none() && j.as_is_blocker.as_deref() == Some("") {
                     return Some(Advice {
-                        action: "as-is".into(),
+                        choice: Choice::Step(Step::AsIs),
                         label: "Import as-is",
                         why: "MusicBrainz doesn't have this release, and the files are properly tagged.".into(),
                     });
@@ -271,7 +309,7 @@ impl Card {
                     }));
                 }
                 best.map(|c| Advice {
-                    action: format!("resolve/{}", c.release_id),
+                    choice: Choice::Release(c.release_id.to_string()),
                     label: "Use the closest release",
                     why: "No other copy to try.".into(),
                 })
@@ -296,7 +334,7 @@ impl Card {
                     });
                 if padded {
                     return Some(Advice {
-                        action: "approve".into(),
+                        choice: Choice::Step(Step::Approve),
                         label: "Import anyway",
                         why:
                             "Only padded: CD-quality audio in a 24-bit container. Nothing is lost."
@@ -309,14 +347,14 @@ impl Card {
                     ));
                 }
                 Some(Advice {
-                    action: "approve".into(),
+                    choice: Choice::Step(Step::Approve),
                     label: "Import anyway",
                     why: "No other copy; the audio may not be true lossless.".into(),
                 })
             }
             "failed" if j.alternates > 0 => Some(next("This copy couldn't be fetched.".into())),
             "failed" => Some(Advice {
-                action: "retry".into(),
+                choice: Choice::Step(Step::Retry),
                 label: "Retry",
                 why: "No other copy was found.".into(),
             }),
@@ -324,28 +362,27 @@ impl Card {
         }
     }
 
-    /// Whether to show `action` among the other choices: it applies, and
-    /// is not already the suggestion.
-    pub(super) fn offer(&self, action: &str) -> bool {
+    /// Whether to show `step` among the other choices: it applies, and is not
+    /// already the suggestion.
+    pub(super) fn offer(&self, step: Step) -> bool {
         let j = &self.j;
-        let applies = match action {
-            "approve" => j.status == "suspect",
-            "next" => {
+        let applies = match step {
+            Step::Approve => j.status == "suspect",
+            Step::Next => {
                 matches!(j.status.as_str(), "review" | "suspect" | "failed") && j.alternates > 0
             }
-            "as-is" => {
+            Step::AsIs => {
                 matches!(j.status.as_str(), "review" | "waiting") && self.as_is_blocked().is_none()
             }
-            "retry" => matches!(j.status.as_str(), "failed" | "cancelled"),
-            "match" => j.status == "review",
-            "cancel" => matches!(j.status.as_str(), "downloading" | "waiting"),
-            "finish" => j.finishable && j.username.is_some(),
-            "scam" => {
+            Step::Retry => matches!(j.status.as_str(), "failed" | "cancelled"),
+            Step::Cancel => matches!(j.status.as_str(), "downloading" | "waiting"),
+            Step::Finish => j.finishable && j.username.is_some(),
+            Step::Remove => j.status != "importing",
+            Step::Scam => {
                 j.username.is_some() && !matches!(j.status.as_str(), "importing" | "imported")
             }
-            _ => false,
         };
-        applies && self.advice().is_none_or(|a| a.action != action)
+        applies && self.advice().is_none_or(|a| a.choice != Choice::Step(step))
     }
 
     /// What the job needs from the person, in their terms; the reason
@@ -381,24 +418,24 @@ impl Card {
     }
 
     fn sources(&self) -> Lazy {
-        Lazy::sources(self.j.id.as_str(), self.j.alternates)
+        Lazy::sources(self.id, self.j.alternates)
     }
 
     fn pick(&self) -> Lazy {
-        Lazy::pick(self.j.id.as_str())
+        Lazy::pick(self.id)
     }
 
     fn files(&self) -> Lazy {
-        Lazy::files(self.j.id.as_str())
+        Lazy::files(self.id)
     }
 
     fn compare(&self, release: &str) -> Lazy {
-        Lazy::compare(self.j.id.as_str(), release)
+        Lazy::compare(self.id, release)
     }
 }
 
 /// One of a job card's disclosures, read from `url` when it opens and kept
-/// open across the stream's redraws of the card.
+/// open while the card is drawn again.
 pub(super) struct Lazy {
     id: String,
     url: String,
@@ -408,7 +445,7 @@ pub(super) struct Lazy {
 }
 
 impl Lazy {
-    pub(super) fn sources(job: &str, alternates: usize) -> Self {
+    pub(super) fn sources(job: Uuid, alternates: usize) -> Self {
         let summary = match alternates {
             0 => "sources and history".into(),
             1 => "sources and history · 1 other copy".into(),
@@ -416,27 +453,27 @@ impl Lazy {
         };
         Self {
             id: format!("sources-{job}"),
-            url: format!("/jobs/{job}/sources"),
+            url: SourcesOf::at(job).to_string(),
             summary,
             placeholder: "Reading history…",
             class: "mt-2",
         }
     }
 
-    pub(super) fn pick(job: &str) -> Self {
+    pub(super) fn pick(job: Uuid) -> Self {
         Self {
             id: format!("pick-{job}"),
-            url: format!("/jobs/{job}/pick"),
+            url: PickOf::at(job).to_string(),
             summary: "choose files".into(),
             placeholder: "Reading files…",
             class: "mt-2",
         }
     }
 
-    pub(super) fn files(job: &str) -> Self {
+    pub(super) fn files(job: Uuid) -> Self {
         Self {
             id: format!("files-{job}"),
-            url: format!("/jobs/{job}/files"),
+            url: FilesOf::at(job).to_string(),
             summary: "files and their tags".into(),
             placeholder: "Reading tags…",
             class: "mt-2",
@@ -444,10 +481,10 @@ impl Lazy {
     }
 
     /// Discogs ids hold a colon, which a selector would read as a pseudo-class.
-    pub(super) fn compare(job: &str, release: &str) -> Self {
+    pub(super) fn compare(job: Uuid, release: &str) -> Self {
         Self {
             id: format!("cmp-{job}-{}", release.replace(':', "-")),
-            url: format!("/jobs/{job}/compare/{release}"),
+            url: CompareTo::at(job, release).to_string(),
             summary: "compare track by track".into(),
             placeholder: "Fetching the release…",
             class: "basis-full",

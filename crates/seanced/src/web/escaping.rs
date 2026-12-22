@@ -90,8 +90,7 @@ fn folder() -> Folder {
 
 /// A stream's address, with the signals of the page at `url`.
 fn stream(path: &str, url: &str) -> String {
-    let signals =
-        serde_json::json!({ "url": url, "jobs": 100, "history": 100, "files": "", "libseen": 0 });
+    let signals = serde_json::json!({ "url": url, "libseen": 0 });
     super::place_url(path, &[("datastar", &signals.to_string())])
 }
 
@@ -159,8 +158,8 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     let profile_url = format!("/profile?username={}", enc(PEER));
     // Each page, whether its body must show the hostile text, and its stream: an askamastar page's is its own address.
     let pages: Vec<(&str, bool, &str)> = vec![
-        ("/", true, "/stream/downloads"),
-        (&job_url, true, "/stream/job"),
+        ("/", true, "/"),
+        (&job_url, true, &job_url),
         (&search_url, true, "/stream/search"),
         ("/uploads", false, "/uploads"),
         ("/activity", false, "/activity"),

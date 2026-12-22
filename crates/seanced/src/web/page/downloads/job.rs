@@ -2,85 +2,71 @@
 //! then where its files come from, what has happened to it, and the log of
 //! its import.
 
-use askama::Template;
-use axum::extract::Path;
+use askamastar::{Changes, Page, get, view};
+use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::Result;
+use koan_kit_web as kit;
 use uuid::Uuid;
 
 use super::card::Card;
-use super::{Sources, Tab};
-use crate::App;
-use crate::web::page::{Body, Page};
-use crate::web::{Draw, UiState};
+use super::{Sources, Tab, unread};
+use crate::live::Topic;
+use crate::web::layout::{Frame, changes};
+use crate::web::{Draw as _, UiState};
 
-pub(in crate::web) struct Job;
+#[get("/jobs/{id}")]
+pub(in crate::web) struct Job {
+    id: Uuid,
+}
 
-#[derive(Template)]
-#[template(path = "downloads/job.html")]
-pub(in crate::web) struct JobPage {
+#[view("downloads/job.html")]
+pub(in crate::web) struct JobView {
+    frame: Frame,
+    /// None once the job is forgotten, which its history outlives.
     card: Option<Card>,
     sources: Sources,
     import_log: Option<String>,
-    /// Neither the job nor any history of it is known.
-    gone: bool,
-}
-
-impl JobPage {
-    /// The job's page, with what to call it.
-    pub(in crate::web) async fn of(app: &App, id: Uuid) -> anyhow::Result<(Self, String)> {
-        let (job, events) = tokio::join!(
-            crate::db::job(&app.db, id),
-            crate::db::job_events(&app.db, id)
-        );
-        let (job, events) = (job?, events?);
-        let gone = job.is_none() && events.is_empty();
-        let sources = Sources::new(job.as_ref(), events);
-        let Some(job) = job else {
-            let title = sources.title();
-            return Ok((
-                Self {
-                    card: None,
-                    sources,
-                    import_log: None,
-                    gone,
-                },
-                title,
-            ));
-        };
-        let view = crate::jobs::views::job_view(app, job, true).await?;
-        let import_log = view.import_log.clone().filter(|l| !l.trim().is_empty());
-        let card = Card::of(app, view, true, true);
-        let title = card.heading();
-        Ok((
-            Self {
-                card: Some(card),
-                sources,
-                import_log,
-                gone,
-            },
-            title,
-        ))
-    }
 }
 
 impl Page for Job {
-    const TAB: Tab = Tab::Downloads;
-    const STREAM: &'static str = "/stream/job";
-    type Args = Path<Uuid>;
+    type Cx = State<UiState>;
+    type View = JobView;
 
-    async fn body(s: &UiState, Path(id): Path<Uuid>) -> anyhow::Result<Body> {
-        let (page, title) = JobPage::of(&s.app, id).await?;
-        let status = if page.gone {
-            StatusCode::NOT_FOUND
-        } else {
-            StatusCode::OK
+    async fn load(&self, s: &State<UiState>) -> Result<JobView> {
+        let app = &s.app;
+        let (job, events) = tokio::join!(
+            crate::db::job(&app.db, self.id),
+            crate::db::job_events(&app.db, self.id)
+        );
+        let (job, events) = (job.map_err(unread)?, events.map_err(unread)?);
+        if job.is_none() && events.is_empty() {
+            return Err((StatusCode::NOT_FOUND, "Nothing is known of this job.").into());
+        }
+        let sources = Sources::new(job.as_ref(), events);
+        let view = match job {
+            Some(job) => Some(
+                crate::jobs::views::job_view(app, job, true)
+                    .await
+                    .map_err(unread)?,
+            ),
+            None => None,
         };
-        Ok(Body::of(&page).heading(title).status(status))
+        let import_log = view
+            .as_ref()
+            .and_then(|v| v.import_log.clone())
+            .filter(|l| !l.trim().is_empty());
+        let card = view.map(|v| Card::full(app, v));
+        let heading = card.as_ref().map_or_else(|| sources.title(), Card::heading);
+        Ok(JobView {
+            frame: Frame::of(app, Tab::Downloads).await.heading(heading),
+            card,
+            sources,
+            import_log,
+        })
     }
-}
 
-/// The job a job page's address names.
-pub(in crate::web) fn of_path(path: &str) -> Option<Uuid> {
-    path.strip_prefix("/jobs/")
-        .and_then(|id| Uuid::parse_str(id).ok())
+    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
+        Some(changes(s, &[Topic::Jobs]))
+    }
 }
