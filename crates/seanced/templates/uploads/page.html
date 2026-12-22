@@ -58,7 +58,7 @@
           </li>
         {% endfor %}
       </ul>
-      {% if history.more %}<a{{ at.shown(at.shown + crate::web::PAGE).more() }}>Show more</a>{% endif %}
+      {% if history.more %}{{ kit::Button::quiet("Show more").href(at.shown(at.shown + crate::web::PAGE).to_string()).data("visit", "more") }}{% endif %}
     </div>
   </section>
 </div>
