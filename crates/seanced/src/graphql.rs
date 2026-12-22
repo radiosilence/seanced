@@ -75,7 +75,9 @@ pub(crate) struct FileTags {
     pub album: Option<String>,
     pub album_artist: Option<String>,
     pub track: Option<u32>,
+    pub track_total: Option<u32>,
     pub disc: Option<u32>,
+    pub disc_total: Option<u32>,
     pub date: Option<String>,
     pub duration_secs: f64,
     pub format: String,
@@ -96,7 +98,9 @@ impl From<sift::meta::Track> for FileTags {
             album: t.album,
             album_artist: t.album_artist,
             track: t.track,
+            track_total: t.track_total,
             disc: t.disc,
+            disc_total: t.disc_total,
             date: t.date,
             duration_secs: t.duration.as_secs_f64().round(),
             format: t.format,
@@ -1254,8 +1258,10 @@ impl Mutation {
     /// changes: ["albumartist=Black Sun Empire"])`. `query` is as for
     /// `libraryAlbums` (check it matches only what is meant first); every
     /// file of each matching album is changed. `changes` are `field=value`,
-    /// or `field!` to clear one. A move onto an existing album is refused,
-    /// never merged, and reported with the reason.
+    /// or `field!` to clear one. Discs of one album filed apart join in one
+    /// folder when given one album name and their own `disc` numbers, and get
+    /// the disc and track totals they lack. A move onto files already there
+    /// is refused and reported with the reason.
     /// A call that times out still finishes; `libraryTracks` shows the result.
     async fn modify_albums(
         &self,
@@ -1282,8 +1288,8 @@ impl Mutation {
     /// `libraryTracks` gives, as for `importAsIs`. Every album and file is
     /// checked before anything is written, and the edit is all or nothing.
     /// Then each album is re-filed where its new tags put it, as for
-    /// `modifyAlbums`; a move onto an existing album is refused and
-    /// reported. Retyping an artist clears that file's list of credited
+    /// `modifyAlbums`; a move onto files already there is refused and
+    /// reported. Disc numbers and totals the album lacks are filled in. Retyping an artist clears that file's list of credited
     /// artists, which `creditArtists` can split again. `preview: true`
     /// writes nothing and lists every file's change and where each album
     /// would go: show the user that first.
