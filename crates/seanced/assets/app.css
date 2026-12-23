@@ -31,6 +31,9 @@
       --tw-space-y-reverse: 0;
       --tw-duration: initial;
       --tw-ease: initial;
+      --tw-translate-x: 0;
+      --tw-translate-y: 0;
+      --tw-translate-z: 0;
     }
   }
 }
@@ -2457,6 +2460,263 @@
     line-height: var(--tw-leading, var(--text-meta--line-height));
   }
 
+  .strip {
+    container-type: inline-size;
+  }
+
+  .strip > header {
+    justify-content: space-between;
+    align-items: center;
+    gap: calc(var(--spacing) * 3);
+    display: flex;
+  }
+
+  .strip > header > .turns {
+    gap: var(--spacing);
+    flex: none;
+    display: flex;
+  }
+
+  .strip > header > .turns[hidden] {
+    display: none;
+  }
+
+  @media (pointer: coarse) {
+    .strip > header > .turns {
+      display: none;
+    }
+  }
+
+  .strip > ul {
+    --strip-tile: 100cqw;
+    overscroll-behavior-x: contain;
+    margin: 0 calc(-1 * var(--strip-gutter, 16px));
+    padding: 0 var(--strip-gutter, 16px);
+    scroll-padding-inline: var(--strip-gutter, 16px);
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    gap: 18px;
+    list-style-type: none;
+    display: flex;
+    overflow-x: auto;
+  }
+
+  @container (min-width: 338px) {
+    .strip > ul {
+      --strip-tile: calc((100cqw - 18px) / 2);
+    }
+  }
+
+  @container (min-width: 516px) {
+    .strip > ul {
+      --strip-tile: calc((100cqw - 36px) / 3);
+    }
+  }
+
+  @container (min-width: 694px) {
+    .strip > ul {
+      --strip-tile: calc((100cqw - 54px) / 4);
+    }
+  }
+
+  @container (min-width: 872px) {
+    .strip > ul {
+      --strip-tile: calc((100cqw - 72px) / 5);
+    }
+  }
+
+  @container (min-width: 1050px) {
+    .strip > ul {
+      --strip-tile: calc((100cqw - 90px) / 6);
+    }
+  }
+
+  @container (min-width: 1228px) {
+    .strip > ul {
+      --strip-tile: calc((100cqw - 108px) / 7);
+    }
+  }
+
+  @container (min-width: 1406px) {
+    .strip > ul {
+      --strip-tile: calc((100cqw - 126px) / 8);
+    }
+  }
+
+  @container (min-width: 1584px) {
+    .strip > ul {
+      --strip-tile: calc((100cqw - 144px) / 9);
+    }
+  }
+
+  @container (min-width: 1762px) {
+    .strip > ul {
+      --strip-tile: calc((100cqw - 162px) / 10);
+    }
+  }
+
+  @container (min-width: 1940px) {
+    .strip > ul {
+      --strip-tile: calc((100cqw - 180px) / 11);
+    }
+  }
+
+  @container (min-width: 2118px) {
+    .strip > ul {
+      --strip-tile: calc((100cqw - 198px) / 12);
+    }
+  }
+
+  .strip > ul > li {
+    width: var(--strip-tile);
+    scroll-snap-align: start;
+    flex: none;
+  }
+
+  .strip > ul > li > button {
+    border-style: var(--tw-border-style);
+    background-color: #0000;
+    border-width: 0;
+    width: 100%;
+    height: auto;
+    padding: 0;
+  }
+
+  .strip > ul > li :is(img, .artwork) {
+    aspect-ratio: 1;
+    object-fit: cover;
+    width: 100%;
+  }
+
+  dialog.viewer {
+    border-style: var(--tw-border-style);
+    background-color: var(--bg);
+    border-width: 0;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    dialog.viewer {
+      background-color: color-mix(in oklab, var(--bg) 95%, transparent);
+    }
+  }
+
+  dialog.viewer {
+    padding: 0;
+  }
+
+  dialog.viewer > ul {
+    overscroll-behavior: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    list-style-type: none;
+    display: flex;
+    overflow-x: auto;
+  }
+
+  dialog.viewer > ul > li {
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    flex: none;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    display: grid;
+    position: relative;
+  }
+
+  dialog.viewer li[data-shown] > .spinner {
+    display: none;
+  }
+
+  dialog.viewer li:not([data-shown]) figcaption {
+    visibility: hidden;
+  }
+
+  dialog.viewer > .said {
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border-width: 0;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    position: absolute;
+    overflow: hidden;
+  }
+
+  dialog.viewer figure {
+    justify-items: center;
+    gap: calc(var(--spacing) * 3);
+    max-width: 100%;
+    padding-inline: calc(var(--spacing) * 12);
+    margin: 0;
+    display: grid;
+  }
+
+  @media not all and (min-width: 40rem) {
+    dialog.viewer figure {
+      padding-inline: 0;
+    }
+  }
+
+  dialog.viewer img {
+    object-fit: contain;
+    max-width: 100%;
+    height: auto;
+    max-height: calc(100dvh - 9rem);
+  }
+
+  dialog.viewer figcaption {
+    max-width: 100%;
+    padding-inline: calc(var(--spacing) * 4);
+    text-align: center;
+    font-size: var(--text-meta);
+    line-height: var(--tw-leading, var(--text-meta--line-height));
+    overflow-wrap: anywhere;
+    color: var(--muted);
+  }
+
+  dialog.viewer > button {
+    position: absolute;
+  }
+
+  dialog.viewer > .close {
+    top: max(.5rem, env(safe-area-inset-top));
+    right: .5rem;
+  }
+
+  dialog.viewer > :is(.back, .on) {
+    --tw-translate-y: calc(calc(1 / 2 * 100%) * -1);
+    translate: var(--tw-translate-x) var(--tw-translate-y);
+    top: 50%;
+  }
+
+  @media (pointer: coarse) {
+    dialog.viewer > :is(.back, .on) {
+      display: none;
+    }
+  }
+
+  dialog.viewer > .back {
+    left: .25rem;
+  }
+
+  dialog.viewer > .on {
+    right: .25rem;
+  }
+
   .section-title {
     margin-top: calc(var(--spacing) * 4);
     margin-bottom: calc(var(--spacing) * 3);
@@ -3996,6 +4256,24 @@
 @property --tw-ease {
   syntax: "*";
   inherits: false
+}
+
+@property --tw-translate-x {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --tw-translate-y {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --tw-translate-z {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
 }
 
 @keyframes sweep {

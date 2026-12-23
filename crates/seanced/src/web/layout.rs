@@ -100,18 +100,12 @@ pub(super) fn changes(s: &UiState, topics: &'static [Topic]) -> Changes {
         tokio::time::sleep(Duration::from_secs(60 - into)).await;
         Some(((), ()))
     });
-    let mut all = vec![
-        live.boxed(),
-        minute.boxed(),
-        askamastar::watch(slsk_engine::changes()),
-    ];
-    all.extend(
-        s.app
-            .session
-            .engine()
-            .map(|e| askamastar::watch(e.status())),
-    );
-    stream::select_all(all).boxed()
+    let changes = Changes::from(stream::select(live.boxed(), minute.boxed()))
+        .or(askamastar::watch(slsk_engine::changes()));
+    match s.app.session.engine() {
+        Some(e) => changes.or(askamastar::watch(e.status())),
+        None => changes,
+    }
 }
 
 /// The document's title: what the page shows, then the app.
