@@ -260,11 +260,6 @@ fn patch(html: &Html) -> Event {
     html.patch().into()
 }
 
-/// One patch as the whole answer.
-fn one(html: Html) -> Response {
-    askama_datastar::events([patch(&html)])
-}
-
 /// Elements added inside the one `selector` names, at its end or start.
 fn insert(selector: &str, mode: ElementPatchMode, html: &Html) -> Event {
     html.patch().selector(selector).mode(mode).into()

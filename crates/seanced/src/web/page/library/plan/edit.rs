@@ -1,10 +1,8 @@
 //! The forms that tags are typed into: an album's, and one for all the albums ticked.
 
-use askama::Template;
-use askamastar::{get, post};
+use askamastar::{get, post, view};
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::response::Response;
 use koan_kit_web as kit;
 
 use super::super::shelf::{Row, selection};
@@ -13,17 +11,16 @@ use super::typed::{
     ALBUM_FIELDS, PRIMARY_TYPES, batch_fields, consensus, primary_type, type_choices,
 };
 use super::{Action, Preview};
-use crate::web::{Draw, Refused, UiState, fields};
+use crate::web::{Refused, UiState, fields};
 
-#[derive(Template)]
-#[template(path = "library/edit.html")]
-struct EditView<'a> {
-    path: &'a str,
+#[view("library/edit.html")]
+pub(in crate::web) struct EditView {
+    path: String,
     slot: String,
     tracks: Vec<sift::meta::Track>,
 }
 
-impl EditView<'_> {
+impl EditView {
     fn differs(&self, field: &str) -> &'static str {
         if self.varies(field) {
             "(differs between files)"
@@ -95,36 +92,30 @@ pub(in crate::web) struct EditForm {
 pub(in crate::web) async fn edit_form(
     State(s): State<UiState>,
     EditForm { path }: EditForm,
-) -> Response {
+) -> Result<EditView, EditTrouble> {
     let slot = slot_of(&path);
-    crate::web::one(match s.app.library.tracks(&path).await {
-        Ok(tracks) => {
-            let path = &path;
-            EditView { slot, path, tracks }.draw()
-        }
-        Err(e) => EditTrouble {
+    match s.app.library.tracks(&path).await {
+        Ok(tracks) => Ok(EditView { slot, path, tracks }),
+        Err(e) => Err(EditTrouble {
             slot,
             error: format!("{e:#}"),
-        }
-        .draw(),
-    })
+        }),
+    }
 }
 
 /// Why an album's tags could not be read, where the form would be.
-#[derive(Template)]
-#[template(path = "library/edit_trouble.html")]
-struct EditTrouble {
+#[view("library/edit_trouble.html")]
+pub(in crate::web) struct EditTrouble {
     slot: String,
     error: String,
 }
 
-#[derive(Template)]
-#[template(path = "library/batch.html")]
-struct BatchView<'a> {
-    rows: &'a [Row],
+#[view("library/batch.html")]
+pub(in crate::web) struct BatchView {
+    rows: Vec<Row>,
 }
 
-impl BatchView<'_> {
+impl BatchView {
     fn dismiss(&self) -> String {
         Dismiss::at("lib", Part::Preview).to_string()
     }
@@ -154,7 +145,7 @@ pub(in crate::web) async fn batch_form(
     _: BatchForm,
     State(s): State<UiState>,
     body: Bytes,
-) -> Result<Response, Refused> {
+) -> Result<BatchView, Refused> {
     let rows = selection(&s, &fields(&body)).await?;
-    Ok(crate::web::one(BatchView { rows: &rows }.draw()))
+    Ok(BatchView { rows })
 }

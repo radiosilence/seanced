@@ -1,7 +1,7 @@
 //! The form that tags an album again from a release: one pasted, or one found for its files.
 
 use askama::Template;
-use askamastar::get;
+use askamastar::{get, view};
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use koan_kit_web as kit;
@@ -21,16 +21,15 @@ enum Search {
     },
 }
 
-#[derive(Template)]
-#[template(path = "library/releases.html")]
-struct ReleasesView<'a> {
-    path: &'a str,
+#[view("library/releases.html")]
+pub(in crate::web) struct ReleasesView {
+    path: String,
     slot: String,
     discogs: bool,
     search: Search,
 }
 
-impl ReleasesView<'_> {
+impl ReleasesView {
     fn paste_input(&self) -> kit::Input<'static> {
         let hint = if self.discogs {
             "MusicBrainz or Discogs link"
@@ -64,16 +63,13 @@ pub(in crate::web) struct Releases {
 pub(in crate::web) async fn releases(
     State(s): State<UiState>,
     Releases { path }: Releases,
-) -> Response {
-    crate::web::one(
-        ReleasesView {
-            path: &path,
-            slot: slot_of(&path),
-            discogs: s.app.jobs.discogs(),
-            search: Search::Unasked,
-        }
-        .draw(),
-    )
+) -> ReleasesView {
+    ReleasesView {
+        slot: slot_of(&path),
+        path,
+        discogs: s.app.jobs.discogs(),
+        search: Search::Unasked,
+    }
 }
 
 /// The same form with the releases MusicBrainz (and Discogs, when enabled)

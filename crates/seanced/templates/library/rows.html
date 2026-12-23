@@ -13,7 +13,7 @@
         {{
             kit::Link::new(self.title(r), self.toggle(r))
                 .class("min-w-0 font-semibold wrap-anywhere")
-                .data("visit", "stay")
+                .stay()
         }}
         {% if r.spare().is_some() %}{{ crate::web::state("spare", "spare") }}{% endif %}
         {% if r.kept() %}{{ crate::web::state("keep", "kept") }}{% endif %}

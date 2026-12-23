@@ -2,8 +2,7 @@
 
 use std::collections::HashMap;
 
-use askama::Template;
-use askamastar::{get, post};
+use askamastar::{get, post, view};
 use axum::extract::State;
 use axum::response::{IntoResponse, Response, Result};
 use koan_kit_web as kit;
@@ -11,7 +10,7 @@ use koan_kit_web as kit;
 use super::plan::{Action, previewed};
 use super::{Dismiss, Part, key, slot_of};
 use crate::art::{AlbumArt, Image};
-use crate::web::{Draw, Refused, UiState, field};
+use crate::web::{Refused, UiState, field};
 
 /// Where an open album's art is chosen: a file or a URL.
 #[get("/library/album/art")]
@@ -19,9 +18,8 @@ pub(in crate::web) struct ArtForm {
     path: String,
 }
 
-#[derive(Template)]
-#[template(path = "library/art_form.html")]
-struct ArtFormView {
+#[view("library/art_form.html")]
+pub(in crate::web) struct ArtFormView {
     slot: String,
     path: String,
 }
@@ -32,9 +30,9 @@ impl ArtFormView {
     }
 }
 
-pub(in crate::web) async fn art_form(ArtForm { path }: ArtForm) -> Response {
+pub(in crate::web) async fn art_form(ArtForm { path }: ArtForm) -> ArtFormView {
     let slot = slot_of(&path);
-    crate::web::one(ArtFormView { slot, path }.draw())
+    ArtFormView { slot, path }
 }
 
 /// The address of the album's cover, when it has one, versioned by the

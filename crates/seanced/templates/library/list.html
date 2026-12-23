@@ -19,7 +19,7 @@
           {% if self.left(list) > 0 %}{{
               kit::Button::quiet("Show more ({} more)"|format(self.left(list)))
                   .href(self.more())
-                  .data("visit", "more")
+                  .more()
                   .class("mt-2")
           }}{% endif %}
         </div>

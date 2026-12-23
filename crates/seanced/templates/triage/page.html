@@ -2,7 +2,7 @@
 {% block main %}
 <div class="grid min-w-0 gap-3 *:min-w-0">
   <p class="text-meta text-muted">Why albums did not land cleanly, by cause, with every example, newest first.</p>
-  {%- filter kit::wrap(kit::Tabs::new("Period").class("mt-2.5").data("visit", "stay")) -%}
+  {%- filter kit::wrap(kit::Tabs::new("Period").class("mt-2.5").stay()) -%}
     {%- for d in self.periods() %}{{ kit::Tab::new("{} days"|format(d), at.days(d)).current(*d == at.days) }}{% endfor -%}
   {%- endfilter %}
   {% match causes %}{% when Err(e) %}{{ kit::Notice::bad("{:#}"|format(e)) }}{% when Ok(causes) %}
