@@ -4,7 +4,8 @@
 //! pattern, an interest, a buddy's note, a message, a profile, a peer's name
 //! and their shared folders. Each answer must carry that text escaped exactly once,
 //! and no markup of the templates' own may come out escaped: that is a
-//! fragment spliced in as text, which shows a page of raw HTML.
+//! fragment spliced in as text, which shows a page of raw HTML. Whatever can be
+//! pressed on them is then pressed, and has to send what its action takes.
 
 use std::path::Path;
 use std::time::Duration;
@@ -173,7 +174,9 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
             "button", "svg", "path", "label", "input", "dialog", "details", "summary", "progress",
         ]);
     let mut found = Vec::new();
+    let mut drawn = Vec::new();
     let mut check = |what: &str, status: StatusCode, text: &str| {
+        drawn.push(text.to_string());
         if !(status.is_success() || status.is_redirection()) {
             found.push(format!("{what}: {status}"));
         }
@@ -257,5 +260,6 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         }
     }
     found.extend(missing);
+    found.extend(super::drawn::lacking(&router, &drawn).await);
     assert!(found.is_empty(), "{}", found.join("\n"));
 }

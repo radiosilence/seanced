@@ -33,6 +33,8 @@ mod asked;
 #[cfg(all(test, unix))]
 mod cost;
 #[cfg(test)]
+mod drawn;
+#[cfg(test)]
 mod escaping;
 #[cfg(test)]
 mod fixture;

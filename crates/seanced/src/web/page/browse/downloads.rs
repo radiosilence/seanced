@@ -18,7 +18,6 @@ use crate::web::{Draw, Refused, UiState};
 #[post("/browse/{username}/files")]
 pub(in crate::web) struct DownloadFiles {
     username: String,
-    #[default(Vec::new())]
     f: Vec<Key>,
     /// What was agreed to, when it is more than goes without asking.
     confirmed: Option<String>,

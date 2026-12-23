@@ -22,13 +22,10 @@ use crate::web::{Refused, UiState, fields};
 pub(in crate::web) struct Apply {
     action: Action,
     /// The albums ticked.
-    #[default(Vec::new())]
     path: Vec<String>,
     /// The key of each album that the preview attached something to, and then
     /// what that was.
-    #[default(Vec::new())]
     album: Vec<String>,
-    #[default(Vec::new())]
     with: Vec<String>,
     slot: String,
     #[default(String::new())]
