@@ -22,10 +22,7 @@
     {{ art.submit(kit::Button::bordered("Preview")) }}
     {{
         kit::Button::quiet("Cancel")
-            .get(
-                crate::web::page::library::Dismiss::at(slot, crate::web::page::library::Part::Art)
-                    .to_string(),
-            )
+            .get(crate::web::page::library::Dismiss::at(slot, crate::web::page::library::Part::Art))
     }}
   </div>
 </form>

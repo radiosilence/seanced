@@ -33,7 +33,7 @@
     {% if self.unpinned() > 1 %}{{
         kit::Button::quiet("Close unpinned")
             .compact()
-            .post(CloseUnpinned::at().to_string())
+            .post(CloseUnpinned::at())
             .confirm("Close every unpinned search?", "Close them")
             .detail("Their results are forgotten. Pinned searches stay open.")
             .yes_bad()

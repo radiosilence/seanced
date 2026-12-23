@@ -22,6 +22,7 @@ use crate::live::{self, Topic};
 use crate::web::layout::Frame;
 use crate::web::{UiState, field};
 
+mod acts;
 pub(in crate::web) mod album;
 pub(in crate::web) mod art;
 pub(in crate::web) mod filter;
@@ -30,9 +31,12 @@ pub(in crate::web) mod releases;
 pub(in crate::web) mod run;
 pub(in crate::web) mod shelf;
 
+use acts::Acts;
 use album::{Opened, opened};
 use filter::{FORMATS, Filter};
 pub(in crate::web) use plan::Action;
+use plan::Preview;
+use plan::edit::BatchForm;
 use run::RunPanel;
 pub(in crate::web) use run::{Runs, resume};
 use shelf::{Listed, Row, Shelf};
@@ -257,6 +261,12 @@ impl LibraryView {
             selection
         }
     }
+    fn acts(&self) -> Acts<'static> {
+        Acts {
+            form: "lib-sel",
+            group: "lib",
+        }
+    }
     fn drawn<'a>(&self, list: &'a Listed) -> &'a [Row] {
         &list.rows[..list.rows.len().min(self.at.shown)]
     }
@@ -300,7 +310,7 @@ impl LibraryView {
             key(&r.album.path),
         );
         kit::Button::bordered(format!("Keep this, bin {rest}"))
-            .post(keep.to_string())
+            .post(keep)
             .confirm(format!("Keep this copy and bin {rest}?"), "Bin")
             .detail(format!("To the bin: {}", binned.join("; ")))
             .compact()

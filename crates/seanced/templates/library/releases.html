@@ -1,10 +1,7 @@
 {%
-    let form = kit::Form::post(crate::web::page::library::plan::Preview::at(
-        crate::web::page::library::Action::Reimport,
-    )
-    .to_string())
-    .id("{}-retag"|format(slot))
-    .busy_key(slot)
+    let form = kit::Form::post(Preview::at(Action::Reimport))
+        .id("{}-retag"|format(slot))
+        .busy_key(slot)
 %}
 <form {{ form.attrs() }} class="my-2 border-l-2 border-rule px-3 py-2.5">
   {{ kit::Input::hidden("path", path) }}
@@ -15,7 +12,7 @@
     {{ form.submit(kit::Button::primary("Preview re-tag").class("flex-auto")) }}
     {{
         kit::Button::bordered("Find releases")
-            .get(crate::web::page::library::releases::FindReleases::at().path(path).to_string())
+            .get(FindReleases::at().path(path))
             .busy_key("{}-find"|format(slot))
     }}
   </div>

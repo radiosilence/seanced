@@ -223,7 +223,7 @@ impl SearchView {
                 ))
                 .icon_only(kit::icon::PIN)
                 .toggles(kit::icon::PIN_FILLED, t.pinned)
-                .post(Pin::at(t.id).to_string())
+                .post(Pin::at(t.id))
                 .busy_key(t.id.to_string()),
             )
             .action(

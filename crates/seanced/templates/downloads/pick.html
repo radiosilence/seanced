@@ -1,5 +1,5 @@
 {#- Drawn into a page already open, whose body has not wired it, so it sends itself. -#}
-{% let form = kit::Form::post(PickFiles::at(*id).to_string()) %}
+{% let form = kit::Form::post(PickFiles::at(*id)) %}
 <form {{ form.attrs() }} class="grid gap-1">
   {% if let Some(e) = error %}{{ kit::Notice::bad(e).class("my-0.5 wrap-anywhere") }}{% endif %}
   {% for f in files %}

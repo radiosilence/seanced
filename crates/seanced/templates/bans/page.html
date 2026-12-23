@@ -16,7 +16,7 @@
     {{
         kit::Button::primary("Ban")
             .class("flex-auto")
-            .post(Ban::at().to_string())
+            .post(Ban::at())
             .sends("ban")
             .confirm("Ban this user?", "Ban")
             .detail("They will get nothing more from you.")

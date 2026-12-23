@@ -1,12 +1,6 @@
 <div id="lib-preview" class="panel"{{ kit::scrolls_into_view() }}>
   <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5"><strong class="min-w-0 flex-auto wrap-anywhere">Edit tags: {{ rows.len() }} album{% if rows.len() != 1 %}s{% endif %}</strong></div>
-  {%
-      let batch = kit::Form::post(crate::web::page::library::plan::Preview::at(
-          crate::web::page::library::Action::Edit,
-      )
-      .to_string())
-      .id("lib-batch")
-  %}
+  {% let batch = kit::Form::post(Preview::at(Action::Edit)).id("lib-batch") %}
   <form {{ batch.attrs() }}>
     {{ kit::Input::hidden("batch", "1") }}
     {% for r in rows %}{{ kit::Input::hidden("path", r.album.path) }}{% endfor %}

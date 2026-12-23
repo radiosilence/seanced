@@ -99,6 +99,26 @@ struct Done {
     cancelled: bool,
 }
 
+impl Done {
+    fn press<'a>(&self, button: kit::Button<'a>, step: Step) -> kit::Button<'a> {
+        let button = button.class("flex-none").busy_key(self.id.to_string());
+        button.post(Act::at(self.id, step))
+    }
+    /// Forgets it, and the files of one that was cancelled.
+    fn clear(&self) -> kit::Button<'static> {
+        let clear = self.press(kit::Button::quiet("Clear"), Step::Remove);
+        let clear = clear.attr("title", "Forget this entry; the album stays in the library");
+        if self.cancelled {
+            clear.confirm(
+                "Remove this album and delete its downloaded files?",
+                "Remove",
+            )
+        } else {
+            clear
+        }
+    }
+}
+
 impl From<crate::db::SettledJob> for Done {
     fn from(j: crate::db::SettledJob) -> Self {
         let title = match j.library_path.as_deref() {

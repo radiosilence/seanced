@@ -2,7 +2,7 @@
   <p id="results-about" class="text-meta text-muted">
     {% if let Some(e) = found.error %}<span class="text-bad">{{ e }}</span>{% else %}{% if found.searching %}{{ kit::Spinner::new() }} Searching “{{ at.query }}”… {% endif %}{{ found.responses }} peers answered, {{ found.found }} folders.{% endif %}
     {% if !found.searching %}{% if let Some(t) = found.finished %}Last searched {{ crate::web::ago(**t) }}{% if stale %}, so these may be out of date{% endif %}.{% endif %}
-      {{ kit::Button::bordered("Search again").class("ms-1").post(Again::at(at.tab).to_string()) }}{% endif %}
+      {{ kit::Button::bordered("Search again").class("ms-1").post(Again::at(at.tab)) }}{% endif %}
   </p>
   <div id="results-folders" class="grid gap-3">
     {% for (f, online) in found.folders.iter().zip(online) %}

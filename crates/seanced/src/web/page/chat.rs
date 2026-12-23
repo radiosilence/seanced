@@ -436,5 +436,5 @@ pub(in crate::web) async fn set_buddy(
 /// The button that makes `username` a buddy, or no longer one.
 pub(in crate::web) fn buddy_button(username: &str, buddy: bool) -> kit::Button<'static> {
     kit::Button::quiet(if buddy { "Remove buddy" } else { "Add buddy" })
-        .post(SetBuddy::at(username, !buddy).to_string())
+        .post(SetBuddy::at(username, !buddy))
 }

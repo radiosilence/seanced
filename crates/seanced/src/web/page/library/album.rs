@@ -4,8 +4,12 @@ use askama::Template;
 use askama_datastar::Html;
 use koan_kit_web as kit;
 
-use super::art::picture;
-use super::plan::title_of;
+use super::acts::Acts;
+use super::art::{ArtForm, picture};
+use super::plan::edit::EditForm;
+use super::plan::{Action, Preview, title_of};
+use super::releases::Releases;
+use super::run::start::BinDoubles;
 use super::shelf::{Art, Files, Row, Shelf};
 use super::{key, rel, slot_of};
 use crate::web::{Draw, UiState};
@@ -111,6 +115,10 @@ impl Files {
 impl AlbumView<'_> {
     fn track_id(&self, t: &sift::meta::Track) -> String {
         format!("{}-t{}", self.slot, key(&t.path.to_string_lossy()))
+    }
+    fn acts<'b>(&'b self, form: &'b str) -> Acts<'b> {
+        let group = self.slot;
+        Acts { form, group }
     }
     fn bin_label(&self) -> &'static str {
         if self.row.spare().is_some() {

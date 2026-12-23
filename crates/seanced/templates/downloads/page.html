@@ -63,27 +63,8 @@
             {% if let Some(href) = j.href %}<a class="min-w-0 truncate" href="{{ href }}">{{ j.title }}</a>{% else %}<span class="min-w-0 truncate{% if j.cancelled %} text-muted line-through{% endif %}">{{ j.title }}</span>{% endif %}
             {% if j.cancelled %}<span class="min-w-0 flex-1 truncate text-meta text-muted">cancelled</span>{% endif %}
             <a class="flex-none text-meta text-muted" href="{{ job::Job::at(j.id) }}">history</a>
-            {% if j.cancelled %}{{
-                kit::Button::bordered("Retry")
-                    .class("flex-none")
-                    .busy_key(j.id.to_string())
-                    .post(Act::at(j.id, Step::Retry).to_string())
-            }}
-              {{
-                  kit::Button::quiet("Clear")
-                      .class("flex-none")
-                      .busy_key(j.id.to_string())
-                      .post(Act::at(j.id, Step::Remove).to_string())
-                      .confirm("Remove this album and delete its downloaded files?", "Remove")
-                      .attr("title", "Forget this entry; the album stays in the library")
-              }}
-            {% else %}{{
-                kit::Button::quiet("Clear")
-                    .class("flex-none")
-                    .busy_key(j.id.to_string())
-                    .post(Act::at(j.id, Step::Remove).to_string())
-                    .attr("title", "Forget this entry; the album stays in the library")
-            }}{% endif %}
+            {% if j.cancelled %}{{ j.press(kit::Button::bordered("Retry"), Step::Retry) }}{% endif %}
+            {{ j.clear() }}
           </li>
         {% endfor %}
       </ul>

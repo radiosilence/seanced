@@ -7,8 +7,7 @@
           <li>{{
               kit::Link::new(
                   r.0,
-                  crate::web::page::chat::Chat::with(crate::web::page::chat::Kind::Room, r.0)
-                      .to_string(),
+                  crate::web::page::chat::Chat::with(crate::web::page::chat::Kind::Room, r.0),
               )
               .class("wrap-anywhere")
           }}<span class="text-meta text-muted wrap-anywhere">{{ r.1 }} in the room</span></li>

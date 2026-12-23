@@ -159,7 +159,7 @@ pub(super) fn ban_button(username: &str, banned: bool) -> kit::Button<'static> {
             .confirm("Ban this user?", "Ban")
             .detail("They get nothing more from you, and nothing is downloaded from them.")
     };
-    button.post(SetBan::at(username, !banned).to_string())
+    button.post(SetBan::at(username, !banned))
 }
 
 pub(super) async fn set_ban(

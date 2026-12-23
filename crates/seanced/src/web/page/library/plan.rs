@@ -15,6 +15,7 @@ use futures_util::StreamExt as _;
 use koan_kit_web as kit;
 
 use super::art::stashed;
+use super::run::start::Apply;
 use super::shelf::{Row, selection};
 use super::{Dismiss, Part, slot_in};
 use crate::art::Target;

@@ -6,6 +6,7 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use koan_kit_web as kit;
 
+use super::plan::{Action, Preview};
 use super::slot_of;
 use crate::web::{Draw, UiState};
 

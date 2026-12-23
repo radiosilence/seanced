@@ -13,7 +13,7 @@
     {% if !files.same().is_empty() %}
       {% let spare = files.same() %}
       {% let spares = "{}-spares"|format(slot) %}
-      <p class="my-2 text-meta">{{ spare.len() }} file{% if spare.len() != 1 %}s{% endif %} here repeat{% if spare.len() == 1 %}s{% endif %} another's audio exactly. {{ kit::Button::bordered("Bin the spares").post(crate::web::page::library::run::start::BinDoubles::at().to_string()).confirm("Bin the spare files?", "Bin").detail(spare.join(", ")).sends(spares) }}</p>
+      <p class="my-2 text-meta">{{ spare.len() }} file{% if spare.len() != 1 %}s{% endif %} here repeat{% if spare.len() == 1 %}s{% endif %} another's audio exactly. {{ kit::Button::bordered("Bin the spares").post(BinDoubles::at()).confirm("Bin the spare files?", "Bin").detail(spare.join(", ")).sends(spares) }}</p>
     {% endif %}
     {% if !files.differing().is_empty() %}
       <p class="mt-2 text-meta">The same track twice, with different audio:</p>
@@ -24,7 +24,7 @@
             <span class="min-w-0 flex-1 wrap-anywhere">{{ f }}</span>
             {{
                 kit::Button::bordered("Bin")
-                    .post(crate::web::page::library::run::start::BinDoubles::at().to_string())
+                    .post(BinDoubles::at())
                     .confirm("Bin this file?", "Bin")
                     .detail(f)
                     .sends(spare)
@@ -34,98 +34,17 @@
       </ul>
     {% endif %}
     {% let one = "{}-one"|format(slot) %}
+    {% let acts = self.acts(one) %}
     <div class="controls">
-      {{
-          kit::Button::bordered("Re-tag")
-              .get(
-                  crate::web::page::library::releases::Releases::at()
-                      .path(row.album.path)
-                      .to_string(),
-              )
-              .busy_key(slot)
-      }}
-      {{
-          kit::Button::bordered("Edit tags")
-              .get(
-                  crate::web::page::library::plan::edit::EditForm::at()
-                      .path(row.album.path)
-                      .to_string(),
-              )
-              .busy_key(slot)
-      }}
-      {% if row.refile().is_some() %}{{
-          kit::Button::bordered("Re-file")
-              .post(crate::web::page::library::plan::Preview::at(
-                  crate::web::page::library::Action::Refile,
-              )
-              .to_string())
-              .sends(one)
-              .busy_key(slot)
-      }}{% endif %}
-      {{
-          kit::Combo::new(
-              kit::Input::text("split")
-                  .placeholder("split on")
-                  .label("Separator to split artist credits on")
-                  .autocomplete("off")
-                  .attr("form", one)
-                  .attr(
-                      "title",
-                      "Split each credit on this, as typed, for artists the library holds nothing else by",
-                  )
-                  .datastar(
-                      "on:keydown",
-                      "evt.key == 'Enter' && (evt.preventDefault(), el.nextElementSibling.click())",
-                  ),
-              kit::Button::bordered("Credit artists")
-                  .post(crate::web::page::library::plan::Preview::at(
-                      crate::web::page::library::Action::Credit,
-                  )
-                  .to_string())
-                  .sends(one)
-                  .busy_key(slot),
-          )
-      }}
-      {{
-          kit::Button::bordered("Enrich")
-              .post(crate::web::page::library::plan::Preview::at(
-                  crate::web::page::library::Action::Enrich,
-              )
-              .to_string())
-              .sends(one)
-              .busy_key(slot)
-      }}
-      {{
-          kit::Button::bordered("Remove embedded art")
-              .post(crate::web::page::library::plan::Preview::at(
-                  crate::web::page::library::Action::RemoveArt,
-              )
-              .to_string())
-              .sends(one)
-              .busy_key(slot)
-      }}
-      {{
-          kit::Button::bordered("Convert to FLAC")
-              .post(crate::web::page::library::run::start::Convert::at().to_string())
-              .confirm("Convert this album to FLAC?", "Convert")
-              .detail(crate::web::page::library::Action::Convert.about())
-              .sends(one)
-              .busy_key(slot)
-      }}
-      {{
-          kit::Button::bordered("Set art")
-              .get(crate::web::page::library::art::ArtForm::at().path(row.album.path).to_string())
-              .busy_key(slot)
-      }}
-      {{
-          kit::Button::bordered(self.bin_label())
-              .post(crate::web::page::library::plan::Preview::at(
-                  crate::web::page::library::Action::Bin,
-              )
-              .to_string())
-              .sends(one)
-              .busy_key(slot)
-      }}
+      {{ acts.open(Action::Reimport, Releases::at().path(row.album.path)) }}
+      {{ acts.open(Action::Edit, EditForm::at().path(row.album.path)) }}
+      {% if row.refile().is_some() %}{{ acts.preview(Action::Refile) }}{% endif %}
+      {{ acts.credit() }}
+      {{ acts.preview(Action::Enrich) }}
+      {{ acts.post("Remove embedded art", Preview::at(Action::RemoveArt)) }}
+      {{ acts.convert("Convert this album to FLAC?") }}
+      {{ acts.open(Action::SetArt, ArtForm::at().path(row.album.path)) }}
+      {{ acts.post(self.bin_label(), Preview::at(Action::Bin)) }}
     </div>
     {#- What is asked for goes in these, and is the browser's from then on. -#}
     <div{{ askamastar::keep("{}-asked-{}"|format(slot, files.version)) }}>

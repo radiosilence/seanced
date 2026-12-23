@@ -12,6 +12,7 @@ use super::super::{Dismiss, Part, slot_of};
 use super::typed::{
     ALBUM_FIELDS, PRIMARY_TYPES, batch_fields, consensus, primary_type, type_choices,
 };
+use super::{Action, Preview};
 use crate::web::{Draw, Refused, UiState, fields};
 
 #[derive(Template)]
