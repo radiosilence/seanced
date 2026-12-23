@@ -78,6 +78,9 @@ there are and their status, which is what places each in its list; each job's
 card follows that job and reads it alone; and what the card says of the bytes
 arriving is a part of the card, read from the engine's memory
 (`jobs::progress`), so a download that moves asks nothing of the database.
+The Library's run panel is a part, drawn as each album is done, while the list
+under it is loaded once, as the run ends: `Library::quiet` keeps the index's
+changes from being told until then.
 `web::cost` tests that each asks for no more than this. A part is loaded without its page, so one that only some
 people may see has to check that itself; every page here is behind the session
 layer and shows everyone the same.

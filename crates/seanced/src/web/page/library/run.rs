@@ -5,13 +5,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use askama::Template;
+use askamastar::{Changes, Part, view};
+use axum::response::Result;
 use koan_kit_web as kit;
 
 use super::plan::Action;
 use super::{Library, key, rel};
 use crate::library::TagEdits;
-use crate::live::{Topic, Watched};
+use crate::live::{self, Topic, Watched};
 use crate::web::UiState;
 
 mod albums;
@@ -19,11 +20,11 @@ pub(in crate::web) mod start;
 
 use start::Clear;
 
-/// The library's runs: the one going or the last, the slot each takes in
-/// turn, and the lock held while one joins the queue.
+/// The library's runs: the one going or the last and those waiting, the slot
+/// each takes in turn, and the lock held while one joins the queue.
 #[derive(Clone)]
 pub(in crate::web) struct Runs {
-    pub(in crate::web) run: Arc<Watched<LibraryRun>>,
+    pub(in crate::web) queue: Arc<Watched<Queue>>,
     /// Held by the run going; those waiting take it in turn.
     slot: Arc<tokio::sync::Mutex<()>>,
     /// Held while a run takes its ticket and joins the queue.
@@ -33,7 +34,7 @@ pub(in crate::web) struct Runs {
 impl Runs {
     pub(in crate::web) fn new() -> Self {
         Self {
-            run: Arc::new(Watched::new(Topic::Library, LibraryRun::starting())),
+            queue: Arc::new(Watched::new(Topic::Run, Queue::starting())),
             slot: Default::default(),
             queueing: Default::default(),
         }
@@ -52,11 +53,41 @@ pub(in crate::web) fn resume(s: &UiState) {
     tokio::spawn(resume_queued(s.clone(), queueing));
 }
 
+/// The run going, or the last one, and those that follow.
+pub(in crate::web) struct Queue {
+    pub(in crate::web) run: LibraryRun,
+    /// Runs asked for while this one works, in the order they start.
+    waiting: Vec<Queued>,
+    tickets: u64,
+}
+
+impl Queue {
+    /// Before any run, numbered from when the service started, so a page
+    /// from before a restart is behind every run after it.
+    fn starting() -> Self {
+        Self {
+            run: LibraryRun {
+                id: chrono::Utc::now().timestamp_millis().max(0) as u64,
+                ..Default::default()
+            },
+            waiting: Vec::new(),
+            tickets: 0,
+        }
+    }
+
+    /// Puts one among those waiting, by its ticket.
+    fn add(&mut self, next: Queued) {
+        self.tickets = self.tickets.max(next.ticket);
+        let at = self.waiting.partition_point(|q| q.ticket < next.ticket);
+        self.waiting.insert(at, next);
+    }
+}
+
 /// A background run of one action over albums, and how far it has got.
 /// Each album takes from a moment (a move) to seconds (a MusicBrainz
 /// lookup, decoding for gain), so it runs apart from the request that
 /// started it, and the page follows it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::web) struct LibraryRun {
     /// Which index and overview it began with.
     since: (u64, u64),
@@ -67,22 +98,8 @@ pub(in crate::web) struct LibraryRun {
     done: usize,
     current: Option<String>,
     running: bool,
-    results: Vec<Outcome>,
+    results: Vec<Arc<Outcome>>,
     error: Option<String>,
-    /// Runs asked for while this one works, in the order they start.
-    waiting: Vec<Queued>,
-    tickets: u64,
-}
-
-impl LibraryRun {
-    /// Before any run, numbered from when the service started, so a page
-    /// from before a restart is behind every run after it.
-    fn starting() -> Self {
-        Self {
-            id: chrono::Utc::now().timestamp_millis().max(0) as u64,
-            ..Default::default()
-        }
-    }
 }
 
 struct Queued {
@@ -179,7 +196,12 @@ impl LibraryRun {
     }
     /// The results, newest first, those that did not wholly work before the rest.
     fn listed(&self) -> Vec<&Outcome> {
-        let (bad, good): (Vec<_>, Vec<_>) = self.results.iter().rev().partition(|r| r.trouble());
+        let (bad, good): (Vec<_>, Vec<_>) = self
+            .results
+            .iter()
+            .map(Arc::as_ref)
+            .rev()
+            .partition(|r| r.trouble());
         bad.into_iter().chain(good).collect()
     }
     fn ended(&self) -> Ended {
@@ -217,12 +239,34 @@ impl Outcome {
     }
 }
 
-/// The run panel: the run going or the last one, and those waiting.
-#[derive(Template)]
-#[template(path = "library/run.html")]
-pub(in crate::web) struct RunPanel<'a> {
-    pub(in crate::web) run: &'a LibraryRun,
-    pub(in crate::web) root: &'a str,
+/// The run panel: the run going or the last one, and those waiting. It is
+/// drawn as each album is done, and the list under it only once all are.
+#[view("library/run.html")]
+pub(in crate::web) struct RunPanel {
+    run: LibraryRun,
+    /// What each of those waiting will do.
+    waiting: Vec<String>,
+    root: String,
+}
+
+impl Part for RunPanel {
+    type Key = ();
+    type Cx = UiState;
+
+    fn key(&self) {}
+
+    async fn load((): (), s: &UiState) -> Result<Self> {
+        let queue = s.library.queue.read();
+        Ok(Self {
+            run: queue.run.clone(),
+            waiting: queue.waiting.iter().map(Queued::label).collect(),
+            root: s.app.library.root().to_string_lossy().into_owned(),
+        })
+    }
+
+    fn changes((): (), _: &UiState) -> Changes {
+        live::follow([Topic::Run])
+    }
 }
 
 impl LibraryRun {
@@ -244,22 +288,14 @@ async fn queue(
     let ticket =
         crate::db::queue_library_action(&s.app.db, action.slug(), &paths, &with, &split).await?;
     let (tx, rx) = tokio::sync::oneshot::channel();
-    {
-        let mut run = s.library.run.lock();
-        run.tickets = run.tickets.max(ticket);
-        let at = run.waiting.partition_point(|q| q.ticket < ticket);
-        run.waiting.insert(
-            at,
-            Queued {
-                ticket,
-                action,
-                paths,
-                with,
-                split,
-                ended: Some(tx),
-            },
-        );
-    }
+    s.library.queue.lock().add(Queued {
+        ticket,
+        action,
+        paths,
+        with,
+        split,
+        ended: Some(tx),
+    });
     drop(queueing);
     run_next(s);
     Ok(rx)
@@ -270,7 +306,7 @@ async fn queue(
 fn run_next(s: &UiState) {
     let (app, state, art, slot) = (
         s.app.clone(),
-        s.library.run.clone(),
+        s.library.queue.clone(),
         s.art.clone(),
         s.library.slot.clone(),
     );
@@ -278,17 +314,15 @@ fn run_next(s: &UiState) {
         use futures_util::FutureExt;
         let _slot = slot.lock().await;
         let Some(q) = ({
-            let mut run = state.lock();
-            (!run.waiting.is_empty()).then(|| {
-                let q = run.waiting.remove(0);
-                *run = LibraryRun {
-                    id: run.id + 1,
+            let mut queue = state.lock();
+            (!queue.waiting.is_empty()).then(|| {
+                let q = queue.waiting.remove(0);
+                queue.run = LibraryRun {
+                    id: queue.run.id + 1,
                     action: Some(q.action),
                     total: q.paths.len(),
                     running: true,
                     since: app.library.version(),
-                    waiting: std::mem::take(&mut run.waiting),
-                    tickets: run.tickets,
                     ..Default::default()
                 };
                 q
@@ -296,6 +330,7 @@ fn run_next(s: &UiState) {
         }) else {
             return;
         };
+        let quiet = app.library.quiet();
         let Queued {
             ticket,
             action,
@@ -312,28 +347,30 @@ fn run_next(s: &UiState) {
         .await
         {
             Ok(Ok(())) => {}
-            Ok(Err(e)) => state.lock().error = Some(format!("{e:#}")),
-            Err(_) => state.lock().error = Some("stopped by an internal error".into()),
+            Ok(Err(e)) => state.lock().run.error = Some(format!("{e:#}")),
+            Err(_) => state.lock().run.error = Some("stopped by an internal error".into()),
         }
         let (result, waiting) = {
-            let mut run = state.lock();
-            run.current = None;
-            run.running = false;
-            let moved: HashMap<String, String> = run
+            let mut queue = state.lock();
+            queue.run.current = None;
+            queue.run.running = false;
+            let moved: HashMap<String, String> = queue
+                .run
                 .results
                 .iter()
                 .filter_map(|r| Some((r.path.clone(), r.to.clone()?)))
                 .collect();
-            for q in &mut run.waiting {
+            for q in &mut queue.waiting {
                 q.follow(&moved);
             }
-            let waiting: Vec<_> = run
+            let waiting: Vec<_> = queue
                 .waiting
                 .iter()
                 .map(|q| (q.ticket, q.paths.clone(), q.with.clone()))
                 .collect();
-            (run.ended(), waiting)
+            (queue.run.ended(), waiting)
         };
+        drop(quiet);
         if let Err(e) = crate::db::finish_library_action(&app.db, ticket, waiting).await {
             tracing::warn!(error = %e, "could not save the library queue");
         }
@@ -387,7 +424,7 @@ async fn resume_queued(s: UiState, queueing: tokio::sync::OwnedMutexGuard<()>) {
         if action == Action::SetArt {
             // The image chosen was held in memory only.
             let _ = end(q.ticket).await;
-            let mut run = s.library.run.lock();
+            let run = &mut s.library.queue.lock().run;
             run.id += 1;
             run.action = Some(action);
             run.total = next.paths.len();
@@ -400,12 +437,7 @@ async fn resume_queued(s: UiState, queueing: tokio::sync::OwnedMutexGuard<()>) {
             albums = next.paths.len(),
             "resuming a library action"
         );
-        {
-            let mut run = s.library.run.lock();
-            run.tickets = run.tickets.max(next.ticket);
-            let at = run.waiting.partition_point(|q| q.ticket < next.ticket);
-            run.waiting.insert(at, next);
-        }
+        s.library.queue.lock().add(next);
         run_next(&s);
     }
     drop(queueing);

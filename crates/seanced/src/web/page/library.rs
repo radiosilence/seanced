@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use askama::Template;
 use askama_datastar::Html;
-use askamastar::{Address as _, Changes, Page, get, view};
+use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
 use axum::extract::State;
 use axum::response::{IntoResponse, Response, Result};
 use koan_kit_web as kit;
@@ -29,6 +29,7 @@ pub(in crate::web) mod plan;
 pub(in crate::web) mod run;
 
 pub(in crate::web) use plan::{Action, previewed, title_of};
+use run::RunPanel;
 pub(in crate::web) use run::{Runs, resume};
 
 /// What a re-file would change, from the album's directory and the one the
@@ -384,7 +385,7 @@ pub(in crate::web) async fn folder(path: &str) -> u64 {
 impl Shelf {
     /// What the library is shown as of, and whether a run is going over it.
     fn shown_of(s: &UiState) -> (ShownOf, bool) {
-        let run = s.library.run.read();
+        let run = &s.library.queue.read().run;
         (run.shown_of(&s.app.library), run.running())
     }
 
@@ -659,7 +660,7 @@ pub(in crate::web) struct LibraryView {
     at: Library,
     filter: Filter,
     root: String,
-    run: Html,
+    run: Live<RunPanel>,
     /// The albums the filter admits, or why there are none. None while they are
     /// worked out.
     listed: Option<Result<Arc<Listed>, String>>,
@@ -692,17 +693,12 @@ impl Page for Library {
                 open.insert(path.clone(), opened(s, &root, row, close).await);
             }
         }
-        let run = run::RunPanel {
-            run: &s.library.run.read(),
-            root: &root,
-        }
-        .draw();
         Ok(LibraryView {
             frame: Frame::of(&s.app, Tab::Library).await?,
             at: self.clone(),
             filter,
             root,
-            run,
+            run: RunPanel::live((), s).await?,
             listed,
             open,
         })

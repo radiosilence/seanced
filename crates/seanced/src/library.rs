@@ -45,6 +45,8 @@ pub struct Library {
     /// than wait seconds while the next is worked out.
     last_overview: parking_lot::Mutex<Option<Arc<Overview>>>,
     overviews: AtomicU64,
+    /// How many [`Quiet`]s are held.
+    quiet: AtomicU64,
     /// Every album, and the generation it was read at. Reading and grouping
     /// every track takes about half a second on a few thousand albums, so
     /// listings filter and sort this in memory instead.
@@ -54,6 +56,16 @@ pub struct Library {
     tagger: std::sync::Arc<sift::Importer>,
     /// Fetches album art from a URL.
     http: reqwest::Client,
+}
+
+/// See [`Library::quiet`].
+pub(crate) struct Quiet<'a>(&'a Library);
+
+impl Drop for Quiet<'_> {
+    fn drop(&mut self) {
+        self.0.quiet.fetch_sub(1, Ordering::SeqCst);
+        self.0.tell();
+    }
 }
 
 #[derive(SimpleObject, Clone)]
@@ -593,6 +605,7 @@ impl Library {
             overview: Mutex::new(None),
             last_overview: parking_lot::Mutex::new(None),
             overviews: AtomicU64::new(0),
+            quiet: AtomicU64::new(0),
             all: Mutex::new(None),
             cfg: tagger.cfg.clone(),
             bin,
@@ -710,7 +723,22 @@ impl Library {
 
     fn bump(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
-        live::changed([Topic::Library]);
+        self.tell();
+    }
+
+    /// Has the pages showing the library load it again.
+    fn tell(&self) {
+        if self.quiet.load(Ordering::SeqCst) == 0 {
+            live::changed([Topic::Library]);
+        }
+    }
+
+    /// Has the pages told of the library once, when this is dropped, however
+    /// often it changes until then: a run changes it with every album, and
+    /// they show it as the run found it.
+    pub(crate) fn quiet(&self) -> Quiet<'_> {
+        self.quiet.fetch_add(1, Ordering::SeqCst);
+        Quiet(self)
     }
 
     /// How many times the index has changed, and the overview been worked out.
@@ -744,7 +772,7 @@ impl Library {
         *cached = Some((generation, overview.clone()));
         *self.last_overview.lock() = Some(overview.clone());
         self.overviews.fetch_add(1, Ordering::SeqCst);
-        live::changed([Topic::Library]);
+        self.tell();
         Ok(overview)
     }
 

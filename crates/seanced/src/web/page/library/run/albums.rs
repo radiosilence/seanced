@@ -1,10 +1,11 @@
 //! What a run does to each album.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::super::plan::{Action, ArtChoice};
 use super::super::{ArtStash, key, rel, stashed};
-use super::{LibraryRun, Outcome};
+use super::{Outcome, Queue};
 use crate::library::{AlbumEdit, TagEdits, by_path};
 
 /// Run an action, saving each album as it finishes, in order, and every
@@ -12,7 +13,7 @@ use crate::library::{AlbumEdit, TagEdits, by_path};
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run(
     app: &crate::App,
-    state: &crate::live::Watched<LibraryRun>,
+    state: &crate::live::Watched<Queue>,
     art: &ArtStash,
     ticket: u64,
     action: Action,
@@ -38,7 +39,7 @@ pub(super) async fn run(
 #[allow(clippy::too_many_arguments)]
 async fn run_albums(
     app: &crate::App,
-    state: &crate::live::Watched<LibraryRun>,
+    state: &crate::live::Watched<Queue>,
     art: &ArtStash,
     saves: &tokio::sync::mpsc::UnboundedSender<(String, Option<String>)>,
     action: Action,
@@ -50,8 +51,8 @@ async fn run_albums(
     let root = library.root().to_string_lossy().into_owned();
     let record = |o: Outcome| {
         let _ = saves.send((o.path.clone(), o.to.clone()));
-        let mut run = state.lock();
-        run.results.push(o);
+        let run = &mut state.lock().run;
+        run.results.push(Arc::new(o));
         run.done += 1;
     };
     if action == Action::Refile {
@@ -91,7 +92,7 @@ async fn run_albums(
                 })
             })
             .collect::<anyhow::Result<Vec<_>>>();
-        state.lock().current = Some(match paths {
+        state.lock().run.current = Some(match paths {
             [one] => one.clone(),
             _ => "all of them together".into(),
         });
@@ -136,7 +137,7 @@ async fn run_albums(
         _ => Default::default(),
     };
     for path in paths {
-        state.lock().current = Some(path.clone());
+        state.lock().run.current = Some(path.clone());
         let attached = with.get(&key(path)).map(String::as_str);
         let query = by_path([path.as_str()]);
         // What happened, problems on the way, and where the album went.

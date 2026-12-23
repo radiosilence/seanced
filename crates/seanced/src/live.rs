@@ -70,8 +70,10 @@ pub enum Topic {
     Search(Uuid),
     /// What a running search has heard, by its words in lower case.
     Heard(String),
-    /// The library's index, what is worked out from it, and a run over it.
+    /// The library's index, and what is worked out from it.
     Library,
+    /// A run over the library: how far it has got, and those waiting.
+    Run,
     /// Other users browsing, searching or downloading from our shares.
     Activity,
     /// What a page asked of a user, or of the server about them: their share list, their profile, whether they are online.

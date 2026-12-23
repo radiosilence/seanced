@@ -138,12 +138,10 @@ pub(in crate::web) struct Clear {
 }
 
 pub(in crate::web) async fn clear(State(s): State<UiState>, Clear { id }: Clear) -> Response {
-    let mut run = s.library.run.lock();
+    let run = &mut s.library.queue.lock().run;
     if run.id == id && !run.running {
         *run = LibraryRun {
-            id: run.id,
-            waiting: std::mem::take(&mut run.waiting),
-            tickets: run.tickets,
+            id,
             ..Default::default()
         };
     }
