@@ -382,32 +382,32 @@ impl Social {
                     message: message.clone(),
                 });
                 drop(rooms);
-                live::changed([Topic::Rooms]);
+                live::changed([Topic::Room(room.clone())]);
             }
             FromServer::JoinRoom { room, users, .. } => {
                 self.rooms.write().entry(room.clone()).or_default().members =
                     users.iter().map(|u| u.username.clone()).collect();
-                live::changed([Topic::Rooms]);
+                live::changed([Topic::Rooms, Topic::Room(room.clone())]);
             }
             FromServer::LeaveRoom { room } => {
                 self.rooms.write().remove(room);
-                live::changed([Topic::Rooms]);
+                live::changed([Topic::Rooms, Topic::Room(room.clone())]);
             }
             FromServer::UserJoinedRoom { room, user } => {
                 if let Some(r) = self.rooms.write().get_mut(room) {
                     r.members.insert(user.username.clone());
                 }
-                live::changed([Topic::Rooms]);
+                live::changed([Topic::Rooms, Topic::Room(room.clone())]);
             }
             FromServer::UserLeftRoom { room, username } => {
                 if let Some(r) = self.rooms.write().get_mut(room) {
                     r.members.remove(username);
                 }
-                live::changed([Topic::Rooms]);
+                live::changed([Topic::Rooms, Topic::Room(room.clone())]);
             }
             FromServer::RoomList(list) => {
                 *self.room_list.write() = list.public.clone();
-                live::changed([Topic::Rooms]);
+                live::changed([Topic::PublicRooms]);
             }
             // Kept only for users watched, which a WatchUser reply adds:
             // only buddies are shown, and the server reports others too.

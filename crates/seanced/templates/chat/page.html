@@ -1,7 +1,7 @@
 {% extends "frame.html" %}
 {% block main %}
 <div class="grid min-w-0 gap-3 *:min-w-0">
-  {{ thread }}
+  {% if let Some(thread) = thread %}{{ thread }}{% endif %}
   {{ side }}
   {%
       filter kit::wrap(

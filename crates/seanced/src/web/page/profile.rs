@@ -274,7 +274,7 @@ pub(in crate::web) async fn from_server(engine: &Engine, username: &str) -> Serv
     out
 }
 
-fn status_word(s: UserStatus) -> &'static str {
+pub(super) fn status_word(s: UserStatus) -> &'static str {
     match s {
         UserStatus::Online => "online",
         UserStatus::Away => "away",

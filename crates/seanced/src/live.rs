@@ -46,8 +46,14 @@ pub enum Topic {
     Network,
     /// Private messages, and which have been read.
     Messages,
-    /// Rooms joined, who is in them and what is said there, and the public ones.
+    /// What was said in private with one user.
+    MessagesWith(String),
+    /// Which rooms are joined, and how many are in each.
     Rooms,
+    /// One room: who is in it, and what is said there.
+    Room(String),
+    /// The server's list of public rooms.
+    PublicRooms,
     /// Buddies, and whether they are online.
     Buddies,
     Wishes,
@@ -95,6 +101,7 @@ pub fn note_writes(conn: &Connection) -> rusqlite::Result<()> {
             "outcomes" => Topic::Outcomes,
             "sent" => Topic::Sent,
             "messages" => Topic::Messages,
+            "messages with" => Topic::MessagesWith(about.get(1)?),
             "buddies" => Topic::Buddies,
             "wishes" => Topic::Wishes,
             "interests" => Topic::Interests,
@@ -207,7 +214,7 @@ mod tests {
             ("DELETE FROM jobs", vec![Topic::Jobs, job(), Topic::Wishes]),
             (
                 "INSERT INTO messages (account, peer, outgoing, body) VALUES ('me', 'ann', FALSE, 'hello')",
-                vec![Topic::Messages],
+                vec![Topic::Messages, Topic::MessagesWith("ann".into())],
             ),
             ("UPDATE messages SET read = TRUE", vec![Topic::Messages]),
             (

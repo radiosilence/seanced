@@ -17,7 +17,8 @@ BEGIN SELECT tell('outcomes'), tell('job', new.job_id); END;
 
 CREATE TEMP TRIGGER upload_added AFTER INSERT ON uploads BEGIN SELECT tell('sent'); END;
 
-CREATE TEMP TRIGGER message_added AFTER INSERT ON messages BEGIN SELECT tell('messages'); END;
+CREATE TEMP TRIGGER message_added AFTER INSERT ON messages
+BEGIN SELECT tell('messages'), tell('messages with', new.peer); END;
 CREATE TEMP TRIGGER message_changed AFTER UPDATE ON messages BEGIN SELECT tell('messages'); END;
 
 CREATE TEMP TRIGGER buddy_added AFTER INSERT ON buddies BEGIN SELECT tell('buddies'); END;
