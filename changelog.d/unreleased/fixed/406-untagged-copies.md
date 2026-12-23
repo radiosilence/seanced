@@ -1,0 +1,1 @@
+- **Albums without tags are not called copies of each other.** Any two with the same number of tracks and neither an album nor a track title were marked as identical, whatever was in them, and one was offered for the bin.

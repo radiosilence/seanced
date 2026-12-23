@@ -342,23 +342,20 @@ fn a_library_held_quiet_is_loaded_once_it_is_let_go() {
     alone("a_library_held_quiet_is_loaded_once_it_is_let_go", async {
         let (service, _peers) = busy(0).await;
         let app = &service.app;
-        // Untagged albums with as many tracks as each other are taken for copies, which each row says.
-        let add = async |name: &str, tracks| {
+        let add = async |name: &str| {
             let album = app.library.root().join(name);
             std::fs::create_dir_all(&album).unwrap();
-            for track in 1..=tracks {
-                crate::flac::tests::wav(&album.join(format!("{track:02} Track.wav")), 16, 1, 100);
-            }
+            crate::flac::tests::wav(&album.join("01 Track.wav"), 16, 1, 100);
             app.library.rescan().await.unwrap();
         };
-        add("First", 1).await;
+        add("First").await;
         let router = service.router();
         let mut page = Open::at(&router, "/library").await;
         // The list is worked out beside the page.
         page.sent(Duration::from_secs(1)).await;
 
         let quiet = app.library.quiet();
-        add("Second", 2).await;
+        add("Second").await;
         let sent = page.sent(Duration::from_secs(1)).await;
         assert_eq!(elements(&sent), [""; 0], "{sent}");
 

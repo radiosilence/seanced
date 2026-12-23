@@ -127,6 +127,10 @@ art does, is worked out beside it: the page is drawn without, and again once it
 is there.
 `web::cost::page_load_cost` measures each page.
 
+An open page holds about 2 MB once something on it has changed, more than half of
+it brotli's window over what it was sent; with gzip it would hold 1.1 MB. Few
+pages are open at a time, and brotli sends them a fifth to a third less than gzip.
+
 A question to a peer or the server (a share list, a profile, whether a user is
 online) is asked through `peer::Peers`, an `asked::Asked` per kind of question:
 once, however many pages want it, and its answer, a refusal included, is

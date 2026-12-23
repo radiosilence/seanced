@@ -254,6 +254,23 @@ impl HeldCopy {
     }
 }
 
+/// Albums held more than once, and which copy to keep. sift takes any two that
+/// have as many tracks as each other for copies if their tags name neither the
+/// album nor a track (radiosilence/sift#158), so those are left out.
+fn copies<'a>(cfg: &sift::Config, albums: &'a [Album]) -> Vec<manage::Duplicate<'a>> {
+    let is_named = |album: &Album| {
+        let first = album.items.first().map(|item| &item.track);
+        let of_album = first.into_iter().flat_map(|t| [&t.mb_album_id, &t.album]);
+        let of_tracks = album.items.iter().map(|item| &item.track.title);
+        let mut names = of_album.chain(of_tracks).flatten();
+        names.any(|name| !name.trim().is_empty())
+    };
+    let mut copies = manage::duplicates(cfg, albums);
+    // Copies agree in these, or in the album's title.
+    copies.retain(|copy| is_named(copy.keep));
+    copies
+}
+
 /// The albums held in more than one format: a lossy copy left behind by a
 /// lossless upgrade, which [`manage::duplicates`] misses when the track
 /// lists differ. Copies have the same artist and title (ignoring edition
@@ -795,7 +812,7 @@ impl Library {
     }
 
     fn duplicates_of(&self, albums: &[Album]) -> Vec<DuplicateSet> {
-        manage::duplicates(&self.cfg, albums)
+        copies(&self.cfg, albums)
             .into_iter()
             .map(|d| DuplicateSet {
                 keep: LibraryAlbum::from(d.keep),
@@ -987,7 +1004,7 @@ impl Library {
         let mut index = self.write(&[]).await?;
         let albums = tokio::task::block_in_place(|| index.albums(&Query::parse(query)?))?;
         let mut out = Vec::new();
-        for d in manage::duplicates(&self.cfg, &albums) {
+        for d in copies(&self.cfg, &albums) {
             let mut spares = Vec::new();
             for (album, reason) in &d.others {
                 // One spare that cannot move (the bin holds that path) is
@@ -2406,6 +2423,21 @@ mod tests {
                 added,
             }],
         }
+    }
+
+    #[test]
+    fn albums_that_no_tag_names_are_not_copies() {
+        let held_twice = |artist, title| {
+            let albums = [
+                album("One", artist, title, 0),
+                album("Another", artist, title, 0),
+            ];
+            !copies(&sift::Config::default(), &albums).is_empty()
+        };
+        assert!(!held_twice(None, ""));
+        assert!(!held_twice(Some("Artist"), " "));
+        assert!(held_twice(None, "Album"));
+        assert!(held_twice(Some("Artist"), "Album"));
     }
 
     fn order(albums: &[Album], terms: &[&str]) -> Vec<String> {
