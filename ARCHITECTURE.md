@@ -56,7 +56,9 @@ crates/seanced/templates/<tab>/<fragment>.html     what it is made of, or reads 
 
 A tab's module and its templates carry the name the nav shows: Downloads is
 `page/downloads.rs` and `templates/downloads/`. A page under a tab, such as a job's, is a submodule of
-the tab (`page/downloads/job.rs`).
+the tab (`page/downloads/job.rs`), and so is each thing a large tab is about: the
+Library's `shelf` keeps the albums it lists, `plan` previews an action and `run`
+applies it.
 
 ### Pages
 
