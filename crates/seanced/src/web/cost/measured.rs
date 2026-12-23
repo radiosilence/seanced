@@ -7,8 +7,8 @@
 //! `COST_SECS` sets each measuring window, default 30.
 //!
 //! It reports the stream's bytes a second as sent before compression and
-//! after the brotli the service applies (flushed after every event, as
-//! `compress_events` does), the events a second, and the process's CPU over
+//! after brotli as the service applies it (quality 5, flushed after every
+//! event), the events a second, and the process's CPU over
 //! a window with the stream open against one without it. The process also
 //! runs the test server and the fifteen sharing peers, so the CPU figure
 //! that matters is the difference.

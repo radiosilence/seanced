@@ -1,5 +1,6 @@
 //! What an open page asks of the database, and what it is sent, as things change.
 
+use std::io::Read as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -112,12 +113,16 @@ impl Open {
 
     /// What it is sent in `window`.
     async fn sent(&mut self, window: Duration) -> String {
+        String::from_utf8(self.bytes(window).await).unwrap()
+    }
+
+    async fn bytes(&mut self, window: Duration) -> Vec<u8> {
         let ends = tokio::time::Instant::now() + window;
         let mut sent = Vec::new();
         while let Ok(Some(chunk)) = tokio::time::timeout_at(ends, self.0.next()).await {
             sent.extend_from_slice(&chunk.unwrap());
         }
-        String::from_utf8(sent).unwrap()
+        sent
     }
 }
 
@@ -357,5 +362,37 @@ fn a_library_held_quiet_is_loaded_once_it_is_let_go() {
         drop(quiet);
         let sent = page.sent(Duration::from_secs(1)).await;
         assert!(sent.contains("Second") && !sent.contains("First"), "{sent}");
+    });
+}
+
+/// An event is not held back until there is more to compress with it.
+#[test]
+fn an_event_comes_compressed_as_it_is_sent() {
+    alone("an_event_comes_compressed_as_it_is_sent", async {
+        let (service, _peers) = busy(0).await;
+        let router = service.router();
+        let (_, page) = get(&router, "/wishlist", false, Duration::from_secs(5)).await;
+        let mut asks = follow("/wishlist", &page);
+        let accepted = http::HeaderValue::from_static("gzip, deflate, br, zstd");
+        asks.headers_mut()
+            .insert(http::header::ACCEPT_ENCODING, accepted);
+        let Ok(answer) = router.oneshot(asks).await;
+        assert_eq!(answer.headers()[http::header::CONTENT_ENCODING], "br");
+        let mut page = Open(answer.into_body().into_data_stream());
+        let mut sent = Vec::new();
+        for wish in ["First Album", "Second Album"] {
+            service
+                .app
+                .social
+                .add_wish(wish, true, false)
+                .await
+                .unwrap();
+            sent.extend(page.bytes(Duration::from_secs(1)).await);
+            let mut said = Vec::new();
+            // The stream has not ended, which is an error once all that has come is read.
+            let _ = brotli::Decompressor::new(&sent[..], 4096).read_to_end(&mut said);
+            let said = String::from_utf8(said).unwrap();
+            assert!(said.contains(wish), "{said}");
+        }
     });
 }

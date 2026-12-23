@@ -17,13 +17,13 @@ use askama::Template;
 use askama_datastar::{Asset, Csp, ElementPatchMode, Html, SecurityHeaders};
 use askamastar::RouterExt as _;
 use axum::Router;
-use axum::body::Bytes;
-use axum::extract::Request;
-use axum::middleware::Next;
 use axum::response::sse::Event;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use koan_kit_web as kit;
+use tower_http::CompressionLevel;
+use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{NotForContentType, Predicate as _, SizeAbove};
 
 use crate::App;
 use crate::auth::session::Sessions;
@@ -192,8 +192,13 @@ fn routes(state: UiState) -> Router {
         .route("/assets/icon-192.png", get(ICON_192.serve()))
         .route("/assets/apple-touch-icon.png", get(TOUCH_ICON.serve()))
         .layer(SecurityHeaders::new(&Csp::new().datastar()))
-        .layer(axum::middleware::from_fn(compress_events))
-        .layer(tower_http::compression::CompressionLayer::new())
+        // The streams of open pages too, which the default leaves out: each event is flushed as it is sent. At quality 5 one
+        // that repeats most of the last is found to do so, where the default of 4 misses some of it.
+        .layer(
+            CompressionLayer::new()
+                .quality(CompressionLevel::Precise(5))
+                .compress_when(SizeAbove::default().and(NotForContentType::IMAGES)),
+        )
         .with_state(state)
 }
 
@@ -206,59 +211,6 @@ async fn unstored(mut response: Response) -> Response {
         .entry(http::header::CACHE_CONTROL)
         .or_insert(http::HeaderValue::from_static("no-store"));
     response
-}
-
-/// Event streams compressed as they go: tower-http leaves them alone,
-/// since its encoders hold output back until a block fills and a live
-/// stream's updates would wait. Here brotli is flushed after every event,
-/// so each reaches the browser at once, and the window it keeps across the
-/// stream makes an update that mostly repeats the last one cheap: a search
-/// redrawn each second, or the downloads list.
-async fn compress_events(request: Request, next: Next) -> Response {
-    use std::io::Write as _;
-    let br = request
-        .headers()
-        .get(http::header::ACCEPT_ENCODING)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| {
-            v.split(',')
-                .any(|e| e.split(';').next().is_some_and(|e| e.trim() == "br"))
-        });
-    let response = next.run(request).await;
-    let events = response
-        .headers()
-        .get(http::header::CONTENT_TYPE)
-        .is_some_and(|v| v.as_bytes().starts_with(b"text/event-stream"));
-    if !br || !events {
-        return response;
-    }
-    let (mut parts, body) = response.into_parts();
-    parts.headers.insert(
-        http::header::CONTENT_ENCODING,
-        http::HeaderValue::from_static("br"),
-    );
-    parts.headers.append(
-        http::header::VARY,
-        http::HeaderValue::from_static("accept-encoding"),
-    );
-    parts.headers.remove(http::header::CONTENT_LENGTH);
-    let mut data = body.into_data_stream();
-    let stream = async_stream::stream! {
-        // Quality 5 and a 4 MiB window: cheap enough for every event.
-        let mut encoder = brotli::CompressorWriter::new(Vec::new(), 4096, 5, 22);
-        while let Some(chunk) = futures_util::StreamExt::next(&mut data).await {
-            let Ok(chunk) = chunk else { break };
-            if encoder.write_all(&chunk).and_then(|()| encoder.flush()).is_err() {
-                break;
-            }
-            let out = std::mem::take(encoder.get_mut());
-            if !out.is_empty() {
-                yield Ok::<_, std::io::Error>(Bytes::from(out));
-            }
-        }
-        yield Ok(Bytes::from(encoder.into_inner()));
-    };
-    Response::from_parts(parts, axum::body::Body::from_stream(stream))
 }
 
 static APP_CSS: Asset = Asset::new(
