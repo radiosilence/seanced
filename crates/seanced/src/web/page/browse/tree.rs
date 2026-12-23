@@ -8,9 +8,9 @@ use koan_kit_web as kit;
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::Directory;
 
-use super::Browse;
 use super::downloads::{DownloadFile, DownloadFiles, DownloadTree};
 use super::place::{Key, Place, under, within};
+use super::{Browse, ROWS};
 use crate::web::Draw;
 
 pub(in crate::web) struct Child {
@@ -101,18 +101,22 @@ pub(in crate::web) struct FolderRow {
 }
 
 pub(in crate::web) enum Node {
-    Folder(FolderRow),
+    Folder(Box<FolderRow>),
     File(FileRow),
 }
 
-/// The rows of one folder in the tree: its folders, then its files, all of
-/// them, since the peer sent the whole listing at once. Folders expanded in
-/// the address are drawn with their own rows beneath them.
+/// The rows of one folder in the tree: its folders, then its files. Folders
+/// expanded in the address are drawn with their own rows beneath them. The
+/// open folder has as many rows as the address says, and an expanded one the
+/// first [`ROWS`], with a link to open it for the rest: it takes no row off the
+/// page, and does not grow above what is being read.
 #[derive(Template)]
 #[template(path = "browse/nodes.html")]
-pub(super) struct Nodes {
+pub(in crate::web) struct Nodes {
     username: String,
     nodes: Vec<Node>,
+    /// The way to the rest, where there are more.
+    rest: Option<kit::Button<'static>>,
     /// They are the open folder's own, whose files can be ticked.
     top: bool,
     /// This client's own shares, which there is nothing to download from.
@@ -123,51 +127,56 @@ impl Nodes {
     fn size(&self, b: &u64) -> String {
         kit::size(*b)
     }
+    /// Whether a file of the folder itself is among them.
+    pub(super) fn has_files(&self) -> bool {
+        self.nodes.iter().any(|n| matches!(n, Node::File(_)))
+    }
 }
 
-pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool) -> Html {
+/// The rows of the folder at `at`.
+pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool) -> Nodes {
     let (children, here) = level(dirs, at);
-    let files = here.into_iter().flat_map(|d| {
-        d.files.iter().map(|f| {
-            let mut full = at.to_vec();
-            full.push(b'\\');
-            full.extend_from_slice(f.name.as_bytes());
-            Node::File(FileRow {
-                key: Key(full),
-                name: f.name.to_string_lossy(),
-                size: f.size,
-                quality: quality(f),
-            })
+    let files = here.map_or(&[][..], |d| &d.files);
+    let count = children.len() + files.len();
+    let top = at == p.at.as_slice();
+    let rows = if top { p.shown } else { ROWS };
+    let rest = (count > rows).then(|| {
+        if top {
+            kit::Button::quiet("Show more").href(p.more()).more()
+        } else {
+            kit::Button::quiet(format!("Show all {count}")).href(p.go(at))
+        }
+    });
+    let folders = children.into_iter().map(|c| {
+        let inner = p.open.contains(&c.path);
+        Node::Folder(Box::new(FolderRow {
+            go: p.go(&c.path),
+            toggle: p.toggle(&c.path),
+            inner: inner.then(|| tree(p, dirs, &c.path, mine).draw()),
+            name: c.name,
+            key: Key(c.path),
+            files: c.files,
+        }))
+    });
+    let files = files.iter().map(|f| {
+        let mut full = at.to_vec();
+        full.push(b'\\');
+        full.extend_from_slice(f.name.as_bytes());
+        Node::File(FileRow {
+            key: Key(full),
+            name: f.name.to_string_lossy(),
+            size: f.size,
+            quality: quality(f),
         })
     });
-    let mut nodes: Vec<Node> = children
-        .into_iter()
-        .map(|c| {
-            Node::Folder(FolderRow {
-                go: p.go(&c.path),
-                toggle: p.toggle(&c.path),
-                inner: p
-                    .open
-                    .contains(&c.path)
-                    .then(|| tree(p, dirs, &c.path, mine)),
-                name: c.name,
-                key: Key(c.path),
-                files: c.files,
-            })
-        })
-        .collect();
-    nodes.extend(files);
     Nodes {
         username: p.username.clone(),
-        nodes,
-        top: at == p.at.as_slice(),
+        nodes: folders.chain(files).take(rows).collect(),
+        rest,
+        top,
         mine,
     }
-    .draw()
 }
-
-/// Most rows a filter draws; past it, more words narrow it.
-const FOUND: usize = 500;
 
 pub(in crate::web) struct FolderHit {
     /// Its path from the open folder.
@@ -194,8 +203,8 @@ pub(in crate::web) enum Hit {
 
 /// What under the open folder holds every word of the filter, ignoring
 /// case: each folder whose path does, the shallowest only, then each file
-/// whose path and name do and whose folder did not. The first [`FOUND`] of
-/// them, and how many there are.
+/// whose path and name do and whose folder did not. As many of them as the
+/// address asks for, and how many there are.
 pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) {
     let words: Vec<String> = p.filter.split_whitespace().map(str::to_lowercase).collect();
     let start = if p.at.is_empty() { 0 } else { p.at.len() + 1 };
@@ -235,7 +244,7 @@ pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) 
         }
         matched.insert(path.clone());
         total += 1;
-        if hits.len() < FOUND {
+        if hits.len() < p.found {
             hits.push(Hit::Folder(FolderHit {
                 name: rel(path).replace('\\', " / "),
                 key: Key(path.clone()),
@@ -256,7 +265,7 @@ pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) 
                 continue;
             }
             total += 1;
-            if hits.len() < FOUND {
+            if hits.len() < p.found {
                 let mut full = name.to_vec();
                 full.push(b'\\');
                 full.extend_from_slice(f.name.as_bytes());
@@ -279,6 +288,8 @@ pub(super) struct Found {
     pub(super) username: String,
     pub(super) hits: Vec<Hit>,
     pub(super) total: usize,
+    /// The same with more of them, where there are more.
+    pub(super) more: Option<Browse>,
     pub(super) mine: bool,
 }
 

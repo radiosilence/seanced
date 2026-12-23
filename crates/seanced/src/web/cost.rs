@@ -170,14 +170,19 @@ async fn busy(jobs: usize) -> (Service, Vec<Engine>) {
     (service, peers)
 }
 
-/// The ids of the elements a page was sent, in order.
+/// The ids of the elements a page was sent, in order. A tag can be over several lines, or behind the end of another.
 fn elements(sent: &str) -> Vec<&str> {
-    let patches = sent.lines().filter_map(|line| {
-        let (_, html) = line.split_once("elements <")?;
-        let (_, id) = html.split_once(" id=\"")?;
+    let tags = sent.split("elements <").skip(1);
+    let ids = tags.filter_map(|tag| {
+        let tag = match tag.strip_prefix('/') {
+            Some(end) => end.split_once('>')?.1.strip_prefix('<')?,
+            None => tag,
+        };
+        let (attributes, _) = tag.split_once('>')?;
+        let (_, id) = attributes.split_once(" id=\"")?;
         id.split('"').next()
     });
-    patches.collect()
+    ids.collect()
 }
 
 /// Runs `test`, which is the one of this `name`, in a process of its own: what changed is told to every page of the

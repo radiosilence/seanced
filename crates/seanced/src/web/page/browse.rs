@@ -99,7 +99,7 @@ pub(in crate::web) struct Shares {
     at: Browse,
     /// Files in this folder and every folder under it.
     tree_files: usize,
-    /// The open folder holds files of its own.
+    /// Files of the open folder are among the rows, to be ticked.
     has_files: bool,
     /// The open folder's rows, drawn by [`Nodes`], or what the filter
     /// found, drawn by [`Found`].
@@ -127,6 +127,21 @@ impl Shares {
             to: p.go(&c.path),
             name: c.name,
         }));
+        let (rows, has_files) = if p.filter.is_empty() {
+            let tree = tree(p, dirs, &p.at, mine);
+            let has_files = tree.has_files();
+            (tree.draw(), has_files)
+        } else {
+            let (hits, total) = found(p, dirs);
+            let found = Found {
+                username: p.username.clone(),
+                more: (total > hits.len()).then(|| p.more()),
+                hits,
+                total,
+                mine,
+            };
+            (found.draw(), false)
+        };
         let up = (crumbs.len() > 1).then(|| crumbs[crumbs.len() - 2].to.clone());
         Self {
             username: p.username.clone(),
@@ -141,21 +156,8 @@ impl Shares {
                 .filter(|d| within(d.name.as_bytes(), &p.at))
                 .map(|d| d.files.len())
                 .sum(),
-            has_files: dirs
-                .iter()
-                .any(|d| d.name.as_bytes() == p.at.as_slice() && !d.files.is_empty()),
-            rows: Some(if p.filter.is_empty() {
-                tree(p, dirs, &p.at, mine)
-            } else {
-                let (hits, total) = found(p, dirs);
-                Found {
-                    username: p.username.clone(),
-                    hits,
-                    total,
-                    mine,
-                }
-                .draw()
-            }),
+            has_files,
+            rows: Some(rows),
             info,
             note: None,
             asking: false,
@@ -204,6 +206,11 @@ impl Shares {
     }
 }
 
+/// Rows of a folder drawn at first, and added as the last of them comes near.
+/// A peer can have thousands of folders in one, and a phone that is given them
+/// all at once hears no tap for seconds.
+pub(in crate::web) const ROWS: usize = 200;
+
 /// A tree as its address names it: see [`Place`].
 #[get("/browse")]
 #[derive(Debug, PartialEq)]
@@ -214,6 +221,10 @@ pub(in crate::web) struct Browse {
     /// The folders expanded under it, relative to it.
     pub(in crate::web) open: Vec<String>,
     filter: String,
+    #[default(ROWS)]
+    pub(in crate::web) shown: usize,
+    #[default(ROWS)]
+    found: usize,
 }
 
 #[view("browse/page.html")]

@@ -1,0 +1,1 @@
+- **A link shows that it was pressed.** What it says fades and the ensō turns over it until its page comes. On a slow connection nothing showed that a tap had been taken.

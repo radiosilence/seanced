@@ -148,6 +148,7 @@ fn slot_or_lib(slot: &str) -> &str {
 const SHOWN: usize = 200;
 
 #[get("/library")]
+#[derive(PartialEq, Eq, Hash)]
 pub(in crate::web) struct Library {
     q: String,
     since: String,
@@ -159,6 +160,9 @@ pub(in crate::web) struct Library {
     album: Vec<String>,
     #[default(SHOWN)]
     shown: usize,
+    /// Albums of the run that are listed.
+    #[default(SHOWN)]
+    ran: usize,
 }
 
 impl Library {
@@ -226,7 +230,7 @@ impl Page for Library {
             at: self.clone(),
             filter,
             root,
-            run: RunPanel::live((), s).await?,
+            run: RunPanel::live(self.clone(), s).await?,
             listed,
             open,
         })
