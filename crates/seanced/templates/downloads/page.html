@@ -3,7 +3,7 @@
   {% if !cards.is_empty() %}
     <section class="mt-5 min-w-0">
       <h2 class="section-title {{ tone }}">{{ heading }} <span class="text-ink">{{ cards.len() }}</span></h2>
-      <div class="grid gap-3">{% for c in cards %}{{ c.draw() }}{% endfor %}</div>
+      <div class="grid gap-3">{% for c in cards %}{{ c }}{% endfor %}</div>
     </section>
   {% endif %}
 {% endmacro %}
@@ -26,13 +26,13 @@
   </form>
 </section>
 <div id="jobs-live">
-  {% if live.is_empty() && !settled.any %}{{
+  {% if in_hand.is_empty() && !settled.any %}{{
       kit::Empty::new("Nothing yet.")
           .detail("Search for something, or ask your assistant to grab it.")
           .icon(kit::icon::DOWNLOAD)
   }}{% endif %}
-  {% call section("Needs you", "text-warn", live.attention) %}{% endcall %}
-  {% call section("On the way", "", live.underway) %}{% endcall %}
+  {% call section("Needs you", "text-warn", in_hand.attention) %}{% endcall %}
+  {% call section("On the way", "", in_hand.underway) %}{% endcall %}
 </div>
 {% if settled.any %}
   <section class="mt-5 min-w-0">
@@ -89,10 +89,6 @@
       </ul>
     </section>
   {% endif %}
-  {% if settled.more %}{{
-      kit::Button::quiet("Show more")
-          .href(at.shown(at.shown + PAGE).to_string())
-          .data("visit", "more")
-  }}{% endif %}
+  {% if settled.more %}{{ kit::Button::quiet("Show more").href(at.shown(at.shown + PAGE)).more() }}{% endif %}
 </div>
 {% endblock %}

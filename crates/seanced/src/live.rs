@@ -28,6 +28,10 @@ pub enum Topic {
     Job(Uuid),
     /// What has happened to jobs, taken together.
     Outcomes,
+    /// What the engine fetches from one peer: how far each file has got, and how fast.
+    DownloadsFrom(String),
+    /// How much one job has received of its link.
+    Fetched(Uuid),
     /// The files being sent to others, and those waiting to be.
     Uploads,
     /// Uploads recorded once they ended.

@@ -1,0 +1,1 @@
+- **An open page costs less to keep current.** Whatever changed, an open page was read from the database and drawn whole, once a second while anything moved. A job that changes is now read and drawn alone, and a transfer, the status line and the counts in the nav are drawn from memory.

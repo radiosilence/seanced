@@ -1,8 +1,9 @@
 //! The Downloads tab: the jobs in hand, card by card, then the ones done with.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
-use askamastar::{Address as _, Changes, Page, get, view};
+use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
 use axum::extract::State;
 use axum::response::{Response, Result};
 use koan_kit_web as kit;
@@ -15,9 +16,10 @@ use crate::App;
 use crate::jobs::views;
 use crate::live::{self, Topic};
 use crate::web::layout::Frame;
-use crate::web::{Draw as _, MOST, PAGE, UiState, unread};
+use crate::web::{MOST, PAGE, UiState, unread};
 
 mod advice;
+mod arriving;
 mod card;
 pub(in crate::web) mod disclosures;
 pub(in crate::web) mod job;
@@ -28,6 +30,7 @@ use card::Card;
 use steps::{Act, ImportUrl, Step};
 
 #[get("/")]
+#[derive(PartialEq, Eq, Hash)]
 pub(in crate::web) struct Downloads {
     /// The words narrowing the jobs done with.
     filter: String,
@@ -56,7 +59,7 @@ impl Downloads {
 pub(in crate::web) struct DownloadsView {
     frame: Frame,
     at: Downloads,
-    live: Live,
+    in_hand: InHand,
     settled: Settled,
 }
 
@@ -74,14 +77,14 @@ impl Page for Downloads {
         let settled = Settled::newest(&s.app, self.shown, &self.filter).await?;
         Ok(DownloadsView {
             frame: Frame::of(&s.app, Tab::Downloads).await?,
-            live: Live::of(&s.app, self).await?,
+            in_hand: InHand::of(&s.app, self).await?,
             at: self.clone(),
             settled,
         })
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Jobs]).or(askamastar::watch(slsk_engine::changes())))
+        Some(live::follow([Topic::Jobs]))
     }
 }
 
@@ -155,28 +158,32 @@ impl Settled {
 }
 
 /// The jobs in hand: those waiting on a decision, then those on their way.
-struct Live {
+#[derive(Default)]
+struct InHand {
     /// Review, suspect, failed.
-    attention: Vec<Card>,
+    attention: Vec<Live<Card>>,
     /// Downloading, importing, or waiting on a metadata service.
-    underway: Vec<Card>,
+    underway: Vec<Live<Card>>,
 }
 
-impl Live {
-    async fn of(app: &App, at: &Downloads) -> Result<Self, Response> {
+impl InHand {
+    async fn of(app: &Arc<App>, at: &Downloads) -> Result<Self> {
         let active = crate::db::active_jobs(&app.db, at.shown.clamp(1, MOST))
             .await
             .map_err(unread)?;
-        let (attention, underway) = views::job_views(app, active, true)
-            .await
-            .map_err(unread)?
-            .into_iter()
-            .map(|j| Card::listed(app, j, at))
-            .partition(|c| c.warn);
-        Ok(Self {
-            attention,
-            underway,
-        })
+        let jobs = views::job_views(app, active, false).await.map_err(unread)?;
+        let at = Arc::new(at.clone());
+        let mut in_hand = Self::default();
+        for job in jobs {
+            let card = Card::of(app, job, Some(at.clone())).await?;
+            let list = if card.warn {
+                &mut in_hand.attention
+            } else {
+                &mut in_hand.underway
+            };
+            list.push(card.into_live(app));
+        }
+        Ok(in_hand)
     }
 
     fn is_empty(&self) -> bool {

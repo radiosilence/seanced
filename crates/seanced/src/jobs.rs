@@ -34,6 +34,7 @@ use crate::session::Session;
 
 #[cfg(test)]
 mod network_tests;
+pub(crate) mod progress;
 mod spaced;
 
 /// Why a job did not land cleanly: a fixed set, so outcomes can be counted
@@ -331,9 +332,6 @@ pub struct Jobs {
     /// A file finishing and the rest never starting is a stall, so this
     /// tracks progress rather than whether anything ever arrived.
     stalled: parking_lot::Mutex<HashMap<Uuid, (tokio::time::Instant, u64)>>,
-    /// Per downloading job, its best place in the peer's upload queue while
-    /// nothing is transferring, for the UI.
-    places: parking_lot::Mutex<HashMap<Uuid, u32>>,
     /// When this process started: stalls are not judged until the session
     /// has had time to reach the network again.
     started: tokio::time::Instant,
@@ -392,7 +390,6 @@ impl Jobs {
             retried: Default::default(),
             closing: Default::default(),
             stalled: Default::default(),
-            places: Default::default(),
             started: tokio::time::Instant::now(),
             stalled_peers: Default::default(),
             stages: Default::default(),
@@ -738,7 +735,7 @@ impl Jobs {
                     at: chrono::Utc::now().timestamp_millis(),
                 };
                 window = (tokio::time::Instant::now(), received);
-                live::changed([Topic::Job(id)]);
+                live::changed([Topic::Fetched(id)]);
             }
         }
         file.flush().await?;
@@ -940,7 +937,6 @@ impl Jobs {
         Ok(())
     }
 
-    /// The job's place in its peer's upload queue, while it is waiting in one.
     /// What the import of `id` is doing now, and the MusicBrainz requests
     /// it has made and the budget the service last reported.
     pub fn stage(&self, id: Uuid) -> Option<Stage> {
@@ -1035,10 +1031,6 @@ impl Jobs {
         .await
     }
 
-    pub fn place(&self, id: Uuid) -> Option<u32> {
-        self.places.lock().get(&id).copied()
-    }
-
     /// Peers that stalled a download in the last day.
     pub fn recently_stalled(&self) -> std::collections::HashSet<String> {
         let mut peers = self.stalled_peers.lock();
@@ -1116,7 +1108,6 @@ impl Jobs {
         {
             let live: std::collections::HashSet<Uuid> = ids.iter().copied().collect();
             self.stalled.lock().retain(|id, _| live.contains(id));
-            self.places.lock().retain(|id, _| live.contains(id));
             self.retried.lock().retain(|id, _| live.contains(id));
             self.held.lock().retain(|id| live.contains(id));
             self.refused.lock().retain(|id, _| live.contains(id));
@@ -1285,8 +1276,6 @@ impl Jobs {
         }
         let mut states: HashMap<&str, usize> = HashMap::new();
         let mut received = 0u64;
-        let mut place: Option<u32> = None;
-        let mut transferring = false;
         // An album of nothing but optional files waits for all of them.
         let music = rows.iter().any(|f| !self.optional(f));
         // Optional files not yet arrived: never a reason to retry or change
@@ -1301,11 +1290,6 @@ impl Jobs {
             let (state, error) = match engine.download_view(&f.peer, &remote) {
                 Some(v) => {
                     received += v.bytes;
-                    transferring |= v.state == "transferring";
-                    place = match (place, v.place) {
-                        (Some(a), Some(b)) => Some(a.min(b)),
-                        (a, b) => a.or(b),
-                    };
                     (v.state.to_string(), v.error)
                 }
                 // Not in the engine: completed before a restart, or lost.
@@ -1412,13 +1396,6 @@ impl Jobs {
             // slot for strangers, or a queue it never works through)
             // would hold the album forever while other sources sit
             // untried. A slow peer that is sending is left alone.
-            {
-                let mut places = self.places.lock();
-                match place.filter(|_| !transferring) {
-                    Some(p) => places.insert(job.id, p),
-                    None => places.remove(&job.id),
-                };
-            }
             let since = self.progressed(job, received, now);
             let stalled = now.duration_since(self.started) >= STARTUP_GRACE
                 && now.duration_since(since) >= STALL;
@@ -1449,7 +1426,6 @@ impl Jobs {
             return Ok(());
         }
         self.stalled.lock().remove(&job.id);
-        self.places.lock().remove(&job.id);
         if failed.is_none() && done.is_some() {
             self.retried.lock().remove(&job.id);
             // Before the claim, so a failure here leaves the job downloading
@@ -2654,7 +2630,6 @@ impl Jobs {
     fn forget(&self, id: Uuid) {
         self.retried.lock().remove(&id);
         self.stalled.lock().remove(&id);
-        self.places.lock().remove(&id);
         if let Some((task, _)) = self.fetches.lock().remove(&id) {
             task.abort();
         }

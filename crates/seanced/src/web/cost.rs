@@ -17,15 +17,18 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use askama_datastar::escaping::{get, send};
+use askama_datastar::escaping::get;
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, BodyDataStream};
 use axum::http::Request;
+use futures_util::StreamExt as _;
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::{Engine, EngineConfig, Status};
 use slsk_testserver::TestServer;
+use tower::ServiceExt as _;
 
 use super::UiState;
+use crate::db;
 use crate::folders::{File, Folder};
 
 const JOBS: usize = 15;
@@ -117,7 +120,7 @@ fn folder(name: &str) -> Folder {
 /// What the open Downloads page is sent in `window`: raw bytes, brotli bytes
 /// and events.
 async fn read_stream(router: &Router, window: Duration) -> (u64, u64, u64) {
-    let sent = follow(router, "/", window).await;
+    let sent = Open::at(router, "/").await.sent(window).await;
     let mut encoder = brotli::CompressorWriter::new(Vec::new(), 4096, 5, 22);
     let mut events = 0;
     for event in sent.split_inclusive("\n\n") {
@@ -128,16 +131,31 @@ async fn read_stream(router: &Router, window: Duration) -> (u64, u64, u64) {
     (sent.len() as u64, encoder.get_ref().len() as u64, events)
 }
 
-/// What a page open at `at` is sent in `window`.
-async fn follow(router: &Router, at: &str, window: Duration) -> String {
-    let (_, page) = get(router, at, false, Duration::from_secs(5)).await;
-    let (_, seen) = page.split_once("data-seen=\"").unwrap();
-    let open = Request::get(at)
-        .header("datastar-request", "true")
-        .header("last-event-id", seen.split('"').next().unwrap())
-        .body(Body::empty())
-        .unwrap();
-    send(router, open, window).await.1
+/// A page open in a browser, which has been loaded and is followed.
+struct Open(BodyDataStream);
+
+impl Open {
+    async fn at(router: &Router, at: &str) -> Self {
+        let (_, page) = get(router, at, false, Duration::from_secs(5)).await;
+        let (_, seen) = page.split_once("data-seen=\"").unwrap();
+        let open = Request::get(at)
+            .header("datastar-request", "true")
+            .header("last-event-id", seen.split('"').next().unwrap())
+            .body(Body::empty())
+            .unwrap();
+        let Ok(answer) = router.clone().oneshot(open).await;
+        Self(answer.into_body().into_data_stream())
+    }
+
+    /// What it is sent in `window`.
+    async fn sent(&mut self, window: Duration) -> String {
+        let ends = tokio::time::Instant::now() + window;
+        let mut sent = Vec::new();
+        while let Ok(Some(chunk)) = tokio::time::timeout_at(ends, self.0.next()).await {
+            sent.extend_from_slice(&chunk.unwrap());
+        }
+        String::from_utf8(sent).unwrap()
+    }
 }
 
 /// The service with `jobs` albums moving, and what keeps them so.
@@ -292,17 +310,102 @@ async fn page_load_cost() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// The kit moves a transfer between readings, and askamastar sends the element that differs: a page following a download
-/// is sent the transfer it gave an id, and not the card around it.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_moving_download_sends_its_transfer_alone() {
-    let (root, _server, _peers, app) = busy(1).await;
-    let router = super::routes(UiState::new(app));
-    let sent = follow(&router, "/", Duration::from_secs(4)).await;
-    // The card itself changes once, as the first bytes arrive and it stops saying it waits for the peer.
-    let last = sent.trim_end().rsplit("\n\n").next().unwrap();
-    assert!(last.contains("id=\"got-"), "{sent}");
-    assert!(!last.contains("id=\"job-"), "the card with it: {sent}");
-    assert!(!sent.contains("</body>"), "the page with it: {sent}");
-    let _ = std::fs::remove_dir_all(&root);
+/// The ids of the elements a page was sent, in order.
+fn elements(sent: &str) -> Vec<&str> {
+    let patches = sent.lines().filter_map(|line| {
+        let (_, html) = line.split_once("elements <")?;
+        let (_, id) = html.split_once(" id=\"")?;
+        id.split('"').next()
+    });
+    patches.collect()
+}
+
+/// Runs `test`, which is the one of this `name`, in a process of its own: what changed is told to every page of the
+/// process, and other tests change things.
+fn alone(name: &str, test: impl Future<Output = ()>) {
+    const ALONE: &str = "SEANCED_TEST_ALONE";
+    if std::env::var_os(ALONE).is_some() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        return runtime.block_on(test);
+    }
+    let name = format!("{}::{name}", module_path!().split_once("::").unwrap().1);
+    let ran = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([&name, "--exact", "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&ran.stdout) + String::from_utf8_lossy(&ran.stderr);
+    assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+}
+
+/// What the database has been asked since this was last called, apart from what `Jobs` looks up every two seconds whether
+/// or not a page is open.
+fn asked(app: &crate::App) -> Vec<db::Asked> {
+    let mut asked = app.db.asked();
+    let tick = [db::JOBS_OF_STATUS, db::FILES_OF_JOBS, db::DUE_WAITING];
+    asked.retain(|asked| !tick.contains(&&*asked.sql));
+    asked
+}
+
+/// A download that moves is read from the engine's memory, and its page is sent what says how far it has got.
+#[test]
+fn a_moving_download_is_sent_alone_and_asks_nothing() {
+    alone("a_moving_download_is_sent_alone_and_asks_nothing", async {
+        let (root, _server, _peers, app) = busy(1).await;
+        // What moves is written down once, by the next look at the job.
+        let job = app
+            .db
+            .run(|c| c.query_row("SELECT id FROM jobs", [], |r| r.get(0)));
+        let job = job.await.unwrap();
+        let moving = async || {
+            let files = db::job_files(&app.db, job).await.unwrap();
+            files.iter().any(|f| f.state == "transferring")
+        };
+        while !moving().await {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let router = super::routes(UiState::new(app.clone()));
+        let mut page = Open::at(&router, "/").await;
+        asked(&app);
+        let sent = page.sent(Duration::from_secs(4)).await;
+        assert_eq!(asked(&app), []);
+        let mut ids = elements(&sent);
+        ids.retain(|id| *id != "status");
+        ids.dedup();
+        assert_eq!(ids, [format!("got-{job}")], "{sent}");
+        let _ = std::fs::remove_dir_all(&root);
+    });
+}
+
+/// A change to one of several jobs reads that one, and its card alone is sent.
+#[test]
+fn a_change_to_a_job_reads_and_sends_that_job_alone() {
+    alone("a_change_to_a_job_reads_and_sends_that_job_alone", async {
+        let (root, _server, _peers, app) = busy(0).await;
+        let mut jobs = Vec::new();
+        for i in 0..5 {
+            let url = "https://example.com/a.zip".into();
+            let title = format!("Album {i}");
+            let job = db::Job::new("listener".into(), title, db::Source::Url { url }, vec![]);
+            db::insert_job(&app.db, &job, &[]).await.unwrap();
+            let failed = db::set_status(&app.db, job.id, "failed", None);
+            failed.await.unwrap();
+            jobs.push(job.id);
+        }
+        let router = super::routes(UiState::new(app.clone()));
+        let mut page = Open::at(&router, "/").await;
+        let full = db::set_status(&app.db, jobs[2], "failed", Some("the disk is full"));
+        full.await.unwrap();
+        asked(&app);
+        let sent = page.sent(Duration::from_secs(1)).await;
+        let asked = asked(&app);
+        let sql: Vec<_> = asked.iter().map(|asked| &*asked.sql).collect();
+        assert_eq!(sql, [db::JOB, db::JOB_FILES, db::LAST_MOVES]);
+        let id = jobs[2].simple().to_string();
+        for asked in &asked {
+            assert!(asked.with.to_lowercase().contains(&id), "{}", asked.with);
+        }
+        assert_eq!(elements(&sent), [format!("job-{}", jobs[2])], "{sent}");
+        let _ = std::fs::remove_dir_all(&root);
+    });
 }

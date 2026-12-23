@@ -87,6 +87,7 @@ const JOB_OF_SOURCE: &str = "SELECT * FROM jobs \
        AND (status IN ('downloading', 'importing', 'waiting', 'review', 'suspect') \
             OR (?5 AND status = 'imported' AND updated_at > ?3)) \
      ORDER BY created_at DESC LIMIT 1";
+pub(crate) const JOB: &str = "SELECT * FROM jobs WHERE id = ?1";
 pub(crate) const JOBS: &str = "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?1";
 pub(crate) const JOBS_OF_STATUS: &str =
     "SELECT * FROM jobs WHERE status = ?1 ORDER BY created_at DESC LIMIT ?2";
@@ -150,6 +151,41 @@ pub struct Db(Arc<Pool>);
 struct Pool {
     path: PathBuf,
     idle: parking_lot::Mutex<Vec<Connection>>,
+    #[cfg(test)]
+    asked: Arc<parking_lot::Mutex<Vec<Asked>>>,
+}
+
+/// A statement as it was run, for tests of what something costs.
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    pub sql: String,
+    /// The same with its values in it.
+    pub with: String,
+}
+
+impl Pool {
+    /// Has `conn` tell of what it writes and, in a test, keep what it is asked.
+    fn watch(&self, conn: &mut Connection) -> Result<()> {
+        #[cfg(test)]
+        {
+            use rusqlite::trace::{TraceEvent, TraceEventCodes};
+            let asked = self.asked.clone();
+            let keep = move |event: TraceEvent<'_>| {
+                // A trigger's own statements are told of as comments.
+                if let TraceEvent::Stmt(statement, text) = event
+                    && !text.starts_with("--")
+                {
+                    asked.lock().push(Asked {
+                        sql: statement.sql().into_owned(),
+                        with: statement.expanded_sql().unwrap_or_default(),
+                    });
+                }
+            };
+            conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(keep))?;
+        }
+        crate::live::note_writes(conn)
+    }
 }
 
 impl Db {
@@ -163,11 +199,15 @@ impl Db {
             conn.pragma_update(None, "journal_mode", "WAL")?;
             migrate(&mut conn)?;
             optimize(&conn);
-            crate::live::note_writes(&conn)?;
-            Ok(Self(Arc::new(Pool {
+            let pool = Pool {
                 path,
-                idle: parking_lot::Mutex::new(vec![conn]),
-            })))
+                idle: Default::default(),
+                #[cfg(test)]
+                asked: Default::default(),
+            };
+            pool.watch(&mut conn)?;
+            pool.idle.lock().push(conn);
+            Ok(Self(Arc::new(pool)))
         })
         .await??;
         Ok(db)
@@ -181,6 +221,12 @@ impl Db {
         Self::open(&path).await.expect("test database")
     }
 
+    /// What has been asked since this was last called.
+    #[cfg(test)]
+    pub fn asked(&self) -> Vec<Asked> {
+        std::mem::take(&mut self.0.asked.lock())
+    }
+
     /// Run `f` on a pooled connection, on the blocking pool.
     pub async fn run<T, F>(&self, f: F) -> Result<T>
     where
@@ -192,9 +238,9 @@ impl Db {
             let mut conn = match pool.idle.lock().pop() {
                 Some(c) => c,
                 None => {
-                    let c = Connection::open(&pool.path)?;
+                    let mut c = Connection::open(&pool.path)?;
                     configure(&c)?;
-                    crate::live::note_writes(&c)?;
+                    pool.watch(&mut c)?;
                     c
                 }
             };
@@ -506,7 +552,7 @@ impl Job {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct JobFile {
     pub job_id: Uuid,
     pub peer: String,
@@ -650,7 +696,7 @@ pub async fn settled_jobs(db: &Db, limit: i64, words: &str) -> Result<Vec<Settle
 
 pub async fn job(db: &Db, id: Uuid) -> Result<Option<Job>> {
     db.run(move |c| {
-        c.prepare_cached("SELECT * FROM jobs WHERE id = ?1")?
+        c.prepare_cached(JOB)?
             .query_row(params![id], Job::from_row)
             .optional()
     })
@@ -1501,7 +1547,7 @@ pub async fn defer_import(
     .await
 }
 
-const DUE_WAITING: &str = concat!(
+pub(crate) const DUE_WAITING: &str = concat!(
     "SELECT * FROM jobs WHERE status = 'waiting' AND retry_at <= ",
     now!()
 );

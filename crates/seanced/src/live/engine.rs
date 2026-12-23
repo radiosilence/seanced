@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use slsk_engine::{Engine, Status};
+use slsk_engine::{Engine, Reading, Status};
 
 use super::Topic;
 use crate::session::Session;
@@ -37,11 +37,33 @@ struct Seen {
     line: ((u64, u64), usize, (Option<String>, usize)),
     /// The state of each upload, by its id.
     uploads: HashMap<u64, &'static str>,
+    /// What each peer sends.
+    downloads: HashMap<String, Vec<Moving>>,
+}
+
+/// All that can change of a transfer.
+#[derive(PartialEq)]
+struct Moving {
+    id: u64,
+    state: &'static str,
+    place: Option<u32>,
+    reading: Reading,
+    error: Option<String>,
 }
 
 impl Seen {
     fn of(engine: &Engine) -> Self {
         let (parent, _, _, children) = engine.distributed();
+        let mut downloads: HashMap<_, Vec<_>> = HashMap::new();
+        for t in engine.downloads() {
+            downloads.entry(t.username).or_default().push(Moving {
+                id: t.id,
+                state: t.state,
+                place: t.place,
+                reading: t.reading,
+                error: t.error,
+            });
+        }
         Self {
             account: (engine.username(), engine.status().borrow().clone()),
             shares: engine.share_counts(),
@@ -52,6 +74,7 @@ impl Seen {
                 (parent, children),
             ),
             uploads: engine.uploads().iter().map(|t| (t.id, t.state)).collect(),
+            downloads,
         }
     }
 
@@ -77,6 +100,11 @@ impl Seen {
             ),
         ];
         let differs = differs.into_iter().filter(|(_, differs)| *differs);
-        differs.map(|(topic, _)| topic).collect()
+        let was = |peer| before.and_then(|b| b.downloads.get(peer));
+        let known = before.into_iter().flat_map(|b| b.downloads.keys());
+        let peers = known.chain(self.downloads.keys());
+        let moved = peers.filter(|peer| was(*peer) != self.downloads.get(*peer));
+        let moved = moved.map(|peer| Topic::DownloadsFrom(peer.clone()));
+        differs.map(|(topic, _)| topic).chain(moved).collect()
     }
 }

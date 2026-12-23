@@ -2,7 +2,7 @@
 //! then where its files come from, what has happened to it, and the log of
 //! its import.
 
-use askamastar::{Changes, Page, get, view};
+use askamastar::{Changes, Live, Page, Part as _, get, view};
 use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::Tab;
 use super::card::Card;
 use super::sources::Sources;
+use crate::jobs::views::job_view;
 use crate::live::{self, Topic};
 use crate::web::layout::Frame;
 use crate::web::{Draw as _, UiState, unread};
@@ -24,7 +25,7 @@ pub(in crate::web) struct Job {
 pub(in crate::web) struct JobView {
     frame: Frame,
     /// None once the job is forgotten, which its history outlives.
-    card: Option<Card>,
+    card: Option<Live<Card>>,
     /// None when nothing is known of the job: one removed before anything had
     /// happened to it leaves no history.
     sources: Option<Sources>,
@@ -44,19 +45,17 @@ impl Page for Job {
         let (job, events) = (job.map_err(unread)?, events.map_err(unread)?);
         let known = job.is_some() || !events.is_empty();
         let sources = Sources::new(job.as_ref(), events);
-        let view = match job {
-            Some(job) => Some(
-                crate::jobs::views::job_view(app, job, true)
-                    .await
-                    .map_err(unread)?,
-            ),
+        let import_log = job
+            .as_ref()
+            .and_then(|j| j.import_log.clone())
+            .filter(|l| !l.trim().is_empty());
+        let card = match job {
+            Some(job) => {
+                let job = job_view(app, job, false).await.map_err(unread)?;
+                Some(Card::of(app, job, None).await?)
+            }
             None => None,
         };
-        let import_log = view
-            .as_ref()
-            .and_then(|v| v.import_log.clone())
-            .filter(|l| !l.trim().is_empty());
-        let card = view.map(|v| Card::full(app, v));
         let heading = match &card {
             Some(card) => card.heading(),
             None if known => sources.title(),
@@ -64,16 +63,13 @@ impl Page for Job {
         };
         Ok(JobView {
             frame: Frame::of(app, Tab::Downloads).await?.heading(heading),
-            card,
+            card: card.map(|card| card.into_live(app)),
             sources: known.then_some(sources),
             import_log,
         })
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(
-            live::follow([Topic::Job(self.id), Topic::Bans])
-                .or(askamastar::watch(slsk_engine::changes())),
-        )
+        Some(live::follow([Topic::Job(self.id)]))
     }
 }

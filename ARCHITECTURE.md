@@ -64,13 +64,28 @@ The pages are drawn by [askamastar](https://github.com/radiosilence/askamastar).
 A page's address is a struct (`#[get("/wishlist")]`), `load` reads
 what the page shows into a `#[view]`, and `changes` says when to read it again.
 There is no stream module, no patch and no signal: a page follows its own
-address, is drawn whole at each change, and is sent the elements that differ by
-their `id`, so a row that can come, go or change needs one (`wish-<id>`).
-A page follows the topics of what it shows. The status line and the nav are
-parts, with topics of their own, so no page is loaded for them. Its template extends `frame.html`, whose `#kept`
-element holds what belongs to the browser: the question being asked, the flash
-and the server's clock. A preview or a form read into the Library is in such an
-element too, so it outlives the page being drawn again.
+address, is drawn again when a topic it follows changes, and is sent the
+elements that differ by their `id`, so a row that can come, go or change needs
+one (`wish-<id>`). Its template extends `frame.html`, whose `#kept` element
+holds what belongs to the browser: the question being asked, the flash and the
+server's clock. A preview or a form read into the Library is in such an element
+too, so it outlives the page being drawn again.
+
+What changes more often than the page around it is a `Part`, which is loaded,
+drawn and sent by itself. The status line and the nav are parts, so no page
+follows the engine or the unread messages for them. Downloads follows which jobs
+there are and their status, which is what places each in its list; each job's
+card follows that job and reads it alone; and what the card says of the bytes
+arriving is a part of the card, read from the engine's memory
+(`jobs::progress`), so a download that moves asks nothing of the database.
+`web::cost` tests that each asks for no more than this. A part is loaded without its page, so one that only some
+people may see has to check that itself; every page here is behind the session
+layer and shows everyone the same.
+
+A part follows everything it shows, and its key holds what it takes to follow
+and load it. One a page has read with others, in one query, is made with
+`into_live`, never with a query for each; one that reads memory, or that every
+page has, with `live`.
 
 An action is a struct too (`#[post("/wishlist/add")]`), registered with
 `.handle()`. It redirects to the page, which shows the change, and answers with
@@ -81,12 +96,12 @@ art. An action whose fields are not known ahead, as the tags of each file of an
 album are not, has its path alone in its struct and reads the body itself; so
 does one a list's selection is sent to. A kit button posts signals and not a
 form, so what it posts to has every field in its path, or it `sends` a form. An
-open page shows a change only if something
-announces it: a write to a table `live::of_table` lists, a `live::note` for a
-table SQLite does not report, or the engine's `changed`.
+open page shows a change only if something announces it: a trigger in
+`live/topics.sql` for a write to the database, `live/engine.rs` for the engine,
+or `live::changed` where anything else in memory changes.
 
-An open page runs its `load` at every change, up to four times a second while
-anything downloads, so `load` reads from memory or an index. A page takes under
+An open page runs its `load` at every change to what it follows, up to four
+times a second, so `load` reads from memory or an index. A page takes under
 half a millisecond, or two for triage's two thousand rows. What costs more is
 kept by what owns it, as `Activity::week` keeps the week's totals for a minute
 and `library::Shelf` a list until the index changes and an open album until its
@@ -105,10 +120,7 @@ it, so an open page never asks a peer twice, and a good one stands if they do
 not answer again; the server's lapse by age, and the
 old one stands while it is asked again. Refresh forgets an answer, and the pages
 showing it ask again. A search is likewise run by the server: `load` starts one
-that has not finished, or joins it, and what it hears announces `Search`.
-
-A download that moves sends its `kit::Transfer` and the status line alone,
-because the transfer has an `id` of its own within its card.
+that has not finished, or joins it, and what it hears announces `Searches`.
 
 What askamastar cannot express is fixed there and released, not worked around here.
 
