@@ -80,8 +80,8 @@ impl Page for Profile {
         Ok(view)
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Account, Topic::Profile]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Account, Topic::Profile])
     }
 }
 

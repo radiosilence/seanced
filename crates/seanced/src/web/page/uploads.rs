@@ -50,8 +50,8 @@ impl Page for Uploads {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Sent]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Sent])
     }
 }
 

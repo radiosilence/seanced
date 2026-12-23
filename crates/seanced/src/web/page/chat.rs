@@ -62,8 +62,8 @@ impl Page for Chat {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Account]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Account])
     }
 }
 

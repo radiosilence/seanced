@@ -53,8 +53,8 @@ impl Page for Bans {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Account, Topic::Bans]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Account, Topic::Bans])
     }
 }
 

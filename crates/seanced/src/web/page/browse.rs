@@ -247,12 +247,12 @@ impl Page for Browse {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([
             Topic::Account,
             Topic::Peer(Place::of(self).username),
             Topic::Bans,
-        ]))
+        ])
     }
 }
 

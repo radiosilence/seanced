@@ -52,8 +52,8 @@ impl Page for Triage {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Outcomes]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Outcomes])
     }
 }
 

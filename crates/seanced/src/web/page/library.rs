@@ -232,8 +232,8 @@ impl Page for Library {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Library]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Library])
     }
 }
 

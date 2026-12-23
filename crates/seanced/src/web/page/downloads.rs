@@ -83,8 +83,8 @@ impl Page for Downloads {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Jobs]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Jobs])
     }
 }
 

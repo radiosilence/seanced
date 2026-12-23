@@ -58,13 +58,13 @@ impl Page for Settings {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([
             Topic::Account,
             Topic::Settings,
             Topic::Interests,
             Topic::Shares,
-        ]))
+        ])
     }
 }
 

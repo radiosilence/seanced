@@ -37,8 +37,8 @@ impl Page for Activity {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Activity]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Activity])
     }
 }
 

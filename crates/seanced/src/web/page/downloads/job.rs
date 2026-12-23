@@ -74,7 +74,7 @@ impl Page for Job {
         }
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Job(self.id)]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Job(self.id)])
     }
 }

@@ -49,8 +49,8 @@ impl Page for Wishlist {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Account, Topic::Wishes, Topic::Jobs]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Account, Topic::Wishes, Topic::Jobs])
     }
 }
 

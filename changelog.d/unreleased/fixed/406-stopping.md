@@ -1,0 +1,1 @@
+- **Stopping no longer waits for whoever has a page open.** Once the import in progress was done, the service still waited up to a minute for each open page. The pages are let go at once and find the service again by themselves, and any other request still under way has five seconds.
