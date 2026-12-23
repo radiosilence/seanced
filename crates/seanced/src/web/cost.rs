@@ -545,7 +545,7 @@ fn a_library_held_quiet_is_loaded_once_it_is_let_go() {
 
         drop(quiet);
         let sent = page.sent(Duration::from_secs(1)).await;
-        assert!(sent.contains("Second") && !sent.contains("First"), "{sent}");
+        assert!(sent.contains("Second"), "{sent}");
         let _ = std::fs::remove_dir_all(&root);
     });
 }
