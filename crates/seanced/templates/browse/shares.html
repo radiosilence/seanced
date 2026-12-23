@@ -39,8 +39,8 @@
       </form>
       {% if !mine && tree_files > 0 && at.filter.is_empty() %}
         <div class="mt-2.5 flex flex-wrap items-center gap-2">
-          <form{{ crate::web::page::browse::DownloadTree::at(username, at.key).form() }}>{{ kit::Button::primary("Download folder · {} files"|format(tree_files)).submit() }}</form>
-          {% if has_files %}<form id="browse-files"{{ crate::web::page::browse::DownloadFiles::at(username).form() }}>
+          <form{{ crate::web::page::browse::downloads::DownloadTree::at(username, at.key).form() }}>{{ kit::Button::primary("Download folder · {} files"|format(tree_files)).submit() }}</form>
+          {% if has_files %}<form id="browse-files"{{ crate::web::page::browse::downloads::DownloadFiles::at(username).form() }}>
               {{ kit::Button::primary("Download ticked").submit() }}
           </form>{% endif %}
         </div>

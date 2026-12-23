@@ -200,15 +200,15 @@ impl Results {
         }
     }
 
-    fn crumbs(&self, f: &Folder) -> Vec<browse::Child> {
-        browse::crumbs(f.remote_path.as_bytes())
+    fn crumbs(&self, f: &Folder) -> Vec<browse::tree::Child> {
+        browse::tree::crumbs(f.remote_path.as_bytes())
     }
     fn id(&self, f: &Folder) -> u64 {
         folder_id(f)
     }
     /// A folder of the path to `f`, in its peer's shares.
-    fn folder(&self, f: &Folder, at: &browse::Child) -> String {
-        let at = browse::Key(at.path.clone());
+    fn folder(&self, f: &Folder, at: &browse::tree::Child) -> String {
+        let at = browse::place::Key(at.path.clone());
         browse::Browse::at()
             .username(&f.username)
             .key(at)

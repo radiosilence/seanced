@@ -9,7 +9,7 @@ use super::results::{Found, folder_id};
 use super::{Search, run};
 use crate::db;
 use crate::search;
-use crate::web::page::browse::confirm_download;
+use crate::web::page::browse::downloads::confirm_download;
 use crate::web::{Refused, UiState};
 
 #[post("/search/tabs/{id}/pin")]

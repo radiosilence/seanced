@@ -91,7 +91,7 @@
           }}
           {{
               kit::Button::bordered("Edit tags")
-                  .post(crate::web::page::library::plan::BatchForm::at().to_string())
+                  .post(crate::web::page::library::plan::edit::BatchForm::at().to_string())
                   .sends("lib-sel")
                   .busy_key("lib")
           }}

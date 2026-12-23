@@ -3,7 +3,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use askamastar::Address as _;
 use axum::response::Result;
 
 use super::art::cover_url;

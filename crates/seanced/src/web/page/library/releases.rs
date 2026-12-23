@@ -1,7 +1,7 @@
 //! The form that tags an album again from a release: one pasted, or one found for its files.
 
 use askama::Template;
-use askamastar::{Address as _, get};
+use askamastar::get;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use koan_kit_web as kit;

@@ -2,7 +2,6 @@
 
 use askama::Template;
 use askama_datastar::Html;
-use askamastar::Address as _;
 use koan_kit_web as kit;
 
 use super::art::picture;

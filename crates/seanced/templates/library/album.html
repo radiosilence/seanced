@@ -46,7 +46,11 @@
       }}
       {{
           kit::Button::bordered("Edit tags")
-              .get(crate::web::page::library::plan::EditForm::at().path(row.album.path).to_string())
+              .get(
+                  crate::web::page::library::plan::edit::EditForm::at()
+                      .path(row.album.path)
+                      .to_string(),
+              )
               .busy_key(slot)
       }}
       {% if row.refile().is_some() %}{{

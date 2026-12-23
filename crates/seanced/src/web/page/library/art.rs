@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use askama::Template;
-use askamastar::{Address as _, get, post};
+use askamastar::{get, post};
 use axum::extract::State;
 use axum::response::{IntoResponse, Response, Result};
 use koan_kit_web as kit;

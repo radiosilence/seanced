@@ -37,6 +37,8 @@ mod library {
     use crate::library::{AlbumMove, by_path, discogs_master, release_id};
     use crate::web::page::library::art::*;
     use crate::web::page::library::filter::*;
+    use crate::web::page::library::plan::album::*;
+    use crate::web::page::library::plan::typed::*;
     use crate::web::page::library::plan::*;
 
     use crate::web::page::library::*;
@@ -755,6 +757,9 @@ mod browse {
     use slsk_engine::slsk_proto::RawStr;
     use slsk_engine::slsk_proto::peer::{Directory, FileEntry};
 
+    use crate::web::page::browse::downloads::*;
+    use crate::web::page::browse::place::*;
+    use crate::web::page::browse::tree::*;
     use crate::web::page::browse::*;
 
     fn dir(name: &str, files: usize) -> Directory {

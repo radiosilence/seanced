@@ -43,7 +43,7 @@ impl SourceLine {
                     f.to_string(),
                     browse::Browse::at()
                         .username(username)
-                        .key(browse::Key(raw.to_vec()))
+                        .key(browse::place::Key(raw.to_vec()))
                         .to_string(),
                 )
             }),
