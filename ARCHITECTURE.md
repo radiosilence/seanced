@@ -116,15 +116,15 @@ view holds the `Result`, and the template says why in its place.
 
 An open page runs its `load` at every change to what it follows, up to four
 times a second, so `load` reads from memory or an index. As a page opens it is
-loaded once, and what it was loaded with is kept for its stream for ten seconds, so
-a `Cx` holds no connection to the database. A page takes under
-half a millisecond, or two for triage's two thousand rows. What costs more is
-kept by what owns it, as `Activity::week` keeps the week's totals for a minute
-and `library::shelf::Shelf` a list until the index changes and an open album until its
-files do, both as they were for as long as a run goes over the library. What
-takes longer than a page should wait, as a large library's list or an album's
-art does, is worked out beside it: the page is drawn without, and again once it
-is there.
+loaded once, and what it was loaded with is kept for its stream for ten seconds,
+so a `Cx` holds no connection to the database. A page takes under half a
+millisecond, or two for triage's two thousand rows or a long list of albums.
+What costs more is kept by what owns it, as `Activity::week` keeps the week's
+totals for a minute and `library::shelf::Shelf` a list until the index changes
+and an open album until its files do, both as they were for as long as a run
+goes over the library. What takes longer than a page should wait, as a large
+library's list or an album's art does, is worked out beside it: the page is
+drawn without, and again once it is there.
 `web::cost::page_load_cost` measures each page.
 
 An open page holds about 2 MB once something on it has changed, more than half of
