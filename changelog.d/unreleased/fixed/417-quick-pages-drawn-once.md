@@ -1,0 +1,1 @@
+- **Only the tabs show a wait, and only a real one.** Every pressed link had the ensō over it at once, so a page that came straight away was drawn twice and looked slower. The top bar shows it now where a page takes longer than a quarter of a second, and any other link shows just the press.
