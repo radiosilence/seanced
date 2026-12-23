@@ -170,6 +170,7 @@ impl Sending {
     fn transfer(&self, t: &Transfer) -> kit::Transfer<'static> {
         kit::Transfer::new(t.bytes, t.size)
             .rate(t.speed, t.measured_at.timestamp_millis())
+            .still("waiting")
             .label("upload")
     }
     fn label(&self, t: &Transfer) -> String {

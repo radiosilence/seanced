@@ -1,1 +1,1 @@
-- **A download keeps its line between two files.** On a phone the line with its rate went as each file ended and came back with the next, which moved the buttons below it. It now stays, and says "waiting" while nothing arrives.
+- **A download keeps its line between two files.** On a phone the line with its rate went as each file ended and came back with the next, which moved the buttons below it. It now stays, and says "waiting" while nothing arrives. A file being sent on Uploads says so too while its peer takes nothing.
