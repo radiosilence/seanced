@@ -1,1 +1,1 @@
-- **A press is taken once.** Where the connection failed after "Download" or an answered question, the same was asked for again, up to ten times, and nothing was said. It is asked for once, and the page says that the server could not be reached.
+- **A press is taken once.** Where the connection failed after "Download" or an answered question, the same was asked for again, up to ten times: one press could start several downloads of one song, and nothing was said. It is asked for once, and the page says that the server could not be reached.
