@@ -163,6 +163,63 @@ async fn an_open_album_is_acted_on_and_the_open_list_follows() {
     assert!(!sent.contains("</body>"), "only what changed: {sent}");
 }
 
+/// What the forms in `html` send as they are drawn.
+fn fields_of(html: &str) -> Vec<(String, String)> {
+    let said = |tag: &str, name: &str| {
+        let (_, rest) = tag.split_once(&format!(" {name}=\""))?;
+        let (value, _) = rest.split_once('"')?;
+        Some(value.replace("&#34;", "\"").replace("&#38;", "&"))
+    };
+    let sent = html.split("<input").skip(1).filter_map(|tag| {
+        let (tag, _) = tag.split_once('>')?;
+        let is_sent = !tag.contains("type=\"checkbox\"") || tag.contains(" checked");
+        if !is_sent {
+            return None;
+        }
+        Some((said(tag, "name")?, said(tag, "value")?))
+    });
+    sent.collect()
+}
+
+/// A preview draws all that applying it needs, whether or not something goes with an album.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_preview_is_applied_as_it_is_drawn() {
+    let service = Service::start().await;
+    let library = &service.app.library;
+    let album = library.root().join("Album");
+    std::fs::create_dir_all(&album).unwrap();
+    crate::flac::tests::wav(&album.join("01 Archangel.wav"), 16, 2, 20_000);
+    library.rescan().await.unwrap();
+    let router = service.router();
+    let wait = Duration::from_secs(5);
+    let path = album.to_string_lossy().into_owned();
+    let slot = super::page::library::slot_of(&path);
+    let apply = async |action: &str, typed: &[(&str, &str)]| {
+        let one = [("path", path.as_str()), ("slot", slot.as_str())];
+        let asked = [one.as_slice(), typed].concat();
+        let preview = form(&format!("/library/preview/{action}"), &asked, "same-origin");
+        let (_, preview) = send(&router, preview, wait).await;
+        let mut drawn = fields_of(&preview);
+        // The only copy of an album is left for a person to tick.
+        if !drawn.iter().any(|(name, _)| name == "path") {
+            drawn.push(("path".into(), path.clone()));
+        }
+        let drawn: Vec<_> = drawn
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        let applied = form(&format!("/library/apply/{action}"), &drawn, "same-origin");
+        let (status, sent) = send(&router, applied, wait).await;
+        assert_eq!(status, StatusCode::OK, "{action}: {sent}");
+        get(&router, "/library", false, wait).await.1
+    };
+    let page = apply("edit", &[("a-album", "Untrue & more")]).await;
+    assert!(page.contains("Untrue &#38; more"), "{page}");
+    let page = apply("bin", &[]).await;
+    assert!(!page.contains("Untrue"), "{page}");
+    assert!(!album.exists());
+}
+
 /// An action that is not done says why, and one that is leads back to the page it was sent from.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_action_says_why_it_was_refused_and_leads_back_when_it_was_not() {

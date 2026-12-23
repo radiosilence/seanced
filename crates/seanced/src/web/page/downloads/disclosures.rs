@@ -224,6 +224,7 @@ pub(in crate::web) struct PickFiles {
     id: Uuid,
     /// The files the form showed, and those of them ticked.
     shown: Vec<String>,
+    #[default(Vec::new())]
     want: Vec<String>,
 }
 
