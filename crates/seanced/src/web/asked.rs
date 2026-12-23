@@ -3,14 +3,14 @@
 //! the same moment, and the answer, a refusal included, is remembered for a
 //! while: an open page is drawn again several times a second at worst, and
 //! none of that may ask a peer again. An answer arriving announces
-//! [`Topic::Peers`], which is how the pages that show it learn of it.
+//! [`Topic::Peer`], which is how the pages that show it learn of it.
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::live::Topic;
+use crate::live::{Topic, Watched};
 
 /// An answer, or why there is none.
 pub(super) type Outcome<V> = Result<V, String>;
@@ -45,7 +45,7 @@ struct Answer<V> {
 
 /// The questions of one kind, by whom they are about.
 pub(super) struct Asked<V> {
-    known: parking_lot::Mutex<HashMap<String, Known<V>>>,
+    known: Watched<HashMap<String, Known<V>>>,
     lapse: Lapse,
     /// How long an answer stands before the question may be asked again.
     keep: Duration,
@@ -123,19 +123,18 @@ impl<V: Clone + Send + 'static> Asked<V> {
     /// Forget the answer, so the pages showing it ask again; one in flight
     /// stands.
     pub(super) fn forget(&self, key: &str) {
-        {
-            let mut known = self.known.lock();
-            if known.get(key).is_none_or(|k| k.asking) {
-                return;
+        self.known.write(|known| {
+            if known.get(key)?.asking {
+                return None;
             }
             known.remove(key);
-        }
-        crate::live::changed(Topic::Peers);
+            Some(Topic::Peer(key.to_string()))
+        });
     }
 
     fn settle(&self, key: String, outcome: Outcome<V>) {
-        {
-            let mut known = self.known.lock();
+        self.known.write(|known| {
+            let about = Topic::Peer(key.clone());
             known.retain(|_, k| {
                 let stands = |a: &Answer<V>| {
                     self.fresh(a) || self.lapse == Lapse::Unseen && a.outcome.is_ok()
@@ -176,8 +175,8 @@ impl<V: Clone + Send + 'static> Asked<V> {
                     answer: Some(answer),
                 },
             );
-        }
-        crate::live::changed(Topic::Peers);
+            [about]
+        });
     }
 }
 

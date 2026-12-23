@@ -4,7 +4,7 @@
 //! an album from one user. Grouping by user and directory, then ranking, is
 //! what turns four hundred responses into "this one".
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::{FileEntry, SearchResponse};
@@ -111,7 +111,9 @@ pub fn group<'a>(
     responses: impl IntoIterator<Item = &'a SearchResponse>,
     filter: &Filter,
 ) -> Vec<Folder> {
-    let mut map: HashMap<(String, Vec<u8>), Folder> = HashMap::new();
+    // In an order, so that folders as good as each other keep theirs while a
+    // search goes on.
+    let mut map: BTreeMap<(String, Vec<u8>), Folder> = BTreeMap::new();
     for r in responses {
         for entry in &r.files {
             let bytes = entry.name.as_bytes();
@@ -498,6 +500,22 @@ mod tests {
             },
         );
         assert_eq!(lossless.len(), 2);
+    }
+
+    #[test]
+    fn folders_as_good_as_each_other_keep_their_order() {
+        let from = |user| {
+            let file = entry("m\\X\\1.flac", "flac", vec![]);
+            response(&format!("peer{user:02}"), true, vec![file])
+        };
+        let users = |responses: &[SearchResponse]| -> Vec<String> {
+            let folders = group(responses, &Filter::default());
+            folders.into_iter().map(|f| f.username).collect()
+        };
+        let few = users(&[7, 3, 11, 5].map(from));
+        let mut all = users(&(0..12).map(from).collect::<Vec<_>>());
+        all.retain(|user| few.contains(user));
+        assert_eq!(few, all);
     }
 
     fn folder(user: &str, path: &str) -> Folder {

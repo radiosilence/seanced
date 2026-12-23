@@ -4,10 +4,10 @@
 //! pattern, an interest, a buddy's note, a message, a profile, a peer's name
 //! and their shared folders. Each answer must carry that text escaped exactly once,
 //! and no markup of the templates' own may come out escaped: that is a
-//! fragment spliced in as text, which shows a page of raw HTML.
+//! fragment spliced in as text, which shows a page of raw HTML. Whatever can be
+//! pressed on them is then pressed, and has to send what its action takes.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use askama_datastar::escaping::{Guard, escaped, get};
@@ -16,7 +16,7 @@ use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::{Engine, EngineConfig, Profile, Status};
 use slsk_testserver::TestServer;
 
-use super::UiState;
+use super::fixture::Service;
 use crate::folders::{File, Folder};
 
 /// Text shaped like markup, with every character escaping changes.
@@ -90,10 +90,9 @@ fn folder() -> Folder {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
-    let root = std::env::temp_dir().join(format!("slsk-escaping-{}", uuid::Uuid::new_v4()));
-    let server = TestServer::start().await;
-    let peer = peer(&server, &root).await;
-    let app: Arc<crate::App> = super::fixture::app(&server, &root.join("app"), "listener").await;
+    let service = Service::start().await;
+    let peer = peer(&service.server, &service.root).await;
+    let app = &service.app;
 
     // Everything a person types, or a peer sends, that a page shows.
     let tab = crate::db::open_search_tab(&app.db, HOSTILE, true)
@@ -108,10 +107,10 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         .await
         .unwrap();
     app.social.add_wish(HOSTILE, true, false).await.unwrap();
-    crate::social::bans::set_ban(&app, HOSTILE, true)
+    crate::social::bans::set_ban(app, HOSTILE, true)
         .await
         .unwrap();
-    crate::social::bans::set_ban_pattern(&app, HOSTILE, true)
+    crate::social::bans::set_ban_pattern(app, HOSTILE, true)
         .await
         .unwrap();
     app.social.set_interest(HOSTILE, Some(true)).await.unwrap();
@@ -142,7 +141,7 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     crate::flac::tests::float_wav(&album_dir.join(format!("02 {album}.wav")));
     app.library.rescan().await.unwrap();
 
-    let router = super::routes(UiState::new(app.clone()));
+    let router = service.router();
     let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
     let job_url = format!("/jobs/{}", job.id);
     let search_url = format!("/search?tab={tab}");
@@ -175,11 +174,21 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
             "button", "svg", "path", "label", "input", "dialog", "details", "summary", "progress",
         ]);
     let mut found = Vec::new();
+    let mut drawn = Vec::new();
     let mut check = |what: &str, status: StatusCode, text: &str| {
+        drawn.push(text.to_string());
         if !(status.is_success() || status.is_redirection()) {
             found.push(format!("{what}: {status}"));
         }
         found.extend(guard.problems(text).iter().map(|p| format!("{what}: {p}")));
+        // One that posts the whole page shows whoever pressed it what its action answers the page with.
+        let forms = text.split("<form").skip(1);
+        let forms = forms.filter_map(|form| form.split('>').next());
+        found.extend(
+            forms
+                .filter(|form| form.contains("method=\"post\"") && !form.contains("data-on:submit"))
+                .map(|form| format!("{what}: a form leaves the page: {form}")),
+        );
     };
     let mut streamed = String::new();
     let mut missing = Vec::new();
@@ -251,6 +260,6 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         }
     }
     found.extend(missing);
-    let _ = std::fs::remove_dir_all(&root);
+    found.extend(super::drawn::lacking(&router, &drawn).await);
     assert!(found.is_empty(), "{}", found.join("\n"));
 }

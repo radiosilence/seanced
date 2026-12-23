@@ -230,9 +230,9 @@ dependencies = [
 
 [[package]]
 name = "askamastar"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5823bb50bf48af3bec0511e728dc019f050c3efb492dc51535fceae90af5cf34"
+checksum = "c83036d5ba78e2024d945c99ce0f216bbbae7bca83e0b4d949ab7cfd45e96446"
 dependencies = [
  "askama",
  "askama_datastar",
@@ -241,18 +241,22 @@ dependencies = [
  "foldhash",
  "form_urlencoded",
  "futures-util",
+ "getrandom 0.4.4",
+ "http-body",
  "memchr",
  "percent-encoding",
  "serde",
  "serde_html_form 0.4.2",
+ "smallvec",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
 name = "askamastar-macros"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d41d8950e34b1f0354f32f0cbf2312f8df8caf5528f7f49240478d83f64f4f1"
+checksum = "bf0764a9730a94aa463dbb033e1c50dc9601a063c65a891bbe5d13969fb8979f"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -779,8 +783,6 @@ dependencies = [
  "compression-core",
  "flate2",
  "memchr",
- "zstd",
- "zstd-safe",
 ]
 
 [[package]]
@@ -1886,9 +1888,9 @@ dependencies = [
 
 [[package]]
 name = "koan-kit-web"
-version = "0.25.1"
+version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92664ba7507836ab34a23dcd2c04d082234202ab620434b20835da0924dde088"
+checksum = "451638d8ba103512b3dc30c23c0c09eae91422a1e6ef09ca8a4b016fdfc45ef5"
 dependencies = [
  "askama",
  "askama_datastar",
@@ -3095,6 +3097,8 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-stream",
+ "tokio-util",
+ "tower",
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
@@ -3829,6 +3833,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",
@@ -4569,34 +4574,6 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
-
-[[package]]
-name = "zstd"
-version = "0.14.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "465cb081cac3a28a84ef547702dba1fe0f4a9f22e4e57a0b675ceee028c2af80"
-dependencies = [
- "zstd-safe",
-]
-
-[[package]]
-name = "zstd-safe"
-version = "8.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9b09bddd92c53b91833f4df03e0ea07e02d8367cfcd15a3b9acda94fc273f793"
-dependencies = [
- "zstd-sys",
-]
-
-[[package]]
-name = "zstd-sys"
-version = "2.2.0+zstd.1.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
-dependencies = [
- "cc",
- "pkg-config",
-]
 
 [[package]]
 name = "zune-core"

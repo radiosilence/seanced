@@ -1,7 +1,10 @@
 use crate::{App, db, db::Source, social::bans::set_ban};
 use anyhow::Result;
-use slsk_engine::{TransferView, slsk_proto::RawStr};
+use slsk_engine::TransferView;
 use uuid::Uuid;
+
+use super::progress::{Fetch, Origin};
+
 pub(crate) struct Transfer {
     pub id: String,
     pub username: String,
@@ -22,7 +25,7 @@ pub(crate) struct Transfer {
 }
 
 /// A measurement's instant, from milliseconds since the Unix epoch.
-fn instant(ms: i64) -> chrono::DateTime<chrono::Utc> {
+pub(super) fn instant(ms: i64) -> chrono::DateTime<chrono::Utc> {
     chrono::DateTime::from_timestamp_millis(ms).unwrap_or_default()
 }
 
@@ -124,6 +127,8 @@ pub(crate) struct Job {
     /// `finishDownload` would import it.
     pub finishable: bool,
     pub files: Vec<JobFile>,
+    /// What it fetches, to ask again how far that has got.
+    pub fetch: Fetch,
     /// For a job in review, or waiting on MusicBrainz when Discogs has
     /// releases close but not close enough to apply: releases to choose
     /// from. Resolve with `resolveJob(id, releaseId)`.
@@ -188,93 +193,63 @@ fn view_of(
     moved: Option<(Option<String>, Option<String>)>,
     with_files: bool,
 ) -> Job {
-    let engine = app.session.engine();
-    let mut measured_at = 0;
-    let mut files = Vec::with_capacity(rows.len());
-    // For a job written before its folder was kept.
-    let rows_paths: Vec<String> = match &job.source.0 {
-        Source::Files { folder: None, .. } => rows
-            .iter()
-            .map(|f| String::from_utf8_lossy(&f.remote).into_owned())
-            .collect(),
-        _ => Vec::new(),
-    };
-    let (mut total, mut done, mut rate) = (0u64, 0u64, 0u64);
-    let music = rows.iter().any(|f| !app.jobs.optional(f));
-    let mut finishable = false;
-    for f in rows {
-        let remote = RawStr(f.remote.clone().into());
-        let live = engine.and_then(|e| e.download_view(&f.peer, &remote));
-        let bytes = match (&live, f.state.as_str()) {
-            (Some(v), _) => v.reading.bytes,
-            (None, "completed") => f.size as u64,
-            _ => 0,
-        };
-        if f.state != "skipped" {
-            total += f.size as u64;
-            done += bytes;
-            rate += live.as_ref().map_or(0, |v| v.speed);
-            measured_at = measured_at.max(live.as_ref().map_or(0, |v| v.reading.at));
-        }
-        finishable |= job.status == "downloading"
-            && !(music && app.jobs.optional(&f))
-            && live.as_ref().map_or(f.state.as_str(), |v| v.state) == "completed";
-        if with_files {
-            let name = remote.to_string_lossy();
-            files.push(JobFile {
-                path: crate::jobs::file_path(&f),
-                name: name.rsplit('\\').next().unwrap_or(&name).to_string(),
-                size: f.size as u64,
-                bytes,
-                bytes_per_sec: live.as_ref().map_or(0, |v| v.speed),
-                measured_at: instant(live.as_ref().map_or(0, |v| v.reading.at)),
-                place: live.as_ref().and_then(|v| v.place).filter(|p| *p > 0),
-                state: live
-                    .as_ref()
-                    .map_or(f.state.clone(), |v| v.state.to_string()),
-                error: live.and_then(|v| v.error).or(f.error),
-            });
-        }
-    }
-    // A fetch from a URL has no files to count until it is unpacked.
-    if let Some((reading, size)) = app.jobs.fetched(job.id) {
-        (done, total, rate, measured_at) = (reading.bytes, size, reading.speed, reading.at);
-    }
-    let (username, folder, host) = match &job.source.0 {
+    let (from, folder) = match &job.source.0 {
         Source::Soulseek {
             username, folder, ..
-        } => (Some(username.clone()), Some(folder.clone()), None),
+        } => (Origin::Peer(username.clone()), Some(folder.clone())),
         Source::Files {
             username, folder, ..
-        } => (
-            Some(username.clone()),
-            folder
-                .clone()
-                .or_else(|| crate::jobs::common_folder(rows_paths.iter().map(String::as_str))),
-            None,
-        ),
-        Source::Url { url } => (None, None, Some(crate::jobs::host(url))),
+        } => {
+            // A job written before its folder was kept has it from its files.
+            let common = || {
+                let paths: Vec<_> = rows
+                    .iter()
+                    .map(|f| String::from_utf8_lossy(&f.remote))
+                    .collect();
+                crate::jobs::common_folder(paths.iter().map(|p| &**p))
+            };
+            (
+                Origin::Peer(username.clone()),
+                folder.clone().or_else(common),
+            )
+        }
+        Source::Url { url } => (Origin::Host(crate::jobs::host(url)), None),
     };
+    let (username, host) = match &from {
+        Origin::Peer(username) => (Some(username.clone()), None),
+        Origin::Host(host) => (None, Some(host.clone())),
+    };
+    let fetch = Fetch {
+        job: job.id,
+        from,
+        files: rows.into(),
+    };
+    let progress = fetch.progress(app);
     let retry_at = job.retry_at.filter(|_| job.status == "waiting");
     let stage = app.jobs.stage(job.id);
     Job {
         id: job.id.to_string(),
         title: job.title,
-        status: job.status,
+        status: job.status.clone(),
         error: job.error,
         username,
         folder,
         held: app.jobs.held(job.id).map(str::to_string),
         host,
         alternates: job.alternates.0.len(),
-        total_bytes: total,
-        downloaded_bytes: done,
-        bytes_per_sec: rate,
-        measured_at: instant(measured_at),
+        total_bytes: progress.total,
+        downloaded_bytes: progress.bytes,
+        bytes_per_sec: progress.rate,
+        measured_at: progress.measured_at,
         moved_because: moved.as_ref().and_then(|m| m.0.clone()),
         moved_from: moved.and_then(|m| m.1),
-        finishable,
-        files,
+        finishable: job.status == "downloading" && progress.landed,
+        files: if with_files {
+            fetch.each(app)
+        } else {
+            Vec::new()
+        },
+        fetch,
         candidates: job
             .candidates
             .map(|c| c.0.into_iter().map(Candidate::from).collect())

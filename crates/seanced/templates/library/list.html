@@ -1,15 +1,16 @@
 <div id="library">
   {% match listed %}
     {% when None %}<p class="text-muted">{{ kit::Spinner::new() }} Reading the library…</p>
-    {% when Some(Err(e)) %}{{ kit::Notice::warn(e).class("wrap-anywhere") }}
+    {% when Some(Err(e)) %}{{ kit::Notice::warn(e) }}
     {% when Some(Ok(list)) %}{% if list.rows.is_empty() %}{{ kit::Empty::new("No albums match.") }}{% else %}
         {% let total = list.rows.len() %}
+        {% let acts = self.acts() %}
         {#- Every action submits the selection's fields to its own URL, the albums ticked in it, as one busy group. -#}
         {% filter kit::wrap(self.selection(list)) %}
         {% include "library/filter.html" %}
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pt-1 pb-2">
+        <div id="lib-head" class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pt-1 pb-2">
           {{ kit::Selection::select_all("select all {}"|format(total)) }}
-          <span id="lib-total" class="text-meta text-muted">{{ total }} album{% if total != 1 %}s{% endif %}, {% if filter.show == "converted" %}latest change first{% else %}newest import first{% endif %}</span>
+          <span id="lib-total" class="text-meta text-muted">{{ total }} album{{ total|pluralize }}, {% if filter.show == "converted" %}latest change first{% else %}newest import first{% endif %}</span>
         </div>
         <ul id="lib-rows" class="rows">
           {% include "library/rows.html" %}
@@ -18,7 +19,7 @@
           {% if self.left(list) > 0 %}{{
               kit::Button::quiet("Show more ({} more)"|format(self.left(list)))
                   .href(self.more())
-                  .data("visit", "more")
+                  .more()
                   .class("mt-2")
           }}{% endif %}
         </div>
@@ -28,90 +29,15 @@
                 "{} selected",
             ))
             .class("compact")
-            .action_when(
-                "spare",
-                kit::Button::bordered("Bin spares")
-                    .post(crate::web::page::library::plan::Preview::at(
-                        crate::web::page::library::Action::Bin,
-                    )
-                    .to_string())
-                    .sends("lib-sel")
-                    .busy_key("lib"),
-            ))
+            .action_when("spare", acts.post("Bin spares", Preview::at(Action::Bin))))
         %}
-          {{
-              kit::Button::bordered("Re-file")
-                  .post(crate::web::page::library::plan::Preview::at(
-                      crate::web::page::library::Action::Refile,
-                  )
-                  .to_string())
-                  .sends("lib-sel")
-                  .busy_key("lib")
-          }}
-          {{
-              kit::Combo::new(
-                  kit::Input::text("split")
-                      .placeholder("split on")
-                      .label("Separator to split artist credits on")
-                      .autocomplete("off")
-                      .attr(
-                          "title",
-                          "Split each credit on this, as typed, for artists the library holds nothing else by",
-                      )
-                      .datastar(
-                          "on:keydown",
-                          "evt.key == 'Enter' && (evt.preventDefault(), el.nextElementSibling.click())",
-                      ),
-                  kit::Button::bordered("Credit artists")
-                      .post(crate::web::page::library::plan::Preview::at(
-                          crate::web::page::library::Action::Credit,
-                      )
-                      .to_string())
-                      .sends("lib-sel")
-                      .busy_key("lib"),
-              )
-          }}
-          {{
-              kit::Button::bordered("Enrich")
-                  .post(crate::web::page::library::plan::Preview::at(
-                      crate::web::page::library::Action::Enrich,
-                  )
-                  .to_string())
-                  .sends("lib-sel")
-                  .busy_key("lib")
-          }}
-          {{
-              kit::Button::bordered("Re-tag")
-                  .post(crate::web::page::library::plan::Preview::at(
-                      crate::web::page::library::Action::Reimport,
-                  )
-                  .to_string())
-                  .sends("lib-sel")
-                  .busy_key("lib")
-          }}
-          {{
-              kit::Button::bordered("Edit tags")
-                  .post(crate::web::page::library::plan::BatchForm::at().to_string())
-                  .sends("lib-sel")
-                  .busy_key("lib")
-          }}
-          {{
-              kit::Button::bordered("Remove art")
-                  .post(crate::web::page::library::plan::Preview::at(
-                      crate::web::page::library::Action::RemoveArt,
-                  )
-                  .to_string())
-                  .sends("lib-sel")
-                  .busy_key("lib")
-          }}
-          {{
-              kit::Button::bordered("Convert to FLAC")
-                  .post(crate::web::page::library::run::Convert::at().to_string())
-                  .confirm("Convert the selected albums to FLAC?", "Convert")
-                  .detail(crate::web::page::library::Action::Convert.about())
-                  .sends("lib-sel")
-                  .busy_key("lib")
-          }}
+          {{ acts.preview(Action::Refile) }}
+          {{ acts.credit() }}
+          {{ acts.preview(Action::Enrich) }}
+          {{ acts.preview(Action::Reimport) }}
+          {{ acts.post(Action::Edit.name(), BatchForm::at()) }}
+          {{ acts.preview(Action::RemoveArt) }}
+          {{ acts.convert("Convert the selected albums to FLAC?") }}
         {% endfilter %}
       {% endfilter %}
         {% for r in self.drawn(list) %}{% if let Some(o) = self.opened(r) %}{{ o.forms }}{% endif %}{% endfor %}

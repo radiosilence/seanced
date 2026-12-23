@@ -1,0 +1,1 @@
+- **A link pressed while the service is away leaves the page as it is.** The browser went to a page of its own that said the site could not be reached, and what was typed was gone. The page now stays and says that the server could not be reached, as it does during a deploy.

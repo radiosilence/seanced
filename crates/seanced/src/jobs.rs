@@ -29,10 +29,12 @@ use uuid::Uuid;
 
 use crate::db::{self, Alternate, Job, JobFile, Json, Source};
 use crate::folders::Folder;
+use crate::live::{Topic, Watched};
 use crate::session::Session;
 
 #[cfg(test)]
 mod network_tests;
+pub(crate) mod progress;
 mod spaced;
 
 /// Why a job did not land cleanly: a fixed set, so outcomes can be counted
@@ -299,7 +301,7 @@ const URL_TIMEOUT: Duration = Duration::from_secs(2 * 3600);
 /// announced (0 when it did not).
 #[derive(Default)]
 struct Fetched {
-    reading: parking_lot::Mutex<slsk_engine::Reading>,
+    reading: Watched<slsk_engine::Reading>,
     size: std::sync::atomic::AtomicU64,
 }
 
@@ -330,9 +332,6 @@ pub struct Jobs {
     /// A file finishing and the rest never starting is a stall, so this
     /// tracks progress rather than whether anything ever arrived.
     stalled: parking_lot::Mutex<HashMap<Uuid, (tokio::time::Instant, u64)>>,
-    /// Per downloading job, its best place in the peer's upload queue while
-    /// nothing is transferring, for the UI.
-    places: parking_lot::Mutex<HashMap<Uuid, u32>>,
     /// When this process started: stalls are not judged until the session
     /// has had time to reach the network again.
     started: tokio::time::Instant,
@@ -342,7 +341,7 @@ pub struct Jobs {
     stalled_peers: parking_lot::Mutex<HashMap<String, tokio::time::Instant>>,
     /// What each import is doing now. Kept in memory: it is only true
     /// while this process is the one doing it.
-    stages: parking_lot::Mutex<HashMap<Uuid, Stage>>,
+    stages: Watched<HashMap<Uuid, Stage>>,
     /// Fetches from URLs in progress, to follow and to stop.
     fetches: parking_lot::Mutex<HashMap<Uuid, (tokio::task::AbortHandle, Arc<Fetched>)>>,
     http: reqwest::Client,
@@ -391,7 +390,6 @@ impl Jobs {
             retried: Default::default(),
             closing: Default::default(),
             stalled: Default::default(),
-            places: Default::default(),
             started: tokio::time::Instant::now(),
             stalled_peers: Default::default(),
             stages: Default::default(),
@@ -731,13 +729,15 @@ impl Jobs {
             let elapsed = window.0.elapsed();
             if elapsed >= Duration::from_secs(1) {
                 let rate = ((received - window.1) as f64 / elapsed.as_secs_f64()) as u64;
-                *fetched.reading.lock() = slsk_engine::Reading {
-                    bytes: received,
-                    speed: rate,
-                    at: chrono::Utc::now().timestamp_millis(),
-                };
+                fetched.reading.write(|reading| {
+                    *reading = slsk_engine::Reading {
+                        bytes: received,
+                        speed: rate,
+                        at: chrono::Utc::now().timestamp_millis(),
+                    };
+                    [Topic::Fetched(id)]
+                });
                 window = (tokio::time::Instant::now(), received);
-                crate::live::changed(crate::live::Topic::Jobs);
             }
         }
         file.flush().await?;
@@ -939,7 +939,6 @@ impl Jobs {
         Ok(())
     }
 
-    /// The job's place in its peer's upload queue, while it is waiting in one.
     /// What the import of `id` is doing now, and the MusicBrainz requests
     /// it has made and the budget the service last reported.
     pub fn stage(&self, id: Uuid) -> Option<Stage> {
@@ -958,47 +957,47 @@ impl Jobs {
         progress: Option<(u64, u64)>,
     ) {
         let now = chrono::Utc::now();
-        let mut stages = self.stages.lock();
-        let base = || self.tagger.musicbrainz_stats().requests;
-        let stage = stages.entry(id).or_insert_with(|| Stage {
-            label: String::new(),
-            since: now,
-            until: None,
-            progress: None,
-            mb_requests: 0,
-            mb_budget: None,
-            mb_base: base(),
-            before_wait: None,
-        });
-        if stage.label == label && stage.until == until && stage.progress == progress {
-            return;
-        }
-        let since = match (&until, stage.before_wait.take()) {
-            // Back from a wait to the stage it interrupted: its own clock.
-            (None, Some((was, since))) if was == label => since,
-            (None, _) if stage.label == label => stage.since,
-            // A wait, or another report of the same wait: what it
-            // interrupted is kept until the importer reports it again.
-            (Some(_), interrupted) => {
-                stage.before_wait = if stage.until.is_none() {
-                    Some((stage.label.clone(), stage.since))
-                } else {
-                    interrupted
-                };
-                if stage.until.is_some() && stage.label == label {
-                    stage.since
-                } else {
-                    now
-                }
+        self.stages.write(|stages| {
+            let base = || self.tagger.musicbrainz_stats().requests;
+            let stage = stages.entry(id).or_insert_with(|| Stage {
+                label: String::new(),
+                since: now,
+                until: None,
+                progress: None,
+                mb_requests: 0,
+                mb_budget: None,
+                mb_base: base(),
+                before_wait: None,
+            });
+            if stage.label == label && stage.until == until && stage.progress == progress {
+                return None;
             }
-            (None, _) => now,
-        };
-        stage.label = label;
-        stage.since = since;
-        stage.until = until;
-        stage.progress = progress;
-        drop(stages);
-        crate::live::changed(crate::live::Topic::Jobs);
+            let since = match (&until, stage.before_wait.take()) {
+                // Back from a wait to the stage it interrupted: its own clock.
+                (None, Some((was, since))) if was == label => since,
+                (None, _) if stage.label == label => stage.since,
+                // A wait, or another report of the same wait: what it
+                // interrupted is kept until the importer reports it again.
+                (Some(_), interrupted) => {
+                    stage.before_wait = if stage.until.is_none() {
+                        Some((stage.label.clone(), stage.since))
+                    } else {
+                        interrupted
+                    };
+                    if stage.until.is_some() && stage.label == label {
+                        stage.since
+                    } else {
+                        now
+                    }
+                }
+                (None, _) => now,
+            };
+            stage.label = label;
+            stage.since = since;
+            stage.until = until;
+            stage.progress = progress;
+            Some(Topic::Job(id))
+        });
     }
 
     fn on_stage(&self, id: Uuid, stage: &sift::progress::Stage) {
@@ -1015,9 +1014,8 @@ impl Jobs {
     }
 
     fn clear_stage(&self, id: Uuid) {
-        if self.stages.lock().remove(&id).is_some() {
-            crate::live::changed(crate::live::Topic::Jobs);
-        }
+        self.stages
+            .write(|stages| stages.remove(&id).map(|_| Topic::Job(id)));
     }
 
     /// Run `fut`, an import of `id`, with each stage it reaches recorded.
@@ -1032,10 +1030,6 @@ impl Jobs {
             fut,
         )
         .await
-    }
-
-    pub fn place(&self, id: Uuid) -> Option<u32> {
-        self.places.lock().get(&id).copied()
     }
 
     /// Peers that stalled a download in the last day.
@@ -1115,7 +1109,6 @@ impl Jobs {
         {
             let live: std::collections::HashSet<Uuid> = ids.iter().copied().collect();
             self.stalled.lock().retain(|id, _| live.contains(id));
-            self.places.lock().retain(|id, _| live.contains(id));
             self.retried.lock().retain(|id, _| live.contains(id));
             self.held.lock().retain(|id| live.contains(id));
             self.refused.lock().retain(|id, _| live.contains(id));
@@ -1284,8 +1277,6 @@ impl Jobs {
         }
         let mut states: HashMap<&str, usize> = HashMap::new();
         let mut received = 0u64;
-        let mut place: Option<u32> = None;
-        let mut transferring = false;
         // An album of nothing but optional files waits for all of them.
         let music = rows.iter().any(|f| !self.optional(f));
         // Optional files not yet arrived: never a reason to retry or change
@@ -1300,11 +1291,6 @@ impl Jobs {
             let (state, error) = match engine.download_view(&f.peer, &remote) {
                 Some(v) => {
                     received += v.bytes;
-                    transferring |= v.state == "transferring";
-                    place = match (place, v.place) {
-                        (Some(a), Some(b)) => Some(a.min(b)),
-                        (a, b) => a.or(b),
-                    };
                     (v.state.to_string(), v.error)
                 }
                 // Not in the engine: completed before a restart, or lost.
@@ -1411,13 +1397,6 @@ impl Jobs {
             // slot for strangers, or a queue it never works through)
             // would hold the album forever while other sources sit
             // untried. A slow peer that is sending is left alone.
-            {
-                let mut places = self.places.lock();
-                match place.filter(|_| !transferring) {
-                    Some(p) => places.insert(job.id, p),
-                    None => places.remove(&job.id),
-                };
-            }
             let since = self.progressed(job, received, now);
             let stalled = now.duration_since(self.started) >= STARTUP_GRACE
                 && now.duration_since(since) >= STALL;
@@ -1448,7 +1427,6 @@ impl Jobs {
             return Ok(());
         }
         self.stalled.lock().remove(&job.id);
-        self.places.lock().remove(&job.id);
         if failed.is_none() && done.is_some() {
             self.retried.lock().remove(&job.id);
             // Before the claim, so a failure here leaves the job downloading
@@ -2653,7 +2631,6 @@ impl Jobs {
     fn forget(&self, id: Uuid) {
         self.retried.lock().remove(&id);
         self.stalled.lock().remove(&id);
-        self.places.lock().remove(&id);
         if let Some((task, _)) = self.fetches.lock().remove(&id) {
             task.abort();
         }

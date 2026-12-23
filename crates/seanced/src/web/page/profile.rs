@@ -10,10 +10,10 @@
 
 use std::time::Duration;
 
-use askama::Template;
-use askama_datastar::Html;
-use askamastar::{Address as _, Changes, Page, get, post, view};
+use anyhow::Context as _;
+use askamastar::{Address as _, Back, Changes, Live, Page, Part, Said, get, post, said, view};
 use axum::extract::{Multipart, State};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response, Result};
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::peer::UserInfo;
@@ -21,9 +21,9 @@ use slsk_engine::slsk_proto::server::{FromServer, ToServer, UserStats, UserStatu
 use slsk_engine::{Engine, Event};
 
 use super::Tab;
-use crate::live::Topic;
-use crate::web::layout::{Frame, changes};
-use crate::web::{Draw, UiState, accepted, failed};
+use crate::live::{self, Topic};
+use crate::web::layout::Frame;
+use crate::web::{Refused, UiState};
 
 /// The largest picture accepted for upload, before it is scaled down.
 pub(in crate::web) const MAX_UPLOAD: usize = 16 << 20;
@@ -38,7 +38,7 @@ pub(in crate::web) struct Profile {
 pub(in crate::web) struct ProfileView {
     frame: Frame,
     username: String,
-    card: Option<Html>,
+    card: Option<Live<Card>>,
     /// This account's description and whether it has a picture, for the
     /// form that edits them.
     edit: Option<(String, bool)>,
@@ -56,13 +56,9 @@ impl Page for Profile {
 
     async fn load(&self, s: &State<UiState>) -> Result<ProfileView> {
         let username = self.username.trim().to_string();
-        let frame = Frame::of(&s.app, Tab::Profile).await;
+        let frame = Frame::of(&s.app, Tab::Profile).await?;
         let mut view = ProfileView {
-            frame: if username.is_empty() {
-                frame
-            } else {
-                frame.heading(username.clone())
-            },
+            frame: frame.heading((!username.is_empty()).then(|| username.clone())),
             username,
             card: None,
             edit: None,
@@ -72,24 +68,20 @@ impl Page for Profile {
         };
         let me = engine.username();
         let user = if view.username.is_empty() {
-            &me
+            me.clone()
         } else {
-            &view.username
+            view.username.clone()
         };
-        // Both take seconds, and the page is drawn again as each answers.
-        s.peers.ask_server(engine, user);
-        if *user == me {
+        if user == me {
             let profile = engine.profile();
             view.edit = Some((profile.description, profile.picture.is_some()));
-        } else {
-            s.peers.ask_info(engine, user);
         }
-        view.card = Some(card(s, engine, user).await.draw());
+        view.card = Some(Card::live(user, s).await?);
         Ok(view)
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[Topic::Peers, Topic::Chat]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Account, Topic::Profile])
     }
 }
 
@@ -101,11 +93,12 @@ pub(in crate::web) struct Refresh {
 
 pub(in crate::web) async fn refresh(
     State(s): State<UiState>,
+    back: Back,
     Refresh { username }: Refresh,
-) -> Response {
+) -> Back {
     s.peers.info.forget(&username);
     s.peers.server.forget(&username);
-    accepted()
+    back
 }
 
 /// `username`'s profile as it stands: this account's own, or a peer's from
@@ -146,8 +139,9 @@ pub(in crate::web) async fn card(s: &UiState, engine: &Engine, username: &str) -
     }
 }
 
-#[derive(Template)]
-#[template(path = "profile/card.html")]
+/// Who a user is, as they and the server say. Both take seconds to answer, and
+/// the card is loaded again as each does.
+#[view("profile/card.html")]
 pub(in crate::web) struct Card {
     username: String,
     mine: bool,
@@ -164,6 +158,34 @@ pub(in crate::web) struct Card {
     note: Option<String>,
     /// The note says the peer's own part is on its way.
     asking: bool,
+}
+
+impl Part for Card {
+    type Key = String;
+    type Cx = UiState;
+
+    fn key(&self) -> String {
+        self.username.clone()
+    }
+
+    async fn load(username: String, s: &UiState) -> Result<Self> {
+        let engine = s.app.session.engine().ok_or(StatusCode::NOT_FOUND)?;
+        s.peers.ask_server(engine, &username);
+        if username != engine.username() {
+            s.peers.ask_info(engine, &username);
+        }
+        Ok(card(s, engine, &username).await)
+    }
+
+    fn changes(username: String, _: &UiState) -> Changes {
+        live::follow([
+            Topic::Peer(username),
+            Topic::Buddies,
+            Topic::Bans,
+            Topic::Profile,
+            Topic::Shares,
+        ])
+    }
 }
 
 impl Card {
@@ -250,7 +272,7 @@ pub(in crate::web) async fn from_server(engine: &Engine, username: &str) -> Serv
     out
 }
 
-fn status_word(s: UserStatus) -> &'static str {
+pub(super) fn status_word(s: UserStatus) -> &'static str {
     match s {
         UserStatus::Online => "online",
         UserStatus::Away => "away",
@@ -376,37 +398,38 @@ pub(in crate::web) async fn own(s: &UiState, engine: &Engine, server: Server) ->
     }
 }
 
-/// Save this account's description and picture. The picture is kept as it
-/// was unless a new one is uploaded or `clear` is ticked.
-pub(in crate::web) async fn save(State(s): State<UiState>, mut multipart: Multipart) -> Response {
-    let Some(engine) = s.app.session.engine().cloned() else {
-        return failed(&anyhow::anyhow!("Sign in to Soulseek first."));
-    };
+/// Saves this account's description and picture, which come as multipart.
+#[post("/profile")]
+pub(in crate::web) struct Save {}
+
+/// The picture is kept as it was unless a new one is uploaded or `clear` is
+/// ticked.
+pub(in crate::web) async fn save(
+    _: Save,
+    State(s): State<UiState>,
+    back: Back,
+    mut multipart: Multipart,
+) -> Result<(Said, Back), Refused> {
+    let engine = s
+        .app
+        .session
+        .engine()
+        .context("Sign in to Soulseek first.")?;
     let mut description = None;
     let mut upload = Vec::new();
     let mut clear = false;
-    let read: anyhow::Result<()> = async {
-        while let Some(field) = multipart.next_field().await? {
-            match field.name().unwrap_or_default() {
-                "description" => description = Some(field.text().await?),
-                "picture" => upload = field.bytes().await?.to_vec(),
-                "clear" => clear = !field.text().await?.is_empty(),
-                _ => {}
-            }
+    while let Some(field) = multipart.next_field().await? {
+        match field.name().unwrap_or_default() {
+            "description" => description = Some(field.text().await?),
+            "picture" => upload = field.bytes().await?.to_vec(),
+            "clear" => clear = !field.text().await?.is_empty(),
+            _ => {}
         }
-        Ok(())
-    }
-    .await;
-    if let Err(e) = read {
-        return failed(&e);
     }
     let current = engine.profile();
     let picture = if !upload.is_empty() {
-        match tokio::task::spawn_blocking(move || crate::art::avatar(&upload)).await {
-            Ok(Ok(p)) => Some(p.into()),
-            Ok(Err(e)) => return failed(&e),
-            Err(e) => return failed(&e.into()),
-        }
+        let read = tokio::task::spawn_blocking(move || crate::art::avatar(&upload));
+        Some(read.await??.into())
     } else if clear {
         None
     } else {
@@ -418,19 +441,16 @@ pub(in crate::web) async fn save(State(s): State<UiState>, mut multipart: Multip
             .unwrap_or(current.description),
         picture,
     };
-    if let Err(e) = crate::db::save_profile(
+    crate::db::save_profile(
         &s.app.db,
         &engine.username(),
         &profile.description,
         profile.picture.as_deref(),
     )
-    .await
-    {
-        return failed(&e.into());
-    }
+    .await?;
     engine.set_profile(profile);
-    crate::live::changed(Topic::Social);
-    askama_datastar::events([kit::Flash::ok("Profile saved.").patch().into()])
+    live::changed([Topic::Profile]);
+    Ok((said("Profile saved."), back))
 }
 
 pub(in crate::web) async fn picture(
@@ -447,7 +467,7 @@ pub(in crate::web) async fn picture(
             .and_then(|i| i.picture.as_ref().map(|p| p.to_vec())),
     };
     match bytes {
-        Some(b) => crate::web::page::library::image_response(b, true),
+        Some(b) => crate::web::page::library::art::image_response(b, true),
         None => http::StatusCode::NOT_FOUND.into_response(),
     }
 }

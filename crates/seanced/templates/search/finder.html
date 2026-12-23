@@ -1,7 +1,7 @@
-<form{{ crate::web::page::search::Search::at().form() }} class="grid gap-2">
+<form{{ Search::at().form() }} class="grid gap-2">
   {{
       kit::Combo::new(
-          kit::Input::text(crate::web::page::search::Search::Q)
+          kit::Input::text(Search::Q)
               .value(q)
               .label("Artist and album")
               .placeholder("Artist album")
@@ -12,7 +12,7 @@
       )
   }}
   {{
-      kit::Check::new(crate::web::page::search::Search::LOSSLESS, "lossless")
+      kit::Check::new(Search::LOSSLESS, "lossless")
           .value("true")
           .checked(lossless)
           .class("justify-self-end")

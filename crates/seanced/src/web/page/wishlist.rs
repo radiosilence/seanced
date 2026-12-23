@@ -3,16 +3,16 @@
 
 use askamastar::{Address as _, Changes, Page, get, post, view};
 use axum::extract::State;
-use axum::response::{Redirect, Response, Result};
+use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 use uuid::Uuid;
 
 use super::Tab;
 use crate::App;
-use crate::live::Topic;
+use crate::live::{self, Topic};
 use crate::social::Wish;
-use crate::web::layout::{Frame, changes};
-use crate::web::{UiState, failed};
+use crate::web::layout::Frame;
+use crate::web::{Refused, UiState, filled};
 
 #[get("/wishlist")]
 pub(in crate::web) struct Wishlist;
@@ -35,7 +35,7 @@ pub(in crate::web) struct Remove {
 #[view("wishlist/page.html")]
 pub(in crate::web) struct WishlistView {
     frame: Frame,
-    wishes: Wishes,
+    wishes: anyhow::Result<Wishes>,
 }
 
 impl Page for Wishlist {
@@ -44,13 +44,13 @@ impl Page for Wishlist {
 
     async fn load(&self, s: &State<UiState>) -> Result<WishlistView> {
         Ok(WishlistView {
-            frame: Frame::of(&s.app, Tab::Wishlist).await,
+            frame: Frame::of(&s.app, Tab::Wishlist).await?,
             wishes: Wishes::of(&s.app).await,
         })
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[Topic::Social, Topic::Jobs]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Account, Topic::Wishes, Topic::Jobs])
     }
 }
 
@@ -62,47 +62,27 @@ struct Row {
 
 struct Wishes {
     rows: Vec<Row>,
-    error: Option<String>,
     /// The wish searched next, by its id, and when (ms since the epoch).
     next: Option<(Uuid, i64)>,
 }
 
 impl Wishes {
-    async fn of(app: &App) -> Self {
-        let wishes = match app.social.wishes().await {
-            Ok(w) => w,
-            Err(e) => {
-                return Self {
-                    rows: Vec::new(),
-                    error: Some(format!("{e:#}")),
-                    next: None,
-                };
-            }
+    async fn of(app: &App) -> anyhow::Result<Self> {
+        let social = &app.social;
+        let (wishes, granted) = tokio::try_join!(social.wishes(), social.granted())?;
+        let row = |wish: Wish| Row {
+            job: wish.job_id.and_then(|id| granted.get(&id).cloned()),
+            wish,
         };
-        let mut rows = Vec::with_capacity(wishes.len());
-        for wish in wishes {
-            let job = match wish.job_id {
-                Some(id) => crate::db::job(&app.db, id)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|j| (j.title, j.status)),
-                None => None,
-            };
-            rows.push(Row { wish, job });
-        }
+        let rows: Vec<_> = wishes.into_iter().map(row).collect();
         // The wish the loop picks: unfilled, least recently searched.
         let next = rows
             .iter()
             .filter(|r| r.wish.job_id.is_none())
             .min_by_key(|r| r.wish.searched_at)
-            .zip(app.social.next_wish())
+            .zip(social.next_wish())
             .map(|(r, at)| (r.wish.id, at.timestamp_millis()));
-        Self {
-            rows,
-            error: None,
-            next,
-        }
+        Ok(Self { rows, next })
     }
     fn searched(&self, w: &Wish) -> Option<kit::Time<'static>> {
         w.searched_at.map(crate::web::ago)
@@ -120,23 +100,16 @@ impl Wishes {
 pub(in crate::web) async fn add(
     State(s): State<UiState>,
     Add { q, lossless, grab }: Add,
-) -> Result<Redirect, Response> {
-    let q = q.trim();
-    if q.is_empty() {
-        return Err(failed(&anyhow::anyhow!("Say what to look for.")));
-    }
-    match s.app.social.add_wish(q, lossless, grab).await {
-        Ok(_) => Ok(Wishlist::at().redirect()),
-        Err(e) => Err(failed(&e)),
-    }
+) -> Result<Redirect, Refused> {
+    let q = filled(&q, "Say what to look for.")?;
+    s.app.social.add_wish(q, lossless, grab).await?;
+    Ok(Wishlist::at().redirect())
 }
 
 pub(in crate::web) async fn remove(
     State(s): State<UiState>,
     Remove { id }: Remove,
-) -> Result<Redirect, Response> {
-    match s.app.social.remove_wish(id).await {
-        Ok(()) => Ok(Wishlist::at().redirect()),
-        Err(e) => Err(failed(&e)),
-    }
+) -> Result<Redirect, Refused> {
+    s.app.social.remove_wish(id).await?;
+    Ok(Wishlist::at().redirect())
 }

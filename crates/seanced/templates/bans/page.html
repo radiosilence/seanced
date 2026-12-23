@@ -1,8 +1,8 @@
 {% extends "frame.html" %}
 {% block main %}
 <div class="grid min-w-0 gap-3 *:min-w-0">
-  {#- Banning asks first, once the name is filled; the question's yes posts the form. -#}
-  <form id="ban" class="flex flex-wrap items-center gap-2">
+  {#- Banning asks first, once the name is filled; the question's yes posts the form, and empties it once that is done. -#}
+  <form id="ban" class="flex flex-wrap items-center gap-2" data-on:kit-confirmed="$_banuser = ''">
     {{
         kit::Input::text(Ban::USERNAME)
             .label("Username to ban")
@@ -16,7 +16,7 @@
     {{
         kit::Button::primary("Ban")
             .class("flex-auto")
-            .post(Ban::at().to_string())
+            .post(Ban::at())
             .sends("ban")
             .confirm("Ban this user?", "Ban")
             .detail("They will get nothing more from you.")
@@ -36,7 +36,7 @@
     {{ kit::Button::bordered("Ban matching names").submit() }}
   </form>
   <div id="bans">
-    {% match list.error %}{% when Some with (e) %}{{ kit::Notice::bad(e) }}{% when None %}
+    {% match list %}{% when Err(e) %}{{ kit::Notice::bad("{:#}"|format(e)) }}{% when Ok(list) %}
         <p class="text-meta text-muted">A banned user gets no uploads, browsing or search results from you.</p>
         {% if list.bans.is_empty() %}{{ kit::Empty::new("Nobody is banned.") }}{% endif %}
         <ul class="rows">

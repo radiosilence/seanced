@@ -1,0 +1,17 @@
+{% match shows %}
+  {% when Shows::Wait %}<span id="wait-{{ fetch.job }}">{% if let Some(w) = self.wait() %} · {{ w }}{% endif %}</span>
+  {% when Shows::Total %}{{ self.transfer() }}
+  {% when Shows::Files %}
+    <ul id="arriving-{{ fetch.job }}" class="mt-1 grid gap-1 text-meta">
+      {% for f in files %}
+        <li class="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <span
+            class="min-w-0 flex-[1_1_60%] wrap-anywhere{% if f.state == "completed" %} text-muted{% endif %}"
+          >{{ f.name }}</span>
+          {#- A transferring file's error is from the attempt before; it explains a retry only while that stands still. -#}
+          {% if f.state != "transferring" || (f.error.is_some() && f.bytes_per_sec == 0) %}<span class="{% if f.error.is_some() %}text-bad{% else %}text-muted{% endif %}">{{ self.file_progress(f) }}{% match f.place %}{% when Some with (p) %} · place {{ p }} in the queue{% when None %}{% endmatch %}</span>{% endif %}
+          {% if f.state == "transferring" %}{{ self.file_transfer(f, loop.index0) }}{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+{% endmatch %}

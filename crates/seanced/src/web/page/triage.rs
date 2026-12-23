@@ -8,9 +8,9 @@ use koan_kit_web as kit;
 
 use super::Tab;
 use crate::jobs::views::TriageCause;
-use crate::live::Topic;
+use crate::live::{self, Topic};
 use crate::web::UiState;
-use crate::web::layout::{Frame, changes};
+use crate::web::layout::Frame;
 
 /// The newest events drawn for each cause; the count covers the rest.
 const EXAMPLES: usize = 20;
@@ -25,8 +25,7 @@ pub(in crate::web) struct Triage {
 pub(in crate::web) struct TriageView {
     frame: Frame,
     at: Triage,
-    causes: Vec<TriageCause>,
-    error: Option<String>,
+    causes: anyhow::Result<Vec<TriageCause>>,
 }
 
 impl TriageView {
@@ -46,20 +45,15 @@ impl Page for Triage {
     type View = TriageView;
 
     async fn load(&self, s: &State<UiState>) -> Result<TriageView> {
-        let (causes, error) = match crate::jobs::views::triage(&s.app, self.days, EXAMPLES).await {
-            Ok(causes) => (causes, None),
-            Err(e) => (Vec::new(), Some(e.to_string())),
-        };
         Ok(TriageView {
-            frame: Frame::of(&s.app, Tab::Triage).await,
+            frame: Frame::of(&s.app, Tab::Triage).await?,
             at: self.clone(),
-            causes,
-            error,
+            causes: crate::jobs::views::triage(&s.app, self.days, EXAMPLES).await,
         })
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[Topic::Jobs]))
+    fn changes(&self, _: &State<UiState>) -> Changes {
+        live::follow([Topic::Outcomes])
     }
 }
 

@@ -2,17 +2,12 @@
     filter kit::wrap(
         kit::Sheet::new("download-confirm", "Download these files?")
             .close("Cancel")
-            .datastar("on:submit", "el.close()"),
+            .action(kit::Button::primary("Download").post(action).sends("download-confirmed")),
     )
 %}
   <p>{{ count }} files, about {{ size }} GB in total.</p>
-  {%
-      let download = kit::Form::post(action.to_string())
-          .datastar("init", "el.closest('dialog').showModal()")
-  %}
-  <form {{ download.attrs() }}>
+  <form id="download-confirmed" data-init="el.closest('dialog').showModal()">
     {% for (name, value) in fields %}{{ kit::Input::hidden(*name, value) }}{% endfor %}
     {{ kit::Input::hidden("confirmed", confirmation) }}
-    {{ download.submit(kit::Button::primary("Download")) }}
   </form>
 {% endfilter %}

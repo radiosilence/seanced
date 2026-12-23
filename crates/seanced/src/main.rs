@@ -27,6 +27,7 @@ mod web;
 use std::sync::Arc;
 
 use anyhow::Context;
+use askamastar::RouterExt as _;
 use axum::Router;
 use axum::routing::{get, post};
 
@@ -172,7 +173,9 @@ async fn main() -> anyhow::Result<()> {
         library: library.clone(),
         activity,
     });
-    tokio::spawn(async move { library.follow().await });
+    let following = library.clone();
+    tokio::spawn(async move { following.follow().await });
+    live::engine::follow(app.session.clone());
     jobs.spawn();
     social.spawn();
     uploads_log::spawn(app.clone());
@@ -188,18 +191,19 @@ async fn main() -> anyhow::Result<()> {
     let metrics = metrics_router(app.clone());
     let ui_listener = tokio::net::TcpListener::bind(&cfg.ui_addr).await?;
     tracing::info!(addr = %cfg.ui_addr, "web UI");
-    let ui = web::router(app.clone());
     // On a stop signal no new import starts, but the listeners keep serving
-    // until the one in progress has finished: the UI and MCP stay up through
-    // a drain that can take minutes, rather than going dark for it.
+    // until the one in progress has finished, and the changes to the library
+    // asked for over MCP or GraphQL: the UI and MCP stay up through a drain
+    // that can take minutes, rather than going dark for it.
     let (stopped, _) = tokio::sync::watch::channel(false);
     let stop = stopped.clone();
     let activity = app.activity.clone();
     tokio::spawn(async move {
         shutdown().await;
-        tracing::info!("stopping; waiting for any import in progress");
+        tracing::info!("stopping; waiting for any import or library write in progress");
         activity.close().await;
         jobs.drain().await;
+        library.drain().await;
         let _ = stop.send(true);
     });
     let when_drained = || {
@@ -208,23 +212,35 @@ async fn main() -> anyhow::Result<()> {
             let _ = rx.wait_for(|done| *done).await;
         }
     };
-    tokio::try_join!(
-        async {
-            axum::serve(internal_listener, internal)
-                .with_graceful_shutdown(when_drained())
-                .await
-        },
-        async {
-            axum::serve(ui_listener, ui)
-                .with_graceful_shutdown(when_drained())
-                .await
-        },
-        async {
-            axum::serve(metrics_listener, metrics)
-                .with_graceful_shutdown(when_drained())
-                .await
-        },
-    )?;
+    let ui = web::router(app.clone()).open_until(when_drained());
+    let serving = async {
+        tokio::try_join!(
+            async {
+                axum::serve(internal_listener, internal)
+                    .with_graceful_shutdown(when_drained())
+                    .await
+            },
+            async {
+                axum::serve(ui_listener, ui)
+                    .with_graceful_shutdown(when_drained())
+                    .await
+            },
+            async {
+                axum::serve(metrics_listener, metrics)
+                    .with_graceful_shutdown(when_drained())
+                    .await
+            },
+        )
+    };
+    // Whoever has sent half a request, or holds a stream open, is not waited for longer.
+    let waited = async {
+        when_drained().await;
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    };
+    tokio::select! {
+        served = serving => drop(served?),
+        () = waited => {}
+    }
     Ok(())
 }
 

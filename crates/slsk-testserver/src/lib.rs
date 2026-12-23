@@ -1,8 +1,8 @@
 //! A Soulseek server small enough to run inside a test.
 //!
 //! It does what clients need from the server to find and reach each other —
-//! login, addresses, indirect connection relay, search fan-out, private
-//! messages — and nothing else: no rooms, no distributed network, no stats.
+//! login, addresses, who is online, indirect connection relay, search fan-out,
+//! private messages — and nothing else: no rooms, no distributed network, no stats.
 //! Peers still talk to each other directly, so a test exercises the real
 //! peer protocol end to end.
 
@@ -30,6 +30,7 @@ struct State {
     online: HashMap<String, User>,
     passwords: HashMap<String, String>,
     next: u64,
+    statuses: usize,
 }
 
 pub struct TestServer {
@@ -65,6 +66,11 @@ impl TestServer {
             .online
             .get(name)
             .is_some_and(|user| user.port != 0)
+    }
+
+    /// How many times clients have asked whether somebody is online.
+    pub fn statuses(&self) -> usize {
+        self.state.lock().unwrap().statuses
     }
 
     /// `host:port`, as a client's server setting wants it.
@@ -184,6 +190,18 @@ fn handle(
                 None => mock::peer_address(&username, Ipv4Addr::UNSPECIFIED, 0),
             };
             let _ = tx.send(reply);
+        }
+        7 => {
+            let username = r.string()?;
+            s.statuses += 1;
+            let status = if s.online.contains_key(&username) {
+                2
+            } else {
+                0
+            };
+            let _ = tx.send(frame(7, |w| {
+                w.str(&username).u32(status).bool(false);
+            }));
         }
         18 => {
             let token = r.u32()?;

@@ -17,6 +17,7 @@ use sift::manage::{self, Plan};
 use tokio::sync::Mutex;
 
 use crate::art::{self, AlbumArt, ArtRemoved, ArtSet, CoverFile, FileArt, Image, Picture, Target};
+use crate::live::{self, Topic};
 
 pub struct Library {
     /// Answer queries, from the index as last refreshed. Connections of
@@ -28,6 +29,8 @@ pub struct Library {
     next_reader: AtomicU64,
     /// Scans the files, and makes every change to them.
     writer: Mutex<sift::library::Library>,
+    /// The writes in tasks of their own; see [`Library::detached`].
+    writes: tokio_util::task::TaskTracker,
     /// Wakes the refresh loop.
     stale: tokio::sync::Notify,
     /// The folders it is to read again: the root for the whole library.
@@ -44,6 +47,8 @@ pub struct Library {
     /// than wait seconds while the next is worked out.
     last_overview: parking_lot::Mutex<Option<Arc<Overview>>>,
     overviews: AtomicU64,
+    /// How many [`Quiet`]s are held.
+    quiet: AtomicU64,
     /// Every album, and the generation it was read at. Reading and grouping
     /// every track takes about half a second on a few thousand albums, so
     /// listings filter and sort this in memory instead.
@@ -53,6 +58,16 @@ pub struct Library {
     tagger: std::sync::Arc<sift::Importer>,
     /// Fetches album art from a URL.
     http: reqwest::Client,
+}
+
+/// See [`Library::quiet`].
+pub(crate) struct Quiet<'a>(&'a Library);
+
+impl Drop for Quiet<'_> {
+    fn drop(&mut self) {
+        self.0.quiet.fetch_sub(1, Ordering::SeqCst);
+        self.0.tell();
+    }
 }
 
 #[derive(SimpleObject, Clone)]
@@ -239,6 +254,23 @@ impl HeldCopy {
                 .collect(),
         })
     }
+}
+
+/// Albums held more than once, and which copy to keep. sift takes any two that
+/// have as many tracks as each other for copies if their tags name neither the
+/// album nor a track (radiosilence/sift#158), so those are left out.
+fn copies<'a>(cfg: &sift::Config, albums: &'a [Album]) -> Vec<manage::Duplicate<'a>> {
+    let is_named = |album: &Album| {
+        let first = album.items.first().map(|item| &item.track);
+        let of_album = first.into_iter().flat_map(|t| [&t.mb_album_id, &t.album]);
+        let of_tracks = album.items.iter().map(|item| &item.track.title);
+        let mut names = of_album.chain(of_tracks).flatten();
+        names.any(|name| !name.trim().is_empty())
+    };
+    let mut copies = manage::duplicates(cfg, albums);
+    // Copies agree in these, or in the album's title.
+    copies.retain(|copy| is_named(copy.keep));
+    copies
 }
 
 /// The albums held in more than one format: a lossy copy left behind by a
@@ -586,12 +618,14 @@ impl Library {
                 .map(|_| Ok(Mutex::new(sift::library::Library::open(index)?)))
                 .collect::<anyhow::Result<_>>()?,
             next_reader: AtomicU64::new(0),
+            writes: Default::default(),
             stale: tokio::sync::Notify::new(),
             stale_dirs: Default::default(),
             generation: AtomicU64::new(0),
             overview: Mutex::new(None),
             last_overview: parking_lot::Mutex::new(None),
             overviews: AtomicU64::new(0),
+            quiet: AtomicU64::new(0),
             all: Mutex::new(None),
             cfg: tagger.cfg.clone(),
             bin,
@@ -602,6 +636,11 @@ impl Library {
 
     pub fn root(&self) -> &Path {
         &self.cfg.directory
+    }
+
+    /// The same as the paths of albums are written, which begin with it.
+    pub fn root_text(&self) -> String {
+        self.root().to_string_lossy().into_owned()
     }
 
     /// Where spare and replaced copies go.
@@ -709,7 +748,22 @@ impl Library {
 
     fn bump(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
-        crate::live::changed(crate::live::Topic::Library);
+        self.tell();
+    }
+
+    /// Has the pages showing the library load it again.
+    fn tell(&self) {
+        if self.quiet.load(Ordering::SeqCst) == 0 {
+            live::changed([Topic::Library]);
+        }
+    }
+
+    /// Has the pages told of the library once, when this is dropped, however
+    /// often it changes until then: a run changes it with every album, and
+    /// they show it as the run found it.
+    pub(crate) fn quiet(&self) -> Quiet<'_> {
+        self.quiet.fetch_add(1, Ordering::SeqCst);
+        Quiet(self)
     }
 
     /// How many times the index has changed, and the overview been worked out.
@@ -743,7 +797,7 @@ impl Library {
         *cached = Some((generation, overview.clone()));
         *self.last_overview.lock() = Some(overview.clone());
         self.overviews.fetch_add(1, Ordering::SeqCst);
-        crate::live::changed(crate::live::Topic::Library);
+        self.tell();
         Ok(overview)
     }
 
@@ -761,7 +815,7 @@ impl Library {
     }
 
     fn duplicates_of(&self, albums: &[Album]) -> Vec<DuplicateSet> {
-        manage::duplicates(&self.cfg, albums)
+        copies(&self.cfg, albums)
             .into_iter()
             .map(|d| DuplicateSet {
                 keep: LibraryAlbum::from(d.keep),
@@ -864,7 +918,7 @@ impl Library {
         T: Send + 'static,
     {
         let write = write(self.clone());
-        let task = tokio::spawn(async move {
+        let task = self.writes.spawn(async move {
             let started = std::time::Instant::now();
             let outcome = write.await;
             match &outcome {
@@ -884,6 +938,13 @@ impl Library {
             tracing::error!(write = what, error = %e, "library write stopped");
             Err(anyhow::anyhow!("{what} stopped: {e}"))
         })
+    }
+
+    /// Let the writes in progress finish. Nothing takes one up again that the
+    /// process stops halfway.
+    pub async fn drain(&self) {
+        self.writes.close();
+        self.writes.wait().await;
     }
 
     /// A reader: the first free, or when all are busy, the next in turn.
@@ -953,7 +1014,7 @@ impl Library {
         let mut index = self.write(&[]).await?;
         let albums = tokio::task::block_in_place(|| index.albums(&Query::parse(query)?))?;
         let mut out = Vec::new();
-        for d in manage::duplicates(&self.cfg, &albums) {
+        for d in copies(&self.cfg, &albums) {
             let mut spares = Vec::new();
             for (album, reason) in &d.others {
                 // One spare that cannot move (the bin holds that path) is
@@ -2374,6 +2435,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn albums_that_no_tag_names_are_not_copies() {
+        let held_twice = |artist, title| {
+            let albums = [
+                album("One", artist, title, 0),
+                album("Another", artist, title, 0),
+            ];
+            !copies(&sift::Config::default(), &albums).is_empty()
+        };
+        assert!(!held_twice(None, ""));
+        assert!(!held_twice(Some("Artist"), " "));
+        assert!(held_twice(None, "Album"));
+        assert!(held_twice(Some("Artist"), "Album"));
+    }
+
     fn order(albums: &[Album], terms: &[&str]) -> Vec<String> {
         let query = Query::parse(terms).unwrap();
         sorted(
@@ -2488,7 +2564,7 @@ mod tests {
         // Held so the write is under way, waiting on the index, when its
         // request goes away.
         let held = library.writer.lock().await;
-        let (done, outcome) = tokio::sync::oneshot::channel();
+        let (done, mut outcome) = tokio::sync::oneshot::channel();
         let request = library.detached("set album art", move |l| async move {
             let set = l
                 .set_art(
@@ -2512,7 +2588,9 @@ mod tests {
             "the write finished while the index was held"
         );
         drop(held);
-        outcome.await.unwrap().expect("the write failed");
+        // As the process does before it stops.
+        library.drain().await;
+        outcome.try_recv().unwrap().expect("the write failed");
 
         for f in &files {
             assert_eq!(

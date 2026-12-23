@@ -10,7 +10,7 @@ publish = false
 anyhow = "1.0.104"
 askama = "0.16"
 askama_datastar = "0.3"
-askamastar = "0.2.0"
+askamastar = "0.3.0"
 async-graphql = { version = "7", features = ["uuid", "chrono"] }
 async-stream = "0.3.6"
 axum = { version = "0.8", features = ["macros", "multipart"] }
@@ -27,7 +27,7 @@ http = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # The kōan web kit's components and the stylesheet they are drawn with; `mise run web:css` compiles the stylesheet from this
 # release's source.
-koan-kit-web = "0.25.1"
+koan-kit-web = "0.28.0"
 # Carries a WAV's or an ALAC's tags and art to the FLAC made from it; sift reads tags with the same version.
 lofty = "0.26.0"
 md-5 = "0.11.0"
@@ -37,7 +37,7 @@ png = "0.18.1"
 rand = "0.10.3"
 reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls", "stream"] }
 rmcp = { version = "3.10", features = ["server", "transport-io", "transport-streamable-http-server"] }
-rusqlite = { version = "0.43", features = ["bundled", "hooks", "uuid"] }
+rusqlite = { version = "0.43", features = ["bundled", "functions", "uuid"] }
 rustfft = "6.4.1"
 same-file = "1.0.6"
 schemars = "1"
@@ -50,8 +50,8 @@ symphonia = { version = "0.6.1", default-features = false, features = ["flac", "
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-stream = "0.1.19"
-brotli = "9.1.1"
-tower-http = { version = "0.7.1", features = ["trace", "compression-br", "compression-gzip", "compression-zstd"] }
+tokio-util = { version = "0.7.20", features = ["rt"] }
+tower-http = { version = "0.7.1", features = ["trace", "compression-br", "compression-gzip"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url = "2.5.8"
@@ -64,6 +64,9 @@ mimalloc = "0.1.52"
 libc = "0.2"
 
 [dev-dependencies]
+brotli = "9.1.1"
+rusqlite = { version = "0.43", features = ["trace"] }
 axum-extra = { version = "0.12.6", default-features = false, features = ["query"] }
 slsk-testserver = { path = "../slsk-testserver" }
 tokio = { version = "1.54.1", features = ["full", "test-util"] }
+tower = { version = "0.5", features = ["util"] }

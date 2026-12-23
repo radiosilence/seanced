@@ -16,7 +16,7 @@
   </form>
   <p class="text-meta text-muted">Searched in turn, one every few minutes, until something turns up. With grab on, the first good folder found becomes an album.</p>
   <div id="wishlist">
-    {% match wishes.error %}{% when Some with (e) %}{{ kit::Notice::bad(e).class("wrap-anywhere") }}{% when None %}
+    {% match wishes %}{% when Err(e) %}{{ kit::Notice::bad("{:#}"|format(e)) }}{% when Ok(wishes) %}
         {% if wishes.rows.is_empty() %}{{ kit::Empty::new("No wishes.").detail("Add one for something nobody is sharing yet.") }}{% endif %}
         <ul class="rows">
           {% for r in wishes.rows %}

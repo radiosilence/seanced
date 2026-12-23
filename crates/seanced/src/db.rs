@@ -18,7 +18,6 @@
 //! stored values, so timestamps are bound with [`ts`] and read with
 //! [`ts_from`].
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,39 +27,16 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod events;
+mod library_queue;
+mod search_tabs;
+mod uploads;
+
+pub use events::*;
+pub use library_queue::*;
 pub use rusqlite::Result;
-
-/// Completed uploads since a time.
-/// Completed uploads since ?1, and of those, since ?2: counts and bytes.
-pub(crate) const UPLOAD_TOTALS: &str = "SELECT COUNT(*), COALESCE(SUM(bytes), 0), \
-         COALESCE(SUM(finished_at >= ?2), 0), COALESCE(SUM(CASE WHEN finished_at >= ?2 THEN bytes END), 0) \
-         FROM uploads WHERE state = 'completed' AND finished_at >= ?1";
-
-/// The latest finished uploads.
-pub(crate) const RECENT_UPLOADS: &str = "SELECT username, filename, size, bytes, state, seconds, finished_at FROM uploads \
-         WHERE NOT EXISTS (SELECT 1 FROM json_each(?2) w \
-           WHERE instr(lower(username || ' ' || filename), w.value) = 0) \
-         ORDER BY finished_at DESC LIMIT ?1";
-
-/// Peers that stalled a download since a time.
-pub(crate) const STALLED_PEERS: &str = "SELECT DISTINCT coalesce(e.peer, j.source->>'username') FROM job_events e \
-         LEFT JOIN jobs j ON j.id = e.job_id \
-         WHERE e.cause = 'stalled_peer' AND e.at > ?1 \
-         AND coalesce(e.peer, j.source->>'username') IS NOT NULL";
-
-/// Events with a cause, newest first.
-pub(crate) const EVENTS_SINCE: &str = "SELECT job_id, title, at, version, outcome, cause, detail, peer FROM job_events \
-         WHERE cause IS NOT NULL AND at >= ?1 ORDER BY at DESC";
-
-/// One job's events, oldest first. `at` has millisecond resolution, so two
-/// outcomes recorded together (a fallback and the failure after it) are
-/// kept in the order they were written.
-pub(crate) const JOB_EVENTS: &str = "SELECT job_id, title, at, version, outcome, cause, detail, peer FROM job_events \
-         WHERE job_id = ?1 ORDER BY at, id";
-
-/// Each job's moves to another source, newest first.
-pub(crate) const LAST_MOVES: &str = "SELECT job_id, cause, peer FROM job_events \
-         WHERE job_id IN (SELECT unhex(value) FROM json_each(?1)) AND outcome = 'fallback' ORDER BY job_id, at DESC";
+pub use search_tabs::*;
+pub use uploads::*;
 
 /// One file's state, before it changes.
 pub(crate) const FILE_STATE: &str =
@@ -87,6 +63,7 @@ const JOB_OF_SOURCE: &str = "SELECT * FROM jobs \
        AND (status IN ('downloading', 'importing', 'waiting', 'review', 'suspect') \
             OR (?5 AND status = 'imported' AND updated_at > ?3)) \
      ORDER BY created_at DESC LIMIT 1";
+pub(crate) const JOB: &str = "SELECT * FROM jobs WHERE id = ?1";
 pub(crate) const JOBS: &str = "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?1";
 pub(crate) const JOBS_OF_STATUS: &str =
     "SELECT * FROM jobs WHERE status = ?1 ORDER BY created_at DESC LIMIT ?2";
@@ -150,6 +127,41 @@ pub struct Db(Arc<Pool>);
 struct Pool {
     path: PathBuf,
     idle: parking_lot::Mutex<Vec<Connection>>,
+    #[cfg(all(test, unix))]
+    asked: Arc<parking_lot::Mutex<Vec<Asked>>>,
+}
+
+/// A statement as it was run, for tests of what something costs.
+#[cfg(all(test, unix))]
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    pub sql: String,
+    /// The same with its values in it.
+    pub with: String,
+}
+
+impl Pool {
+    /// Has `conn` tell of what it writes and, in a test, keep what it is asked.
+    fn watch(&self, conn: &mut Connection) -> Result<()> {
+        #[cfg(all(test, unix))]
+        {
+            use rusqlite::trace::{TraceEvent, TraceEventCodes};
+            let asked = self.asked.clone();
+            let keep = move |event: TraceEvent<'_>| {
+                // A trigger's own statements are told of as comments.
+                if let TraceEvent::Stmt(statement, text) = event
+                    && !text.starts_with("--")
+                {
+                    asked.lock().push(Asked {
+                        sql: statement.sql().into_owned(),
+                        with: statement.expanded_sql().unwrap_or_default(),
+                    });
+                }
+            };
+            conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(keep))?;
+        }
+        crate::live::note_writes(conn)
+    }
 }
 
 impl Db {
@@ -159,14 +171,19 @@ impl Db {
         let path = path.to_path_buf();
         let db = tokio::task::spawn_blocking(move || -> anyhow::Result<Self> {
             let mut conn = Connection::open(&path)?;
-            configure(&mut conn)?;
+            configure(&conn)?;
             conn.pragma_update(None, "journal_mode", "WAL")?;
             migrate(&mut conn)?;
             optimize(&conn);
-            Ok(Self(Arc::new(Pool {
+            let pool = Pool {
                 path,
-                idle: parking_lot::Mutex::new(vec![conn]),
-            })))
+                idle: Default::default(),
+                #[cfg(all(test, unix))]
+                asked: Default::default(),
+            };
+            pool.watch(&mut conn)?;
+            pool.idle.lock().push(conn);
+            Ok(Self(Arc::new(pool)))
         })
         .await??;
         Ok(db)
@@ -178,6 +195,12 @@ impl Db {
     pub async fn memory() -> Self {
         let path = std::env::temp_dir().join(format!("slsk-test-{}.db", Uuid::new_v4()));
         Self::open(&path).await.expect("test database")
+    }
+
+    /// What has been asked since this was last called.
+    #[cfg(all(test, unix))]
+    pub fn asked(&self) -> Vec<Asked> {
+        std::mem::take(&mut self.0.asked.lock())
     }
 
     /// Run `f` on a pooled connection, on the blocking pool.
@@ -192,7 +215,8 @@ impl Db {
                 Some(c) => c,
                 None => {
                     let mut c = Connection::open(&pool.path)?;
-                    configure(&mut c)?;
+                    configure(&c)?;
+                    pool.watch(&mut c)?;
                     c
                 }
             };
@@ -226,16 +250,8 @@ impl Db {
 
 /// Settings every connection needs; WAL is a property of the file and is set
 /// once, at open.
-fn configure(conn: &mut Connection) -> Result<()> {
+fn configure(conn: &Connection) -> Result<()> {
     conn.busy_timeout(Duration::from_secs(5))?;
-    // Every write tells the live pages, whichever code made it, once the
-    // call that made it has finished (`Db::run`). A write rolled back still
-    // wakes them; they redraw, find nothing changed and send nothing.
-    conn.update_hook(Some(|_, _: &str, table: &str, _| {
-        if let Some(topic) = crate::live::of_table(table) {
-            crate::live::note(topic);
-        }
-    }))?;
     conn.execute_batch(
         "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;",
     )
@@ -512,7 +528,7 @@ impl Job {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct JobFile {
     pub job_id: Uuid,
     pub peer: String,
@@ -538,7 +554,6 @@ impl JobFile {
 }
 
 fn insert_files(c: &Connection, files: &[JobFile]) -> Result<()> {
-    crate::live::note(crate::live::Topic::Jobs);
     let mut s = c.prepare_cached(
         "INSERT INTO job_files (job_id, peer, remote, size, subdir) VALUES (?1, ?2, ?3, ?4, ?5)",
     )?;
@@ -590,7 +605,6 @@ pub async fn replace_files(
         if !moved {
             return Ok(false);
         }
-        crate::live::note(crate::live::Topic::Jobs);
         tx.execute("DELETE FROM job_files WHERE job_id = ?1", params![job])?;
         insert_files(&tx, &files)?;
         tx.commit()?;
@@ -658,7 +672,7 @@ pub async fn settled_jobs(db: &Db, limit: i64, words: &str) -> Result<Vec<Settle
 
 pub async fn job(db: &Db, id: Uuid) -> Result<Option<Job>> {
     db.run(move |c| {
-        c.prepare_cached("SELECT * FROM jobs WHERE id = ?1")?
+        c.prepare_cached(JOB)?
             .query_row(params![id], Job::from_row)
             .optional()
     })
@@ -806,7 +820,6 @@ pub async fn set_file_state(
     // completed. The transaction holds the write lock from its start, so
     // nothing changes the row between reading and updating it.
     db.run(move |c| {
-        crate::live::note(crate::live::Topic::Jobs);
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let prev: Option<(String, i64)> = tx
             .prepare_cached(FILE_STATE)?
@@ -852,7 +865,6 @@ pub async fn set_file_skipped(
 ) -> Result<()> {
     let (peer, remote) = (peer.to_string(), remote.to_vec());
     db.run(move |c| {
-        crate::live::note(crate::live::Topic::Jobs);
         c.execute(
             "UPDATE job_files SET state = ?4, error = NULL WHERE job_id = ?1 AND peer = ?2 AND remote = ?3",
             params![id, peer, remote, if skipped { "skipped" } else { "queued" }],
@@ -930,7 +942,6 @@ pub async fn set_ban(db: &Db, account: &str, username: &str, banned: bool) -> Re
     };
     let (account, username) = (account.to_string(), username.to_string());
     db.run(move |c| {
-        crate::live::note(crate::live::Topic::Social);
         c.execute(q, params![account, username])?;
         Ok(())
     })
@@ -955,410 +966,8 @@ pub async fn set_ban_pattern(db: &Db, account: &str, pattern: &str, banned: bool
         "DELETE FROM ban_patterns WHERE account = ?1 AND pattern = ?2"
     };
     let (account, pattern) = (account.to_string(), pattern.to_string());
-    db.run(move |c| {
-        crate::live::note(crate::live::Topic::Social);
-        Ok(c.execute(q, params![account, pattern])? > 0)
-    })
-    .await
-}
-
-/// A search open as a tab on the Search page.
-#[derive(Debug, Clone)]
-pub struct SearchTab {
-    pub id: Uuid,
-    pub query: String,
-    pub lossless: bool,
-    pub pinned: bool,
-    /// When it finished; none while it runs.
-    pub searched_at: Option<chrono::DateTime<chrono::Utc>>,
-    pub responses: i64,
-    /// Folders it found, of which the best are kept.
-    pub found: i64,
-    pub error: Option<String>,
-}
-
-impl SearchTab {
-    fn from_row(r: &rusqlite::Row<'_>) -> Result<Self> {
-        Ok(Self {
-            id: r.get("id")?,
-            query: r.get("query")?,
-            lossless: r.get("lossless")?,
-            pinned: r.get("pinned")?,
-            searched_at: r
-                .get::<_, Option<String>>("searched_at")?
-                .map(|t| ts_from(&t))
-                .transpose()?,
-            responses: r.get("responses")?,
-            found: r.get("found")?,
-            error: r.get("error")?,
-        })
-    }
-}
-
-const SEARCH_TAB: &str =
-    "SELECT id, query, lossless, pinned, searched_at, responses, found, error FROM search_tabs";
-
-/// Unpinned tabs kept; opening another closes the oldest past this.
-const UNPINNED_TABS: i64 = 100;
-
-/// Pinned first, then in the order they were opened.
-pub async fn search_tabs(db: &Db) -> Result<Vec<SearchTab>> {
-    db.run(|c| {
-        c.prepare_cached(&format!("{SEARCH_TAB} ORDER BY pinned DESC, opened_at"))?
-            .query_map([], SearchTab::from_row)?
-            .collect()
-    })
-    .await
-}
-
-pub async fn search_tab(db: &Db, id: Uuid) -> Result<Option<SearchTab>> {
-    db.run(move |c| {
-        c.prepare_cached(&format!("{SEARCH_TAB} WHERE id = ?1"))?
-            .query_row(params![id], SearchTab::from_row)
-            .optional()
-    })
-    .await
-}
-
-/// The tab already open for these words and filter.
-pub async fn find_search_tab(db: &Db, query: &str, lossless: bool) -> Result<Option<SearchTab>> {
-    let query = query.to_string();
-    db.run(move |c| {
-        c.prepare_cached(&format!(
-            "{SEARCH_TAB} WHERE lower(query) = lower(?1) AND lossless = ?2 ORDER BY opened_at LIMIT 1"
-        ))?
-        .query_row(params![query, lossless], SearchTab::from_row)
-        .optional()
-    })
-    .await
-}
-
-/// A library action from the web UI, waiting or part way through.
-#[derive(Debug, PartialEq)]
-pub struct LibraryQueued {
-    pub ticket: u64,
-    pub action: String,
-    pub paths: Vec<String>,
-    pub attached: HashMap<String, String>,
-    pub split: String,
-    /// The albums already finished, each with where it moved.
-    pub done: HashMap<String, Option<String>>,
-}
-
-/// Queue a library action; its ticket orders it after those before it.
-pub async fn queue_library_action(
-    db: &Db,
-    action: &str,
-    paths: &[String],
-    attached: &HashMap<String, String>,
-    split: &str,
-) -> Result<u64> {
-    let (action, paths, attached, split) = (
-        action.to_string(),
-        paths.to_vec(),
-        attached.clone(),
-        split.to_string(),
-    );
-    db.run(move |c| {
-        c.execute(
-            "INSERT INTO library_queue (action, paths, attached, split) VALUES (?1, ?2, ?3, ?4)",
-            params![action, Json(paths), Json(attached), split],
-        )?;
-        Ok(c.last_insert_rowid() as u64)
-    })
-    .await
-}
-
-/// A queued action's albums, after one before it moved some.
-pub type Requeued = (u64, Vec<String>, HashMap<String, String>);
-
-/// An action ended, finished or not, so it is not taken up again; the
-/// actions behind it are pointed at where it moved their albums. One
-/// transaction, so where the albums went is never lost between the two.
-pub async fn finish_library_action(db: &Db, ticket: u64, requeued: Vec<Requeued>) -> Result<()> {
-    db.run(move |c| {
-        let tx = c.transaction()?;
-        for (t, paths, attached) in requeued {
-            tx.execute(
-                "UPDATE library_queue SET paths = ?2, attached = ?3 WHERE ticket = ?1",
-                params![t as i64, Json(paths), Json(attached)],
-            )?;
-        }
-        // The action first: an album recorded after it is refused, and one
-        // recorded before it goes with the rest.
-        tx.execute(
-            "DELETE FROM library_queue WHERE ticket = ?1",
-            params![ticket as i64],
-        )?;
-        tx.execute(
-            "DELETE FROM library_queue_done WHERE ticket = ?1",
-            params![ticket as i64],
-        )?;
-        tx.commit()?;
-        Ok(())
-    })
-    .await
-}
-
-/// One album of a running action finished, and where it moved. Nothing is
-/// kept once the action has ended.
-pub async fn library_action_did(db: &Db, ticket: u64, path: &str, to: Option<&str>) -> Result<()> {
-    let (path, to) = (path.to_string(), to.map(str::to_string));
-    db.run(move |c| {
-        c.execute(
-            "INSERT OR REPLACE INTO library_queue_done (ticket, path, moved_to) \
-             SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM library_queue WHERE ticket = ?1)",
-            params![ticket as i64, path, to],
-        )?;
-        Ok(())
-    })
-    .await
-}
-
-/// The library actions not yet ended, in the order they run.
-pub async fn library_queue(db: &Db) -> Result<Vec<LibraryQueued>> {
-    db.run(|c| {
-        let mut queued: Vec<LibraryQueued> = c
-            .prepare(
-                "SELECT ticket, action, paths, attached, split FROM library_queue ORDER BY ticket",
-            )?
-            .query_map([], |r| {
-                Ok(LibraryQueued {
-                    ticket: r.get::<_, i64>(0)? as u64,
-                    action: r.get(1)?,
-                    paths: r.get::<_, Json<Vec<String>>>(2)?.0,
-                    attached: r.get::<_, Json<HashMap<String, String>>>(3)?.0,
-                    split: r.get(4)?,
-                    done: HashMap::new(),
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        let mut done = c.prepare("SELECT ticket, path, moved_to FROM library_queue_done")?;
-        let rows = done.query_map([], |r| {
-            Ok((
-                r.get::<_, i64>(0)? as u64,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<String>>(2)?,
-            ))
-        })?;
-        for row in rows {
-            let (ticket, path, to) = row?;
-            if let Some(q) = queued.iter_mut().find(|q| q.ticket == ticket) {
-                q.done.insert(path, to);
-            }
-        }
-        Ok(queued)
-    })
-    .await
-}
-
-/// A new tab, running; the oldest unpinned tabs past the limit are closed.
-pub async fn open_search_tab(db: &Db, query: &str, lossless: bool) -> Result<Uuid> {
-    let query = query.to_string();
-    let id = Uuid::new_v4();
-    db.run(move |c| {
-        c.execute(
-            "INSERT INTO search_tabs (id, query, lossless, opened_at) VALUES (?1, ?2, ?3, ?4)",
-            params![id, query, lossless, ts(&chrono::Utc::now())],
-        )?;
-        c.execute(
-            "DELETE FROM search_tabs WHERE id IN (SELECT id FROM search_tabs WHERE NOT pinned \
-             ORDER BY opened_at DESC LIMIT -1 OFFSET ?1)",
-            params![UNPINNED_TABS],
-        )?;
-        Ok(id)
-    })
-    .await
-}
-
-/// The best folders a finished tab kept.
-pub async fn search_tab_folders(db: &Db, id: Uuid) -> Result<Vec<crate::folders::Folder>> {
-    db.run(move |c| {
-        let folders: Option<Json<Vec<crate::folders::Folder>>> = c
-            .query_row(
-                "SELECT folders FROM search_tabs WHERE id = ?1",
-                params![id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .flatten();
-        Ok(folders.map(|f| f.0).unwrap_or_default())
-    })
-    .await
-}
-
-/// Forget what the tab found, as it searches again.
-pub async fn rerun_search_tab(db: &Db, id: Uuid) -> Result<()> {
-    db.run(move |c| {
-        c.execute(
-            "UPDATE search_tabs SET searched_at = NULL, responses = 0, found = 0, folders = NULL, \
-             error = NULL WHERE id = ?1",
-            params![id],
-        )?;
-        Ok(())
-    })
-    .await
-}
-
-/// What the tab's search found, or why it could not run.
-pub async fn finish_search_tab(
-    db: &Db,
-    id: Uuid,
-    responses: usize,
-    found: usize,
-    folders: Vec<crate::folders::Folder>,
-    error: Option<String>,
-) -> Result<()> {
-    let now = ts(&chrono::Utc::now());
-    db.run(move |c| {
-        c.execute(
-            "UPDATE search_tabs SET searched_at = ?2, responses = ?3, found = ?4, folders = ?5, \
-             error = ?6 WHERE id = ?1",
-            params![
-                id,
-                now,
-                responses as i64,
-                found as i64,
-                Json(folders),
-                error
-            ],
-        )?;
-        Ok(())
-    })
-    .await
-}
-
-pub async fn pin_search_tab(db: &Db, id: Uuid, pinned: bool) -> Result<()> {
-    db.run(move |c| {
-        c.execute(
-            "UPDATE search_tabs SET pinned = ?2 WHERE id = ?1",
-            params![id, pinned],
-        )?;
-        Ok(())
-    })
-    .await
-}
-
-/// Close one tab, or with no `id` every unpinned one.
-pub async fn close_search_tabs(db: &Db, id: Option<Uuid>) -> Result<()> {
-    db.run(move |c| {
-        match id {
-            Some(id) => c.execute("DELETE FROM search_tabs WHERE id = ?1", params![id])?,
-            None => c.execute("DELETE FROM search_tabs WHERE NOT pinned", [])?,
-        };
-        Ok(())
-    })
-    .await
-}
-
-/// Append an outcome to the job's history, in `job_events`.
-pub async fn record_event(
-    db: &Db,
-    job_id: Uuid,
-    title: &str,
-    peer: Option<&str>,
-    outcome: &str,
-    cause: Option<&str>,
-    detail: Option<&str>,
-) -> Result<()> {
-    let (title, peer, outcome, cause, detail) = (
-        title.to_string(),
-        peer.map(str::to_string),
-        outcome.to_string(),
-        cause.map(str::to_string),
-        detail.map(str::to_string),
-    );
-    db.run(move |c| {
-        c.prepare_cached(
-            "INSERT INTO job_events (job_id, title, version, outcome, cause, detail, peer) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        )?
-        .execute(params![
-            job_id,
-            title,
-            crate::VERSION,
-            outcome,
-            cause,
-            detail,
-            peer
-        ])?;
-        Ok(())
-    })
-    .await
-}
-
-#[derive(Debug, Clone)]
-pub struct JobEvent {
-    pub job_id: Uuid,
-    pub title: String,
-    pub at: chrono::DateTime<chrono::Utc>,
-    pub version: String,
-    pub outcome: String,
-    pub cause: Option<String>,
-    pub detail: Option<String>,
-    /// The peer, or for a fetch from a URL its host, the job was using when
-    /// the outcome happened: for a fallback, the source it left.
-    pub peer: Option<String>,
-}
-
-impl JobEvent {
-    pub fn from_row(r: &rusqlite::Row<'_>) -> Result<Self> {
-        Ok(Self {
-            job_id: r.get("job_id")?,
-            title: r.get("title")?,
-            at: ts_from(&r.get::<_, String>("at")?)?,
-            version: r.get("version")?,
-            outcome: r.get("outcome")?,
-            cause: r.get("cause")?,
-            detail: r.get("detail")?,
-            peer: r.get("peer")?,
-        })
-    }
-}
-
-/// Everything recorded about one job. It outlives the job, so a removed
-/// job's history can still be read.
-pub async fn job_events(db: &Db, job_id: Uuid) -> Result<Vec<JobEvent>> {
-    db.run(move |c| {
-        c.prepare_cached(JOB_EVENTS)?
-            .query_map(params![job_id], JobEvent::from_row)?
-            .collect()
-    })
-    .await
-}
-
-/// Events with a cause since `since`, newest first.
-pub async fn events_since(db: &Db, since: chrono::DateTime<chrono::Utc>) -> Result<Vec<JobEvent>> {
-    let since = ts(&since);
-    db.run(move |c| {
-        c.prepare_cached(EVENTS_SINCE)?
-            .query_map(params![since], JobEvent::from_row)?
-            .collect()
-    })
-    .await
-}
-
-/// Every event ever recorded, by outcome and cause: monotonic, so it serves
-/// as a counter.
-pub async fn event_counts(db: &Db) -> Result<Vec<(String, Option<String>, i64)>> {
-    db.run(|c| {
-        c.prepare_cached("SELECT outcome, cause, count(*) FROM job_events GROUP BY 1, 2")?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-            .collect()
-    })
-    .await
-}
-
-/// Peers that stalled a download in the last day. Events from before the
-/// peer was recorded name it through their job's source.
-pub async fn stalled_peers(db: &Db) -> Result<Vec<String>> {
-    let since = ts(&(chrono::Utc::now() - chrono::Duration::days(1)));
-    db.run(move |c| {
-        c.prepare_cached(STALLED_PEERS)?
-            .query_map(params![since], |r| r.get(0))?
-            .collect()
-    })
-    .await
+    db.run(move |c| Ok(c.execute(q, params![account, pattern])? > 0))
+        .await
 }
 
 pub async fn set_imported(db: &Db, id: Uuid, path: &str) -> Result<()> {
@@ -1463,29 +1072,6 @@ pub async fn claim_import(
     .await
 }
 
-/// For each of `ids` that has moved to another source, why it last did and
-/// the peer it left.
-pub async fn last_moves(
-    db: &Db,
-    ids: &[Uuid],
-) -> Result<std::collections::HashMap<Uuid, (Option<String>, Option<String>)>> {
-    if ids.is_empty() {
-        return Ok(Default::default());
-    }
-    let ids = id_list(ids);
-    db.run(move |c| {
-        let mut out = std::collections::HashMap::new();
-        let mut stmt = c.prepare_cached(LAST_MOVES)?;
-        let rows = stmt.query_map([ids], |r| Ok((r.get::<_, Uuid>(0)?, r.get(1)?, r.get(2)?)))?;
-        for row in rows {
-            let (id, cause, peer) = row?;
-            out.entry(id).or_insert((cause, peer));
-        }
-        Ok(out)
-    })
-    .await
-}
-
 /// Put an `importing` job's import off until a metadata service is back:
 /// `waiting`, with `error` saying why. Refused, and `None`, once it has been
 /// put off `limit` times or when the job has moved on; otherwise the number
@@ -1515,7 +1101,7 @@ pub async fn defer_import(
     .await
 }
 
-const DUE_WAITING: &str = concat!(
+pub(crate) const DUE_WAITING: &str = concat!(
     "SELECT * FROM jobs WHERE status = 'waiting' AND retry_at <= ",
     now!()
 );
@@ -1573,116 +1159,6 @@ pub async fn set_as_is_blocker(db: &Db, id: Uuid, blocker: &str) -> Result<()> {
     .await
 }
 
-#[derive(Clone)]
-pub struct UploadRow {
-    pub username: String,
-    pub filename: String,
-    pub size: i64,
-    pub bytes: i64,
-    pub state: String,
-    pub seconds: Option<f64>,
-    pub finished_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl UploadRow {
-    pub fn from_row(r: &rusqlite::Row<'_>) -> Result<Self> {
-        Ok(Self {
-            username: r.get("username")?,
-            filename: r.get("filename")?,
-            size: r.get("size")?,
-            bytes: r.get("bytes")?,
-            state: r.get("state")?,
-            seconds: r.get("seconds")?,
-            finished_at: ts_from(&r.get::<_, String>("finished_at")?)?,
-        })
-    }
-}
-
-/// A finished upload, with how long it was seen sending when known.
-pub async fn record_upload(
-    db: &Db,
-    t: &slsk_engine::TransferView,
-    seconds: Option<f64>,
-) -> Result<()> {
-    let (username, filename, size, bytes, state, error) = (
-        t.username.clone(),
-        t.filename.to_string_lossy(),
-        t.size as i64,
-        t.bytes as i64,
-        t.state,
-        t.error.clone(),
-    );
-    db.run(move |c| {
-        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        tx.prepare_cached(
-            "INSERT INTO uploads (username, filename, size, bytes, state, error, seconds) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        )?
-        .execute(params![username, filename, size, bytes, state, error, seconds])?;
-        add_total(&tx, "uploaded_bytes", bytes)?;
-        add_total(&tx, &format!("uploads_{state}"), 1)?;
-        if state == "completed" {
-            tx.prepare_cached(concat!(
-                "INSERT INTO served_users (username, first_served, last_served, uploads, bytes) \
-                 VALUES (lower(?1), ",
-                now!(),
-                ", ",
-                now!(),
-                ", 1, ?2) \
-                 ON CONFLICT (username) DO UPDATE SET last_served = ",
-                now!(),
-                ", \
-                     uploads = served_users.uploads + 1, bytes = served_users.bytes + EXCLUDED.bytes"
-            ))?
-            .execute(params![username, bytes])?;
-        }
-        tx.commit()
-    })
-    .await
-}
-
-/// The newest `limit` uploads whose peer or file holds every one of `words`,
-/// ignoring ASCII case. A substring has no index, so a filter matching few
-/// uploads reads the whole history, which pruning keeps to weeks.
-pub async fn recent_uploads(db: &Db, limit: i64, words: &str) -> Result<Vec<UploadRow>> {
-    let words = filter_words(words);
-    db.run(move |c| {
-        c.prepare_cached(RECENT_UPLOADS)?
-            .query_map(params![limit, words], UploadRow::from_row)?
-            .collect()
-    })
-    .await
-}
-
-/// Completed uploads since `since`, and of those since `recent` (a later
-/// time): how many, and how many bytes, in one pass.
-pub async fn upload_totals(
-    db: &Db,
-    since: chrono::DateTime<chrono::Utc>,
-    recent: chrono::DateTime<chrono::Utc>,
-) -> Result<((i64, i64), (i64, i64))> {
-    let (since, recent) = (ts(&since), ts(&recent));
-    db.run(move |c| {
-        c.prepare_cached(UPLOAD_TOTALS)?
-            .query_row(params![since, recent], |r| {
-                Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?)))
-            })
-    })
-    .await
-}
-
-/// History older than `days` goes; it is for looking back weeks, not years.
-pub async fn prune_uploads(db: &Db, days: i32) -> Result<u64> {
-    let before = ts(&(chrono::Utc::now() - chrono::Duration::days(i64::from(days))));
-    db.run(move |c| {
-        Ok(c.execute(
-            "DELETE FROM uploads WHERE finished_at < ?1",
-            params![before],
-        )? as u64)
-    })
-    .await
-}
-
 /// Lifetime totals by name: `uploaded_bytes`, `downloaded_bytes`, and
 /// `uploads_<state>`.
 pub async fn totals(db: &Db) -> Result<Vec<(String, i64)>> {
@@ -1718,6 +1194,8 @@ pub async fn served_user_counts(db: &Db) -> Result<(i64, i64, i64)> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     /// Every query on a hot path is answered from an index. A full `SCAN`

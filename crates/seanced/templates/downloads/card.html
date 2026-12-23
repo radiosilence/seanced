@@ -10,41 +10,20 @@
 %}
   <div class="about">
     {% match self.asked() %}{% when Some with (q) %}asked for “{{ q }}” · {% when None %}{% endmatch %}{% match j.username %}{% when Some with (u) %}from <a class="wrap-anywhere" href="{{ crate::web::profile_href(u) }}">{{ u }}</a>{% when None %}{% match j.host %}{% when Some with (h) %}from {{ h }}{% when None %}{% endmatch %}{% endmatch %}
-    {% if j.status == "downloading" %}{% if let Some(w) = self.wait() %} · {{ w }}{% endif %}{% endif %}
-    {% if j.status == "importing" %} · {% match j.stage %}{% when Some with (st) %}{{ st }}{% if let Some(since) = j.stage_since %} for {{ kit::Time::millis(self.at(since)).elapsed() }}{% endif %}{% match j.stage_until %}{% when Some with (u) %}, retrying in {{ kit::Time::millis(self.at(u)).remaining() }}{% when None %}{% endmatch %}{% when None %}waiting its turn to be filed{% endmatch %}{% match j.musicbrainz_requests %}{% when Some with (n) %}{% if *n > 0 %} · {{ n }} MusicBrainz request{% if *n != 1 %}s{% endif %}{% match j.musicbrainz_remaining %}{% when Some with (r) %}, budget {{ r }} of {{ j.musicbrainz_limit.unwrap_or_default() }} left{% when None %}{% endmatch %}{% endif %}{% when None %}{% endmatch %}{% endif %}
+    {% if let Some(w) = wait %}{{ w }}{% endif %}
+    {% if let Some(i) = importing %}{{ i }}{% endif %}
     {% match j.retry_at %}{% when Some with (r) %} · trying again in {{ kit::Time::millis(self.at(r)).remaining() }}{% when None %}{% endmatch %}
     {% match j.moved_because %}{% when Some with (c) %} · moved from {% match j.moved_from %}{% when Some with (p) %}{{ p }}{% when None %}a peer{% endmatch %}: {{ self.cause(c) }}{% when None %}{% endmatch %}
     {% if !warn && j.alternates > 0 %} · {{ j.alternates }} other {% if j.alternates == 1 %}copy{% else %}copies{% endif %} to fall back on{% endif %}
     {% if let Some(href) = self.filed() %} · <a href="{{ href }}">in the library</a>{% endif %}
   </div>
-  {% if j.status == "downloading" %}{{ self.transfer() }}{% endif %}
+  {% if let Some(t) = transfer %}{{ t }}{% endif %}
   {% if j.status == "importing" %}{% if let Some(m) = self.stage() %}{{ m }}{% endif %}{% endif %}
-  {% if (full || !warn) && !j.files.is_empty() %}
-    {% if !full %}{{
-        kit::Button::quiet(self.files_label())
-            .class("mt-1.5 px-0")
-            .href(toggle)
-            .data("visit", "stay")
-            .attr("aria-expanded", open.to_string())
-    }}{% endif %}
-    {% if open %}
-      <ul class="mt-1 grid gap-1 text-meta">
-        {% for f in j.files %}
-          <li class="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <span
-              class="min-w-0 flex-[1_1_60%] wrap-anywhere{% if f.state == "completed" %} text-muted{% endif %}"
-            >{{ f.name }}</span>
-            {#- A transferring file's error is from the attempt before; it explains a retry only while that stands still. -#}
-            {% if f.state != "transferring" || (f.error.is_some() && f.bytes_per_sec == 0) %}<span class="{% if f.error.is_some() %}text-bad{% else %}text-muted{% endif %}">{{ self.file_progress(f) }}{% match f.place %}{% when Some with (p) %} · place {{ p }} in the queue{% when None %}{% endmatch %}</span>{% endif %}
-            {% if f.state == "transferring" %}{{ self.file_transfer(f, loop.index0) }}{% endif %}
-          </li>
-        {% endfor %}
-      </ul>
-    {% endif %}
-  {% endif %}
+  {% if let Some(toggle) = self.toggle() %}{{ toggle }}{% endif %}
+  {% if let Some(files) = files %}{{ files }}{% endif %}
   {% match self.ask() %}{% when Some with (a) %}<p class="mt-2 mb-0.5">{{ a }}</p>{% when None %}{% endmatch %}
-  {% match j.error %}{% when Some with (e) %}{% if j.status == "failed" %}{{ kit::Notice::bad(e).class("my-0.5 wrap-anywhere") }}{% else %}<p class="my-0.5 text-meta text-muted wrap-anywhere">{{ e }}</p>{% endif %}{% when None %}{% endmatch %}
-  {% if !j.analysis.is_empty() && (full || j.status == "suspect" || j.status == "review") %}
+  {% match j.error %}{% when Some with (e) %}{% if j.status == "failed" %}{{ kit::Notice::bad(e).class("my-0.5") }}{% else %}<p class="my-0.5 text-meta text-muted wrap-anywhere">{{ e }}</p>{% endif %}{% when None %}{% endmatch %}
+  {% if !j.analysis.is_empty() && (on.is_none() || j.status == "suspect" || j.status == "review") %}
     {% filter kit::wrap(kit::Disclosure::new("spectral analysis").class("mt-2").ignore_morph()) %}
     <ul class="mt-1.5 grid gap-1">
     {% for t in j.analysis %}
@@ -58,14 +37,14 @@
     </ul>
   {% endfilter %}
   {% endif %}
-  {% if warn && !full %}
+  {% if warn && on.is_some() %}
     {{ self.sources().closed() }}
   {% endif %}
   {% if j.status == "downloading" && j.username.is_some() %}
     {{ self.pick().closed() }}
   {% endif %}
   {% if j.status == "review" || j.status == "suspect" %}
-    {{ self.files().closed() }}
+    {{ self.tags().closed() }}
   {% endif %}
   {% if self.choosing() %}
     <ul class="mt-2 grid gap-1.5">
@@ -96,51 +75,25 @@
   {% match self.advice() %}{% when Some with (a) %}{% filter kit::wrap(kit::Notice::new("").class("mt-2.5")) %}<strong>suggested:</strong> {{ a.why }}{% endfilter %}{% when None %}{% endmatch %}
   {% match self.as_is_blocker_line() %}{% when Some with (b) %}{% if j.status == "review" %}<p class="my-0.5 text-meta text-muted">Import as-is won't work: {{ b }}</p>{% endif %}{% when None %}{% endmatch %}
   <div class="mt-2.5 flex flex-wrap items-center gap-2">
-    {% match self.advice() %}{% when Some with (a) %}{{ kit::Button::primary(a.label).busy_key(j.id.as_str()).post(self.take(a)) }}{% when None %}{% endmatch %}
-    {% if self.offer(Step::Approve) %}{{
-        kit::Button::bordered("Import anyway")
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Approve))
-    }}{% endif %}
-    {% if self.offer(Step::Next) %}{{
-        kit::Button::bordered("Try another copy")
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Next))
-    }}{% endif %}
-    {% if self.offer(Step::AsIs) %}{{ kit::Button::bordered("Import as-is").busy_key(j.id.as_str()).post(self.step(Step::AsIs)) }}{% endif %}
-    {% if self.offer(Step::Retry) %}{{ kit::Button::bordered("Retry").busy_key(j.id.as_str()).post(self.step(Step::Retry)) }}{% endif %}
-    {% if self.offer(Step::Finish) %}{{
-        kit::Button::bordered("Mark complete")
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Finish))
-            .attr("title", "Stop waiting for the files still to come and import what has arrived")
-    }}{% endif %}
-    {% if self.offer(Step::Cancel) %}{{ kit::Button::bordered("Cancel").busy_key(j.id.as_str()).post(self.step(Step::Cancel)) }}{% endif %}
+    {% if let Some(a) = self.advice() %}{{ self.press(kit::Button::primary(a.label), self.take(a)) }}{% endif %}
+    {% for step in self.steps() %}{{ step }}{% endfor %}
     <span class="flex-1 max-sm:hidden"></span>
     {% if self.offer(Step::Scam) %}{{
-        kit::Button::quiet("Scam")
-            .bad()
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Scam))
+        self.press(kit::Button::quiet("Scam").bad(), self.step(Step::Scam))
             .confirm("Mark this download as a scam?", "Mark as scam")
             .detail(
                 "Its peer is banned, everything downloaded from them is deleted, and each album is fetched from another peer.",
             )
             .attr("title", "The peer sent something other than what it listed")
     }}{% endif %}
-    {% if full %}{% if let Some(u) = j.username %}{{ crate::web::peer::ban_button(u, *banned) }}{% endif %}{% endif %}
-    {% if j.status == "review" %}{{ kit::Button::quiet("Match again").busy_key(j.id.as_str()).post(self.step(Step::Retry)) }}{% endif %}
+    {% if on.is_none() %}{% if let Some(u) = j.username %}{{ crate::web::peer::ban_button(u, *banned) }}{% endif %}{% endif %}
+    {% if j.status == "review" %}{{ self.press(kit::Button::quiet("Match again"), self.step(Step::Retry)) }}{% endif %}
     {% if j.status == "imported" %}{{
-        kit::Button::quiet("Clear")
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Remove))
+        self.press(kit::Button::quiet("Clear"), self.step(Step::Remove))
             .attr("title", "Forget this entry; the album stays in the library")
     }}
     {% else if j.status != "importing" %}{{
-        kit::Button::quiet("Remove")
-            .bad()
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Remove))
+        self.press(kit::Button::quiet("Remove").bad(), self.step(Step::Remove))
             .confirm("Remove this album and delete its downloaded files?", "Remove")
     }}{% endif %}
   </div>

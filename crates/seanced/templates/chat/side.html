@@ -1,17 +1,10 @@
 <div id="chat">
-  {% match error %}{% when Some with (e) %}{{ kit::Notice::bad(e).class("wrap-anywhere") }}{% when None %}
+  {% match error %}{% when Some with (e) %}{{ kit::Notice::bad(e) }}{% when None %}
       <h2 class="section-title">Rooms</h2>
       {% if rooms.is_empty() %}{{ kit::Empty::new("In no rooms.").compact() }}{% endif %}
       <ul class="rows">
         {% for r in rooms %}
-          <li>{{
-              kit::Link::new(
-                  r.0,
-                  crate::web::page::chat::Chat::with(crate::web::page::chat::Kind::Room, r.0)
-                      .to_string(),
-              )
-              .class("wrap-anywhere")
-          }}<span class="text-meta text-muted wrap-anywhere">{{ r.1 }} in the room</span></li>
+          <li>{{ kit::Link::new(r.0, Chat::with(Kind::Room, r.0)).class("wrap-anywhere") }}<span class="text-meta text-muted wrap-anywhere">{{ r.1 }} in the room</span></li>
         {% endfor %}
       </ul>
       <h2 class="section-title">Messages</h2>
@@ -36,17 +29,12 @@
           </li>
         {% endfor %}
       </ul>
-      <form{{ crate::web::page::chat::Chat::at().form() }}
+      <form{{ Chat::at().form() }}
         class="flex flex-wrap items-center gap-2"
       >
+        {{ kit::Input::hidden(Chat::KIND, Kind::Pm.word()) }}
         {{
-            kit::Input::hidden(
-                crate::web::page::chat::Chat::KIND,
-                crate::web::page::chat::Kind::Pm.word(),
-            )
-        }}
-        {{
-            kit::Input::text(crate::web::page::chat::Chat::NAME)
+            kit::Input::text(Chat::NAME)
                 .label("Who to message")
                 .placeholder("Username")
                 .autocomplete("off")
@@ -76,11 +64,11 @@
           </li>
         {% endfor %}
       </ul>
-      <form{{ crate::web::page::chat::AddBuddy::at().form() }}
+      <form{{ AddBuddy::at().form() }}
         class="flex flex-wrap items-center gap-2"
       >
         {{
-            kit::Input::text(crate::web::page::chat::AddBuddy::USERNAME)
+            kit::Input::text(AddBuddy::USERNAME)
                 .label("Who to add")
                 .placeholder("Username")
                 .autocomplete("off")
@@ -89,7 +77,7 @@
                 .class("min-w-0 flex-[1_1_160px]")
         }}
         {{
-            kit::Input::text(crate::web::page::chat::AddBuddy::NOTE)
+            kit::Input::text(AddBuddy::NOTE)
                 .label("Note")
                 .placeholder("Note")
                 .autocomplete("off")

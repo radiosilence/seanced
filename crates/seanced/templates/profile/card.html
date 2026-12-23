@@ -13,10 +13,7 @@
         {{ kit::Button::quiet("Message").href(crate::web::message_href(username)) }}
         {{ crate::web::page::chat::buddy_button(username, *buddy) }}
         {{ crate::web::peer::ban_button(username, *banned) }}
-        {{
-            kit::Button::quiet("Refresh")
-                .post(crate::web::page::profile::Refresh::at(username).to_string())
-        }}
+        {{ kit::Button::quiet("Refresh").post(Refresh::at(username)) }}
       {% endif %}
     </div>
     {% if !stats.is_empty() %}{{ self.pairs().class("mt-2.5") }}{% endif %}

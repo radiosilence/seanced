@@ -86,8 +86,12 @@ the file alone can catch a write half-done. Encryption at rest belongs to the
 disk the state directory is on.
 
 Stopping waits for an import in progress, since moving an album into the
-library is not atomic; the web UI and MCP stay up through the drain. Give the
-process time to stop (the Pulumi component allows ten minutes).
+library is not atomic, and for changes to the library asked for over MCP or
+GraphQL, which nothing takes up again; the web UI and MCP stay up through the
+drain. A run started on the Library page goes on after the restart. Pages left
+open are let go once it is over, and find the service again by themselves; any
+other request still under way then has five seconds. Give the process time to
+stop (the Pulumi component allows ten minutes).
 
 ## Monitoring and security
 

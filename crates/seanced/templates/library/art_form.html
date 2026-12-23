@@ -1,4 +1,4 @@
-{% let art = kit::Form::post("/library/art/preview").id("{}-art"|format(slot)) %}
+{% let art = kit::Form::post(ArtPreview::at()).id("{}-art"|format(slot)) %}
 <form {{ art.attrs() }} class="my-2.5 flex flex-col gap-2" enctype="multipart/form-data">
   {{ kit::Input::hidden("path", path) }}
   {{ kit::Input::hidden("slot", slot) }}
@@ -17,12 +17,6 @@
     {{ kit::Check::new("embed", "embedded in the files").value("1").checked(true) }}
     {{ kit::Check::new("file", "cover file").value("1") }}
     {{ art.submit(kit::Button::bordered("Preview")) }}
-    {{
-        kit::Button::quiet("Cancel")
-            .get(
-                crate::web::page::library::Dismiss::at(slot, crate::web::page::library::Part::Art)
-                    .to_string(),
-            )
-    }}
+    {{ kit::Button::quiet("Cancel").get(Dismiss::at(slot, Part::Art)) }}
   </div>
 </form>

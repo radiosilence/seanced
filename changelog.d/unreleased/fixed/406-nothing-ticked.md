@@ -1,0 +1,1 @@
+- **Unticking every file is answered in words.** Choosing the files of a download, or of a folder on a peer, with none ticked was refused as a "missing field". It now says to remove the job instead, or to tick the files to download.

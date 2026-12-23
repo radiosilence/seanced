@@ -25,10 +25,13 @@ goes through the same calls on `App`; none of them owns logic the others lack.
   library, and the web UI's library runs (`web::page::library::run`) apply
   library actions one at a time, saving each album as it finishes so a
   restart resumes them.
-- **Change notification** is `live`: a counter per kind of thing a page shows
-  (`Topic`), bumped by database writes to its tables and by the services when
-  in-memory state changes. The engine has its own signal for transfers and the
-  connection. Nothing polls.
+- **Change notification** is `live`: what changed is a `Topic`, as narrow as one
+  job, and a page is woken by those of what it shows. `live/topics.sql` says what
+  each database write is about, as triggers of the connection, so a write tells
+  of it whichever code makes it and whatever SQLite makes of it by itself; it is
+  announced once the call has ended. One task compares the engine with what it
+  was and tells of what differs. What else is in memory is announced where it is
+  changed. Nothing polls.
 - **MCP** is two tools, the GraphQL schema and a query, so an assistant drives
   the service through the same API as anything else.
 
@@ -41,7 +44,7 @@ the glue between them is [askama_datastar](https://github.com/radiosilence/askam
 
 ```
 crates/seanced/src/web.rs            the route table, shared state, assets, helpers
-crates/seanced/src/web/layout.rs     the document, title, status line and nav, and what wakes a page
+crates/seanced/src/web/layout.rs     the document, title, status line and nav
 crates/seanced/src/web/page.rs       the tabs
 crates/seanced/src/web/page/<tab>.rs one module per tab in the nav
 crates/seanced/src/web/peer.rs       what is asked of peers, and the Ban button every page naming one shows
@@ -53,7 +56,9 @@ crates/seanced/templates/<tab>/<fragment>.html     what it is made of, or reads 
 
 A tab's module and its templates carry the name the nav shows: Downloads is
 `page/downloads.rs` and `templates/downloads/`. A page under a tab, such as a job's, is a submodule of
-the tab (`page/downloads/job.rs`).
+the tab (`page/downloads/job.rs`), and so is each thing a large tab is about: the
+Library's `shelf` keeps the albums it lists, `plan` previews an action and `run`
+applies it.
 
 ### Pages
 
@@ -61,58 +66,90 @@ The pages are drawn by [askamastar](https://github.com/radiosilence/askamastar).
 A page's address is a struct (`#[get("/wishlist")]`), `load` reads
 what the page shows into a `#[view]`, and `changes` says when to read it again.
 There is no stream module, no patch and no signal: a page follows its own
-address, is drawn whole at each change, and is sent the elements that differ by
-their `id`, so a row that can come, go or change needs one (`wish-<id>`).
-`layout::changes` wakes a page for the `live` topics it names and for what the
-status line and nav show. Its template extends `frame.html`, whose `#kept`
-element holds what belongs to the browser: the question being asked, the flash
-and the server's clock. A preview or a form read into the Library is in such an
-element too, so it outlives the page being drawn again.
+address, is drawn again when a topic it follows changes, and is sent the
+elements that differ by their `id`, so a row that can come, go or change needs
+one (`wish-<id>`). Its template extends `frame.html`, whose `#kept` element
+holds what belongs to the browser: the question being asked, the flash and the
+server's clock. A preview or a form read into the Library is in such an element
+too, so it outlives the page being drawn again.
+
+What changes more often than the page around it is a `Part`, which is loaded,
+drawn and sent by itself. The status line and the nav are parts, so no page
+follows the engine or the unread messages for them. Downloads follows which jobs
+there are and their status, which is what places each in its list; each job's
+card follows that job and reads it alone; and what the card says of the bytes
+arriving is a part of the card, read from the engine's memory
+(`jobs::progress`), so a download that moves asks nothing of the database.
+The Library's run panel is a part, drawn as each album is done, while the list
+under it is loaded once, as the run ends: `Library::quiet` keeps the index's
+changes from being told until then.
+`web::cost` tests that each asks for no more than this. A part is loaded without its page, so one that only some
+people may see has to check that itself; every page here is behind the session
+layer and shows everyone the same.
+
+A part follows everything it shows, and its key holds what it takes to follow
+and load it. One a page has read with others, in one query, is made with
+`into_live`, never with a query for each; one that reads memory, or that every
+page has, with `live`.
 
 An action is a struct too (`#[post("/wishlist/add")]`), registered with
-`.handle()`. It redirects to the page, which shows the change, and answers with
-an error flash when it fails. It works without scripts and checks for itself
-that the POST came from this site. Two routes take a file and so are plain axum
-ones, behind `require_datastar_on_post`: the profile's picture and an album's
-art. An action whose fields are not known ahead, as the tags of each file of an
+`.handle()`. It redirects to a page or answers `Back`, to the one it was asked
+for on, which shows the change; where nothing there would, it says what it did
+with `said`. One that is not done answers `web::Refused`: why, in words the page
+says in the question the action was asked by, or else as a flash; or what it asks
+first, as a large download does. Handlers
+write no flash and close no question themselves, except at the end of a stream,
+as a run over the library is. It works without scripts and checks for itself
+that the POST came from this site. The profile's picture and an album's art
+come as multipart, which the handler reads itself. An action whose fields are not known ahead, as the tags of each file of an
 album are not, has its path alone in its struct and reads the body itself; so
 does one a list's selection is sent to. A kit button posts signals and not a
 form, so what it posts to has every field in its path, or it `sends` a form. An
-open page shows a change only if something
-announces it: a write to a table `live::of_table` lists, a `live::note` for a
-table SQLite does not report, or the engine's `changed`.
+open page shows a change only if something announces it: a trigger in
+`live/topics.sql` for a write to the database, `live/engine.rs` for the engine,
+and for what else is in memory the `write` of the `live::Watched` that holds it, or
+`live::changed` where nothing does.
 
-An open page runs its `load` at every change, up to four times a second while
-anything downloads, so `load` reads from memory or an index. A page takes under
-half a millisecond, or two for triage's two thousand rows. What costs more is
-kept by what owns it, as `Activity::week` keeps the week's totals for a minute
-and `library::Shelf` a list until the index changes and an open album until its
-files do, both as they were for as long as a run goes over the library. What
-takes longer than a page should wait, as a large library's list or an album's
-art does, is worked out beside it: the page is drawn without, and again once it
-is there.
+What a page is made of is read through `web::read`: if that fails, an open page is
+left as it is and asks again. Where the page has something to say without it, its
+view holds the `Result`, and the template says why in its place.
+
+An open page runs its `load` at every change to what it follows, up to four
+times a second, so `load` reads from memory or an index. As a page opens it is
+loaded once, and what it was loaded with is kept for its stream for ten seconds,
+so a `Cx` holds no connection to the database. A page takes under half a
+millisecond, or two for triage's two thousand rows or a long list of albums.
+What costs more is kept by what owns it, as `Activity::week` keeps the week's
+totals for a minute and `library::shelf::Shelf` a list until the index changes
+and an open album until its files do, both as they were for as long as a run
+goes over the library. What takes longer than a page should wait, as a large
+library's list or an album's art does, is worked out beside it: the page is
+drawn without, and again once it is there.
 `web::cost::page_load_cost` measures each page.
+
+An open page holds about 2 MB once something on it has changed, more than half of
+it brotli's window over what it was sent; with gzip it would hold 1.1 MB. Few
+pages are open at a time, and brotli sends them a fifth to a third less than gzip.
 
 A question to a peer or the server (a share list, a profile, whether a user is
 online) is asked through `peer::Peers`, an `asked::Asked` per kind of question:
 once, however many pages want it, and its answer, a refusal included, is
-remembered. `load` asks, and `Asked` announces the `Peers` topic when the
-answer lands. An answer from a peer lapses some minutes after a page last showed
+remembered. `load` asks, and `Asked` announces the topic `Peer(username)`
+when the answer lands. An answer from a peer lapses some minutes after a page last showed
 it, so an open page never asks a peer twice, and a good one stands if they do
 not answer again; the server's lapse by age, and the
 old one stands while it is asked again. Refresh forgets an answer, and the pages
 showing it ask again. A search is likewise run by the server: `load` starts one
-that has not finished, or joins it, and what it hears announces `Search`.
-
-A download that moves sends its `kit::Transfer` and the status line alone,
-because the transfer has an `id` of its own within its card.
+that has not finished, or joins it, and what it hears announces `Heard`, which
+only the results on the page follow.
 
 What askamastar cannot express is fixed there and released, not worked around here.
 
-Text that no form holds, such as the answer to an error, is said by
-`web::failed` as a flash. A request that fails outright (an error status, a
-server that cannot be reached, a session that has ended) is said by the frame's
-flash region.
+Only a POST's answer brings its words to the page, so what a `#[get]` loads
+into a page draws its own error, where it would have been. The frame's flash
+region says that a request failed when its answer does not say why, that the
+server cannot be reached, and sends an ended session to the sign-in page. A page
+for something that is not there answers with `instead`, as a job's does.
 
 ### Templates and markup
 
@@ -130,7 +167,9 @@ Datastar expressions are constants. A value that differs per row goes in a
 
 An open page is sent the elements that differ by their `id`, so an element that
 comes, goes or changes on its own has one, named after what it shows
-(`job-<id>`, `wish-<id>`, `r<key>` for an album). An album's detail is a slot
+(`job-<id>`, `wish-<id>`, `r<key>` for an album). So does a line that changes
+above a long list, since what has no `id` is sent with everything in the element
+around it that has. An album's detail is a slot
 named after its path, `a<key>`, and what is read into it after the slot:
 `-art`, `-retag`, `-edit`, `-preview`. Forms carry an id where something outside
 them names them: `kit::Button::sends`, or an input's `form=`. The Library's list

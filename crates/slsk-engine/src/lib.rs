@@ -592,6 +592,7 @@ impl Engine {
         m.shared_bytes.store(index.total_bytes(), Ordering::Relaxed);
         let (dirs, files) = (index.dir_count() as u32, index.file_count() as u32);
         self.0.shares.store(Arc::new(index));
+        changed();
         let _ = self
             .0
             .send_server(ToServer::SharedFoldersFiles { dirs, files });

@@ -2,10 +2,10 @@
 {% block main %}
 <div class="grid min-w-0 gap-3 *:min-w-0">
   <p class="text-meta text-muted">Why albums did not land cleanly, by cause, with every example, newest first.</p>
-  {%- filter kit::wrap(kit::Tabs::new("Period").class("mt-2.5").data("visit", "stay")) -%}
-    {%- for d in self.periods() %}{{ kit::Tab::new("{} days"|format(d), at.days(d).to_string()).current(*d == at.days) }}{% endfor -%}
+  {%- filter kit::wrap(kit::Tabs::new("Period").class("mt-2.5").stay()) -%}
+    {%- for d in self.periods() %}{{ kit::Tab::new("{} days"|format(d), at.days(d)).current(*d == at.days) }}{% endfor -%}
   {%- endfilter %}
-  {% match error %}{% when Some with (e) %}{{ kit::Notice::bad(e).class("wrap-anywhere") }}{% when None %}
+  {% match causes %}{% when Err(e) %}{{ kit::Notice::bad("{:#}"|format(e)) }}{% when Ok(causes) %}
       {% if causes.is_empty() %}{{ kit::Empty::new("Everything in the last {} days landed cleanly."|format(at.days)) }}{% endif %}
       <div class="grid gap-3">
         {% for c in causes %}
