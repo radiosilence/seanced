@@ -26,8 +26,8 @@ use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::Directory;
 
 use super::Tab;
-use crate::live::Topic;
-use crate::web::layout::{Frame, changes};
+use crate::live::{self, Topic};
+use crate::web::layout::Frame;
 use crate::web::{Draw, UiState, accepted, failed};
 
 pub(in crate::web) type Listing = Arc<Vec<Directory>>;
@@ -671,7 +671,7 @@ impl Page for Browse {
             }
             Shares::of(s, engine, &p).draw()
         });
-        let frame = Frame::of(&s.app, Tab::Browse).await;
+        let frame = Frame::of(&s.app, Tab::Browse).await?;
         Ok(BrowseView {
             frame: if p.username.is_empty() {
                 frame
@@ -685,7 +685,7 @@ impl Page for Browse {
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(changes([Topic::Peers, Topic::Bans]))
+        Some(live::follow([Topic::Account, Topic::Peers, Topic::Bans]))
     }
 }
 
@@ -702,7 +702,7 @@ pub(in crate::web) async fn refresh(
     match s.app.session.engine() {
         Some(engine) if engine.username() == username => {
             s.own.listing(engine, true);
-            crate::live::changed([Topic::Peers]);
+            live::changed([Topic::Peers]);
         }
         _ => s.peers.shares.forget(&username),
     }

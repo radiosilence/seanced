@@ -1,20 +1,21 @@
-//! What every page shares: the document, the status line, the nav with its
-//! badges, and what keeps both current.
+//! What every page shares: the document, and in it the status line and the nav
+//! with its badges, which are parts, so no page is loaded for what they show.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use askama::Template;
 use askama_datastar::Html;
-use askamastar::{Back, Changes, every, post};
+use askamastar::{Back, Changes, Live, Part, every, post, view};
 use axum::extract::State;
-use axum::response::{IntoResponse as _, Response};
+use axum::response::{IntoResponse as _, Response, Result};
 use koan_kit_web as kit;
 
 use super::page::Tab;
 use super::page::downloads::Downloads;
 use super::{APP_CSS, Draw, ICON_32, ICON_192, TOUCH_ICON, UiState, accepted, failed};
 use crate::App;
-use crate::live::Topic;
+use crate::live::{self, Topic};
 
 fn release(version: &'static str) -> kit::Release<'static> {
     const REPOSITORY: &str = "https://github.com/radiosilence/seanced";
@@ -35,19 +36,21 @@ fn icons() -> [String; 3] {
 
 /// What every page has around it, drawn by `frame.html`, which their templates extend.
 pub(super) struct Frame {
-    status: Status,
-    nav: Nav,
+    status: Live<Status>,
+    nav: Live<Nav>,
+    tab: Tab,
     /// What the page shows, for its title, where the tab's name does not say.
     heading: Option<String>,
 }
 
 impl Frame {
-    pub(super) async fn of(app: &App, tab: Tab) -> Self {
-        Self {
-            status: Status::of(app),
-            nav: Nav::of(app, tab).await,
+    pub(super) async fn of(app: &Arc<App>, tab: Tab) -> Result<Self> {
+        Ok(Self {
+            status: Status::live((), app).await?,
+            nav: Nav::live(tab, app).await?,
+            tab,
             heading: None,
-        }
+        })
     }
 
     pub(super) fn heading(mut self, heading: String) -> Self {
@@ -67,27 +70,14 @@ impl Frame {
         icons()
     }
     pub(super) fn title(&self) -> Html {
-        Title::of(self.nav.tab, self.heading.as_deref()).draw()
+        Title::of(self.tab, self.heading.as_deref()).draw()
     }
-    pub(super) fn status(&self) -> Html {
-        self.status.draw()
+    pub(super) fn status(&self) -> &Live<Status> {
+        &self.status
     }
-    pub(super) fn nav(&self) -> Html {
-        self.nav.draw()
+    pub(super) fn nav(&self) -> &Live<Nav> {
+        &self.nav
     }
-}
-
-/// When a page showing `topics` may have changed: as one of them does, or as what the status line and nav show does.
-pub(super) fn changes(topics: impl IntoIterator<Item = Topic>) -> Changes {
-    let around = [
-        Topic::Account,
-        Topic::Shares,
-        Topic::Network,
-        Topic::Uploads,
-        Topic::Messages,
-    ];
-    // The hour's search budget rolls along with no event.
-    crate::live::follow(topics.into_iter().chain(around)).or(every(Duration::from_secs(60)))
 }
 
 /// The document's title: what the page shows, then the app.
@@ -107,8 +97,7 @@ impl<'a> Title<'a> {
 }
 
 /// The tabs, the one shown marked, with the badges of those that have one.
-#[derive(Template)]
-#[template(path = "layout/nav.html")]
+#[view("layout/nav.html")]
 pub(super) struct Nav {
     tab: Tab,
     /// Files being sent or waiting to be.
@@ -117,14 +106,28 @@ pub(super) struct Nav {
     unread: i64,
 }
 
-impl Nav {
-    pub(super) async fn of(app: &App, tab: Tab) -> Self {
-        Self {
+impl Part for Nav {
+    type Key = Tab;
+    type Cx = Arc<App>;
+
+    fn key(&self) -> Tab {
+        self.tab
+    }
+
+    async fn load(tab: Tab, app: &Arc<App>) -> Result<Self> {
+        Ok(Self {
             tab,
             uploads: app.session.engine().map_or(0, |e| e.uploads_pending()),
             unread: app.social.unread().await.unwrap_or(0),
-        }
+        })
     }
+
+    fn changes(_: Tab, _: &Arc<App>) -> Changes {
+        live::follow([Topic::Account, Topic::Uploads, Topic::Messages])
+    }
+}
+
+impl Nav {
     /// One tab per page, the page shown current.
     fn tabs(&self) -> Vec<kit::Tab<'static>> {
         Tab::ALL
@@ -147,8 +150,8 @@ impl Nav {
     }
 }
 
-#[derive(Template)]
-#[template(path = "layout/status.html")]
+/// The account and what the engine is doing, all of it read from the engine's memory.
+#[view("layout/status.html")]
 pub(super) struct Status {
     state: &'static str,
     username: Option<String>,
@@ -166,8 +169,25 @@ pub(super) struct Status {
     search_free: Option<i64>,
 }
 
+impl Part for Status {
+    type Key = ();
+    type Cx = Arc<App>;
+
+    fn key(&self) {}
+
+    async fn load((): (), app: &Arc<App>) -> Result<Self> {
+        Ok(Self::of(app))
+    }
+
+    fn changes((): (), _: &Arc<App>) -> Changes {
+        // Searches leave the hour's budget with no event.
+        live::follow([Topic::Account, Topic::Shares, Topic::Network])
+            .or(every(Duration::from_secs(60)))
+    }
+}
+
 impl Status {
-    pub(super) fn of(app: &App) -> Self {
+    fn of(app: &App) -> Self {
         let Some(e) = app.session.engine() else {
             return Self {
                 state: "no-account",

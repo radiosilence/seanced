@@ -9,9 +9,9 @@ use koan_kit_web as kit;
 
 use super::Tab;
 use crate::App;
-use crate::live::Topic;
+use crate::live::{self, Topic};
 use crate::social::bans::{BanPattern, set_ban, set_ban_pattern};
-use crate::web::layout::{Frame, changes};
+use crate::web::layout::Frame;
 use crate::web::{UiState, failed};
 
 #[get("/bans")]
@@ -49,13 +49,13 @@ impl Page for Bans {
 
     async fn load(&self, s: &State<UiState>) -> Result<BansView> {
         Ok(BansView {
-            frame: Frame::of(&s.app, Tab::Bans).await,
+            frame: Frame::of(&s.app, Tab::Bans).await?,
             list: List::of(&s.app).await,
         })
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(changes([Topic::Bans]))
+        Some(live::follow([Topic::Account, Topic::Bans]))
     }
 }
 

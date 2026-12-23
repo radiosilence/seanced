@@ -21,8 +21,8 @@ use slsk_engine::slsk_proto::server::{FromServer, ToServer, UserStats, UserStatu
 use slsk_engine::{Engine, Event};
 
 use super::Tab;
-use crate::live::Topic;
-use crate::web::layout::{Frame, changes};
+use crate::live::{self, Topic};
+use crate::web::layout::Frame;
 use crate::web::{Draw, UiState, accepted, failed};
 
 /// The largest picture accepted for upload, before it is scaled down.
@@ -56,7 +56,7 @@ impl Page for Profile {
 
     async fn load(&self, s: &State<UiState>) -> Result<ProfileView> {
         let username = self.username.trim().to_string();
-        let frame = Frame::of(&s.app, Tab::Profile).await;
+        let frame = Frame::of(&s.app, Tab::Profile).await?;
         let mut view = ProfileView {
             frame: if username.is_empty() {
                 frame
@@ -89,11 +89,13 @@ impl Page for Profile {
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(changes([
+        Some(live::follow([
+            Topic::Account,
             Topic::Peers,
             Topic::Buddies,
             Topic::Bans,
             Topic::Profile,
+            Topic::Shares,
         ]))
     }
 }
@@ -434,7 +436,7 @@ pub(in crate::web) async fn save(State(s): State<UiState>, mut multipart: Multip
         return failed(&e.into());
     }
     engine.set_profile(profile);
-    crate::live::changed([Topic::Profile]);
+    live::changed([Topic::Profile]);
     askama_datastar::events([kit::Flash::ok("Profile saved.").patch().into()])
 }
 

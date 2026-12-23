@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use super::card::Card;
 use super::{Sources, Tab};
-use crate::live::Topic;
-use crate::web::layout::{Frame, changes};
+use crate::live::{self, Topic};
+use crate::web::layout::Frame;
 use crate::web::{Draw as _, UiState, unread};
 
 #[get("/jobs/{id}")]
@@ -62,7 +62,7 @@ impl Page for Job {
             None => "Removed download".into(),
         };
         Ok(JobView {
-            frame: Frame::of(app, Tab::Downloads).await.heading(heading),
+            frame: Frame::of(app, Tab::Downloads).await?.heading(heading),
             card,
             sources: known.then_some(sources),
             import_log,
@@ -71,7 +71,7 @@ impl Page for Job {
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
         Some(
-            changes([Topic::Job(self.id), Topic::Bans])
+            live::follow([Topic::Job(self.id), Topic::Bans])
                 .or(askamastar::watch(slsk_engine::changes())),
         )
     }

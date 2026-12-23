@@ -9,8 +9,8 @@ use slsk_engine::slsk_proto::RawStr;
 use super::Tab;
 use crate::App;
 use crate::jobs::views::Transfer;
-use crate::live::Topic;
-use crate::web::layout::{Frame, changes};
+use crate::live::{self, Topic};
+use crate::web::layout::Frame;
 use crate::web::{MOST, PAGE, UiState};
 
 #[get("/uploads")]
@@ -43,7 +43,7 @@ impl Page for Uploads {
 
     async fn load(&self, s: &State<UiState>) -> Result<UploadsView> {
         Ok(UploadsView {
-            frame: Frame::of(&s.app, Tab::Uploads).await,
+            frame: Frame::of(&s.app, Tab::Uploads).await?,
             at: self.clone(),
             peers: Peers::now(&s.app),
             history: History::newest(&s.app, self.shown, &self.filter).await,
@@ -51,10 +51,8 @@ impl Page for Uploads {
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(
-            changes([Topic::Uploads, Topic::Sent, Topic::Bans])
-                .or(askamastar::watch(slsk_engine::changes())),
-        )
+        let shown = [Topic::Account, Topic::Uploads, Topic::Sent, Topic::Shares];
+        Some(live::follow(shown).or(askamastar::watch(slsk_engine::changes())))
     }
 }
 

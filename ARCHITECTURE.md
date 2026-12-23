@@ -44,7 +44,7 @@ the glue between them is [askama_datastar](https://github.com/radiosilence/askam
 
 ```
 crates/seanced/src/web.rs            the route table, shared state, assets, helpers
-crates/seanced/src/web/layout.rs     the document, title, status line and nav, and what wakes a page
+crates/seanced/src/web/layout.rs     the document, title, status line and nav
 crates/seanced/src/web/page.rs       the tabs
 crates/seanced/src/web/page/<tab>.rs one module per tab in the nav
 crates/seanced/src/web/peer.rs       what is asked of peers, and the Ban button every page naming one shows
@@ -66,8 +66,8 @@ what the page shows into a `#[view]`, and `changes` says when to read it again.
 There is no stream module, no patch and no signal: a page follows its own
 address, is drawn whole at each change, and is sent the elements that differ by
 their `id`, so a row that can come, go or change needs one (`wish-<id>`).
-`layout::changes` wakes a page for the topics it names and for those of what the
-status line and nav show. Its template extends `frame.html`, whose `#kept`
+A page follows the topics of what it shows. The status line and the nav are
+parts, with topics of their own, so no page is loaded for them. Its template extends `frame.html`, whose `#kept`
 element holds what belongs to the browser: the question being asked, the flash
 and the server's clock. A preview or a form read into the Library is in such an
 element too, so it outlives the page being drawn again.

@@ -18,8 +18,8 @@ use super::library::Library;
 use super::search::Search;
 use crate::App;
 use crate::jobs::views;
-use crate::live::Topic;
-use crate::web::layout::{Frame, changes};
+use crate::live::{self, Topic};
+use crate::web::layout::Frame;
 use crate::web::{Draw as _, MOST, PAGE, UiState, accepted, failed, unread};
 
 pub(in crate::web) mod card;
@@ -73,7 +73,7 @@ impl Page for Downloads {
         }
         let settled = Settled::newest(&s.app, self.shown, &self.filter).await?;
         Ok(DownloadsView {
-            frame: Frame::of(&s.app, Tab::Downloads).await,
+            frame: Frame::of(&s.app, Tab::Downloads).await?,
             live: Live::of(&s.app, self).await?,
             at: self.clone(),
             settled,
@@ -81,7 +81,7 @@ impl Page for Downloads {
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(changes([Topic::Jobs]).or(askamastar::watch(slsk_engine::changes())))
+        Some(live::follow([Topic::Jobs]).or(askamastar::watch(slsk_engine::changes())))
     }
 }
 

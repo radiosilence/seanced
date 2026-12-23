@@ -8,8 +8,8 @@ use koan_kit_web as kit;
 
 use super::Tab;
 use crate::App;
-use crate::live::Topic;
-use crate::web::layout::{Frame, changes};
+use crate::live::{self, Topic};
+use crate::web::layout::Frame;
 use crate::web::{UiState, failed};
 
 #[get("/settings")]
@@ -53,13 +53,18 @@ impl Page for Settings {
 
     async fn load(&self, s: &State<UiState>) -> Result<SettingsView> {
         Ok(SettingsView {
-            frame: Frame::of(&s.app, Tab::Settings).await,
+            frame: Frame::of(&s.app, Tab::Settings).await?,
             panel: Panel::of(&s.app).await,
         })
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(changes([Topic::Settings, Topic::Interests]))
+        Some(live::follow([
+            Topic::Account,
+            Topic::Settings,
+            Topic::Interests,
+            Topic::Shares,
+        ]))
     }
 }
 

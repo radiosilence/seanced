@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use super::Tab;
 use crate::App;
-use crate::live::Topic;
+use crate::live::{self, Topic};
 use crate::social::RoomLine;
-use crate::web::layout::{Frame, changes};
+use crate::web::layout::Frame;
 use crate::web::{Draw, UiState, accepted, failed};
 
 /// The conversation open, if any.
@@ -57,7 +57,7 @@ impl Page for Chat {
             None => Html::new(),
         };
         let side = Side::of(&s.app).await.draw();
-        let frame = Frame::of(&s.app, Tab::Chat).await;
+        let frame = Frame::of(&s.app, Tab::Chat).await?;
         Ok(ChatView {
             frame: match thread {
                 Some((_, name)) => frame.heading(name.to_string()),
@@ -71,7 +71,12 @@ impl Page for Chat {
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(changes([Topic::Rooms, Topic::Buddies]))
+        Some(live::follow([
+            Topic::Account,
+            Topic::Messages,
+            Topic::Rooms,
+            Topic::Buddies,
+        ]))
     }
 }
 

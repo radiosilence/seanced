@@ -21,8 +21,8 @@ use koan_kit_web as kit;
 use super::Tab;
 use crate::art::{AlbumArt, Image};
 use crate::library::{AlbumMove, Doubled, LibraryAlbum, Overview, by_path};
-use crate::live::Topic;
-use crate::web::layout::{Frame, changes};
+use crate::live::{self, Topic};
+use crate::web::layout::Frame;
 use crate::web::{Draw, UiState, failed, field};
 
 pub(in crate::web) mod plan;
@@ -430,7 +430,7 @@ impl Shelf {
                         }
                         shelf.lists.push((key, at, list));
                     }
-                    crate::live::changed([Topic::Library]);
+                    live::changed([Topic::Library]);
                 }
             });
             let _ = tokio::time::timeout(LIST_WAIT, work).await;
@@ -485,7 +485,7 @@ impl Shelf {
                     let art = Arc::new(Art { art, cover });
                     shelf.art.insert(path, ((at.0.0, at.1), art));
                 }
-                crate::live::changed([Topic::Library]);
+                live::changed([Topic::Library]);
             });
         }
         kept.map(|(_, art)| art)
@@ -698,7 +698,7 @@ impl Page for Library {
         }
         .draw();
         Ok(LibraryView {
-            frame: Frame::of(&s.app, Tab::Library).await,
+            frame: Frame::of(&s.app, Tab::Library).await?,
             at: self.clone(),
             filter,
             root,
@@ -709,7 +709,7 @@ impl Page for Library {
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(changes([Topic::Library]))
+        Some(live::follow([Topic::Library]))
     }
 }
 

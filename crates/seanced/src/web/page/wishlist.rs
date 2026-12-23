@@ -9,9 +9,9 @@ use uuid::Uuid;
 
 use super::Tab;
 use crate::App;
-use crate::live::Topic;
+use crate::live::{self, Topic};
 use crate::social::Wish;
-use crate::web::layout::{Frame, changes};
+use crate::web::layout::Frame;
 use crate::web::{UiState, failed};
 
 #[get("/wishlist")]
@@ -44,13 +44,13 @@ impl Page for Wishlist {
 
     async fn load(&self, s: &State<UiState>) -> Result<WishlistView> {
         Ok(WishlistView {
-            frame: Frame::of(&s.app, Tab::Wishlist).await,
+            frame: Frame::of(&s.app, Tab::Wishlist).await?,
             wishes: Wishes::of(&s.app).await,
         })
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(changes([Topic::Wishes, Topic::Jobs]))
+        Some(live::follow([Topic::Account, Topic::Wishes, Topic::Jobs]))
     }
 }
 

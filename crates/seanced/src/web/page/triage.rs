@@ -8,9 +8,9 @@ use koan_kit_web as kit;
 
 use super::Tab;
 use crate::jobs::views::TriageCause;
-use crate::live::Topic;
+use crate::live::{self, Topic};
 use crate::web::UiState;
-use crate::web::layout::{Frame, changes};
+use crate::web::layout::Frame;
 
 /// The newest events drawn for each cause; the count covers the rest.
 const EXAMPLES: usize = 20;
@@ -51,7 +51,7 @@ impl Page for Triage {
             Err(e) => (Vec::new(), Some(e.to_string())),
         };
         Ok(TriageView {
-            frame: Frame::of(&s.app, Tab::Triage).await,
+            frame: Frame::of(&s.app, Tab::Triage).await?,
             at: self.clone(),
             causes,
             error,
@@ -59,7 +59,7 @@ impl Page for Triage {
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(changes([Topic::Outcomes]))
+        Some(live::follow([Topic::Outcomes]))
     }
 }
 

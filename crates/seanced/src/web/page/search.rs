@@ -22,9 +22,9 @@ use super::Tab;
 use super::browse::confirm_download;
 use crate::db::{self, SearchTab};
 use crate::folders::{Filter, Folder};
-use crate::live::Topic;
+use crate::live::{self, Topic};
 use crate::search;
-use crate::web::layout::{Frame, changes};
+use crate::web::layout::Frame;
 use crate::web::{UiState, accepted, failed, unread};
 
 /// Folders shown at first, and added by each "Show more". A generic query is
@@ -100,7 +100,7 @@ impl Page for Search {
             }
             _ => None,
         };
-        let frame = Frame::of(&s.app, Tab::Search).await;
+        let frame = Frame::of(&s.app, Tab::Search).await?;
         Ok(SearchView {
             frame: match tab {
                 Some(t) => frame.heading(t.query.clone()),
@@ -116,7 +116,12 @@ impl Page for Search {
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(changes([Topic::Searches, Topic::Peers, Topic::Bans]))
+        Some(live::follow([
+            Topic::Account,
+            Topic::Searches,
+            Topic::Peers,
+            Topic::Bans,
+        ]))
     }
 }
 

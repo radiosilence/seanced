@@ -16,7 +16,7 @@ pub(super) mod uploads;
 pub(super) mod wishlist;
 
 /// A tab in the nav.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Tab {
     Search,
     Downloads,

@@ -11,9 +11,9 @@ use koan_kit_web as kit;
 use super::Tab;
 use crate::App;
 use crate::activity::{ShareEvent, Trends as Totals};
-use crate::live::Topic;
+use crate::live::{self, Topic};
 use crate::web::UiState;
-use crate::web::layout::{Frame, changes};
+use crate::web::layout::Frame;
 
 #[get("/activity")]
 pub(in crate::web) struct Activity;
@@ -31,14 +31,14 @@ impl Page for Activity {
 
     async fn load(&self, s: &State<UiState>) -> Result<ActivityView> {
         Ok(ActivityView {
-            frame: Frame::of(&s.app, Tab::Activity).await,
+            frame: Frame::of(&s.app, Tab::Activity).await?,
             feed: Feed::now(&s.app),
             trends: Trends::of(&s.app).await,
         })
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(changes([Topic::Activity]))
+        Some(live::follow([Topic::Activity]))
     }
 }
 
