@@ -165,14 +165,16 @@ impl Card {
             (Step::Next, "Try another copy"),
             (Step::AsIs, "Import as-is"),
             (Step::Retry, "Retry"),
-            (Step::Finish, "Mark complete"),
             (Step::Cancel, "Cancel"),
+            (Step::Finish, "Mark complete"),
         ];
         let offered = steps.into_iter().filter(|(step, _)| self.offer(*step));
         offered.map(|(step, label)| {
             let button = self.press(kit::Button::bordered(label), self.step(step));
             match step {
-                Step::Finish => button.attr(
+                // It comes once a file has arrived, and has to come where no button is, or it is pressed in that one's
+                // place: into the gap after these, or on a phone, which has none, at the end.
+                Step::Finish => button.class("max-sm:order-last").attr(
                     "title",
                     "Stop waiting for the files still to come and import what has arrived",
                 ),

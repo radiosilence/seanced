@@ -210,7 +210,7 @@ async fn an_action_says_why_it_was_refused_and_leads_back_when_it_was_not() {
     );
 }
 
-/// "Mark complete" comes to stand before "Cancel" once a file has arrived. Whoever has "Cancel" focused then still has.
+/// "Mark complete" comes once a file has arrived. Whoever has another button focused then still has.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_is_known_by_what_it_does() {
     let service = Service::start().await;
@@ -243,7 +243,7 @@ async fn a_step_is_known_by_what_it_does() {
         step.split('"').next()
     });
     let steps: Vec<_> = steps.collect();
-    assert_eq!(steps, ["finish", "cancel", "scam", "remove"]);
+    assert_eq!(steps, ["cancel", "finish", "scam", "remove"]);
 }
 
 /// A name completed by a phone's keyboard ends in a space, and a download removed from its own page has no history.

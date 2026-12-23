@@ -4001,6 +4001,9 @@
   }
 
   @media not all and (min-width: 40rem) {
+    .max-sm\:order-last {
+      order: 9999;
+    }
 
     .max-sm\:hidden {
       display: none;
