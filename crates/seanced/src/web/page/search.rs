@@ -210,11 +210,11 @@ impl SearchView {
             .count(found)
             .class("compact min-w-0 max-w-full [&>a]:max-w-[18em] [&>a]:min-w-0 [&>a]:truncate")
             .attr("title", about(t))
-            // A middle click closes it.
+            // A middle click closes it, asked for once as the kit's buttons are.
             .data("close", close.clone())
             .datastar(
                 "on:auxclick",
-                "evt.button == 1 && (evt.preventDefault(), @post(el.dataset.close))",
+                "evt.button == 1 && (evt.preventDefault(), @post(el.dataset.close, {retryMaxCount: 0}))",
             )
             .action(
                 kit::Button::quiet(format!(
