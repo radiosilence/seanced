@@ -12,6 +12,7 @@ use super::super::plan::Action;
 use super::super::shelf::{copies, selection, ticked};
 use super::super::{Part, copies_key, key, slot_in};
 use super::{Ended, LibraryRun, counted, queue};
+use crate::live::Topic;
 use crate::web::{Refused, UiState, field, fields};
 
 /// Apply an action to the albums ticked in its preview, in the background.
@@ -133,13 +134,16 @@ pub(in crate::web) async fn clear(
     back: Back,
     Clear { id }: Clear,
 ) -> Back {
-    let run = &mut s.library.queue.lock().run;
-    if run.id == id && !run.running {
-        *run = LibraryRun {
+    s.library.queue.write(|queue| {
+        if queue.run.id != id || queue.run.running {
+            return None;
+        }
+        queue.run = LibraryRun {
             id,
             ..Default::default()
         };
-    }
+        Some(Topic::Run)
+    });
     back
 }
 

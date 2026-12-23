@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use dashmap::DashMap;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::Mutex;
 use rusqlite::{OptionalExtension, params};
 use slsk_engine::slsk_proto::server::{FromServer, ToServer, UserStatus};
 use slsk_engine::{Engine, Event, Status};
@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::db;
 use crate::folders::Filter;
 use crate::jobs::Jobs;
-use crate::live::{self, Topic};
+use crate::live::{self, Topic, Watched};
 use crate::session::Session;
 
 /// The open wish searched least recently.
@@ -71,13 +71,13 @@ pub struct Social {
     db: crate::db::Db,
     session: Arc<Session>,
     jobs: Arc<Jobs>,
-    rooms: RwLock<HashMap<String, Room>>,
-    room_list: RwLock<Vec<(String, u32)>>,
+    rooms: Watched<HashMap<String, Room>>,
+    room_list: Watched<Vec<(String, u32)>>,
     statuses: DashMap<String, (UserStatus, bool)>,
     /// Seconds between wishlist searches, as the server sets it.
     wishlist_interval: AtomicU64,
     /// When the next wishlist search is due.
-    next_wish: parking_lot::Mutex<Option<chrono::DateTime<chrono::Utc>>>,
+    next_wish: Watched<Option<chrono::DateTime<chrono::Utc>>>,
     nonces: Nonces,
     /// When each peer's anti-bot challenge was last answered.
     answered: Mutex<HashMap<String, Instant>>,
@@ -253,8 +253,8 @@ impl Social {
             db,
             session,
             jobs,
-            rooms: RwLock::new(HashMap::new()),
-            room_list: RwLock::new(Vec::new()),
+            rooms: Default::default(),
+            room_list: Default::default(),
             statuses: DashMap::new(),
             wishlist_interval: AtomicU64::new(720),
             next_wish: Default::default(),
@@ -300,7 +300,10 @@ impl Social {
 
     async fn on_login(&self, engine: &Engine) {
         let account = engine.username();
-        self.rooms.write().clear();
+        self.rooms.write(|rooms| {
+            rooms.clear();
+            [Topic::Rooms]
+        });
         let _ = engine.send(ToServer::RoomList);
         let rooms = {
             let account = account.clone();
@@ -370,8 +373,7 @@ impl Social {
                 room,
                 username,
                 message,
-            } => {
-                let mut rooms = self.rooms.write();
+            } => self.rooms.write(|rooms| {
                 let r = rooms.entry(room.clone()).or_default();
                 if r.lines.len() >= ROOM_TAIL {
                     r.lines.pop_front();
@@ -381,34 +383,33 @@ impl Social {
                     username: username.clone(),
                     message: message.clone(),
                 });
-                drop(rooms);
-                live::changed([Topic::Room(room.clone())]);
-            }
-            FromServer::JoinRoom { room, users, .. } => {
-                self.rooms.write().entry(room.clone()).or_default().members =
+                [Topic::Room(room.clone())]
+            }),
+            FromServer::JoinRoom { room, users, .. } => self.rooms.write(|rooms| {
+                rooms.entry(room.clone()).or_default().members =
                     users.iter().map(|u| u.username.clone()).collect();
-                live::changed([Topic::Rooms, Topic::Room(room.clone())]);
-            }
-            FromServer::LeaveRoom { room } => {
-                self.rooms.write().remove(room);
-                live::changed([Topic::Rooms, Topic::Room(room.clone())]);
-            }
-            FromServer::UserJoinedRoom { room, user } => {
-                if let Some(r) = self.rooms.write().get_mut(room) {
+                [Topic::Rooms, Topic::Room(room.clone())]
+            }),
+            FromServer::LeaveRoom { room } => self.rooms.write(|rooms| {
+                rooms.remove(room);
+                [Topic::Rooms, Topic::Room(room.clone())]
+            }),
+            FromServer::UserJoinedRoom { room, user } => self.rooms.write(|rooms| {
+                if let Some(r) = rooms.get_mut(room) {
                     r.members.insert(user.username.clone());
                 }
-                live::changed([Topic::Rooms, Topic::Room(room.clone())]);
-            }
-            FromServer::UserLeftRoom { room, username } => {
-                if let Some(r) = self.rooms.write().get_mut(room) {
+                [Topic::Rooms, Topic::Room(room.clone())]
+            }),
+            FromServer::UserLeftRoom { room, username } => self.rooms.write(|rooms| {
+                if let Some(r) = rooms.get_mut(room) {
                     r.members.remove(username);
                 }
-                live::changed([Topic::Rooms, Topic::Room(room.clone())]);
-            }
-            FromServer::RoomList(list) => {
-                *self.room_list.write() = list.public.clone();
-                live::changed([Topic::PublicRooms]);
-            }
+                [Topic::Rooms, Topic::Room(room.clone())]
+            }),
+            FromServer::RoomList(list) => self.room_list.write(|rooms| {
+                *rooms = list.public.clone();
+                [Topic::PublicRooms]
+            }),
             // Kept only for users watched, which a WatchUser reply adds:
             // only buddies are shown, and the server reports others too.
             FromServer::UserStatus {
@@ -584,7 +585,7 @@ impl Social {
 
     /// Joined rooms: name, members, and the last `tail` lines.
     pub fn rooms(&self, tail: usize) -> Vec<(String, Vec<String>, Vec<RoomLine>)> {
-        let rooms = self.rooms.read();
+        let rooms = self.rooms.lock();
         let mut out: Vec<_> = rooms
             .iter()
             .map(|(name, r)| {
@@ -601,7 +602,7 @@ impl Social {
     }
 
     pub fn room_list(&self) -> Vec<(String, u32)> {
-        let mut list = self.room_list.read().clone();
+        let mut list = self.room_list.lock().clone();
         list.sort_by_key(|r| std::cmp::Reverse(r.1));
         list
     }
@@ -875,10 +876,12 @@ impl Social {
     async fn wishlist_loop(&self) {
         loop {
             let wait = Duration::from_secs(self.wishlist_interval.load(Ordering::Relaxed));
-            *self.next_wish.lock() = chrono::Duration::from_std(wait)
-                .ok()
-                .map(|w| chrono::Utc::now() + w);
-            live::changed([Topic::Wishes]);
+            self.next_wish.write(|next| {
+                *next = chrono::Duration::from_std(wait)
+                    .ok()
+                    .map(|w| chrono::Utc::now() + w);
+                [Topic::Wishes]
+            });
             tokio::time::sleep(wait).await;
             if let Err(e) = self.wishlist_tick().await {
                 tracing::debug!(error = %e, "wishlist search skipped");

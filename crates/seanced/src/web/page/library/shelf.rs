@@ -10,7 +10,7 @@ use super::filter::Filter;
 use super::{Change, key};
 use crate::art::AlbumArt;
 use crate::library::{Doubled, LibraryAlbum, Overview, by_path};
-use crate::live::{self, Topic};
+use crate::live::{Topic, Watched};
 use crate::web::{UiState, field};
 
 /// What the whole library says about one album beyond its tags.
@@ -92,7 +92,7 @@ impl Row {
 /// read. While a run goes over the library, each stays as the run found it, so
 /// neither the rows nor what is ticked in them moves underneath the person.
 #[derive(Clone, Default)]
-pub(in crate::web) struct Shelf(Arc<parking_lot::Mutex<Shelved>>);
+pub(in crate::web) struct Shelf(Arc<Watched<Shelved>>);
 
 #[derive(Default)]
 struct Shelved {
@@ -177,7 +177,7 @@ pub(in crate::web) async fn folder(path: &str) -> u64 {
 impl Shelf {
     /// What the library is shown as of, and whether a run is going over it.
     fn shown_of(s: &UiState) -> (ShownOf, bool) {
-        let run = &s.library.queue.read().run;
+        let run = &s.library.queue.lock().run;
         (run.shown_of(&s.app.library), run.running())
     }
 
@@ -214,16 +214,15 @@ impl Shelf {
                             rows,
                         })
                     });
-                    {
-                        let mut shelf = s.shelf.0.lock();
+                    s.shelf.0.write(|shelf| {
                         shelf.listing.remove(&key);
                         shelf.lists.retain(|(k, _, _)| *k != key);
                         if shelf.lists.len() == LISTS {
                             let _ = shelf.lists.remove(0);
                         }
                         shelf.lists.push((key, at, list));
-                    }
-                    live::changed([Topic::Library]);
+                        [Topic::Library]
+                    });
                 }
             });
             let _ = tokio::time::timeout(LIST_WAIT, work).await;
@@ -271,14 +270,13 @@ impl Shelf {
                 let art = s.app.library.art(&path).await;
                 let art = art.map_err(|e| format!("{e:#}"));
                 let cover = art.as_ref().ok().and_then(cover_url);
-                {
-                    let mut shelf = s.shelf.0.lock();
+                s.shelf.0.write(|shelf| {
                     shelf.reading.remove(&path);
                     shelf.art.retain(|_, (a, _)| a.0 == at.0.0);
                     let art = Arc::new(Art { art, cover });
                     shelf.art.insert(path, ((at.0.0, at.1), art));
-                }
-                live::changed([Topic::Library]);
+                    [Topic::Library]
+                });
             });
         }
         kept.map(|(_, art)| art)

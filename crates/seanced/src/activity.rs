@@ -21,7 +21,7 @@ use rusqlite::params;
 use slsk_engine::TransferView;
 
 use crate::db::{Db, ts_from};
-use crate::live::Topic;
+use crate::live::{Topic, Watched};
 use crate::session::Session;
 
 /// Events shown in the live feed.
@@ -118,7 +118,7 @@ struct Hour {
 
 pub struct Activity {
     db: Db,
-    feed: parking_lot::Mutex<VecDeque<ShareEvent>>,
+    feed: Watched<VecDeque<ShareEvent>>,
     hour: parking_lot::Mutex<Hour>,
     /// Rows not yet written.
     pending: parking_lot::Mutex<Vec<ShareEvent>>,
@@ -329,13 +329,13 @@ impl Activity {
     }
 
     fn show(&self, event: ShareEvent) {
-        let mut feed = self.feed.lock();
-        if feed.len() == FEED {
-            feed.pop_back();
-        }
-        feed.push_front(event);
-        drop(feed);
-        crate::live::changed([Topic::Activity]);
+        self.feed.write(|feed| {
+            if feed.len() == FEED {
+                feed.pop_back();
+            }
+            feed.push_front(event);
+            [Topic::Activity]
+        });
     }
 
     fn count(&self, query: &str, matched: bool, distributed: bool, at: DateTime<Utc>) {

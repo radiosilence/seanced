@@ -8,13 +8,14 @@ use super::super::plan::{Action, ArtChoice};
 use super::super::{key, rel};
 use super::{Outcome, Queue, counted};
 use crate::library::{AlbumEdit, TagEdits, by_path};
+use crate::live::{Topic, Watched};
 
 /// Run an action, saving each album as it finishes, in order, and every
 /// one saved before the run is over.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run(
     app: &crate::App,
-    state: &crate::live::Watched<Queue>,
+    state: &Watched<Queue>,
     art: &ArtStash,
     ticket: u64,
     action: Action,
@@ -40,7 +41,7 @@ pub(super) async fn run(
 #[allow(clippy::too_many_arguments)]
 async fn run_albums(
     app: &crate::App,
-    state: &crate::live::Watched<Queue>,
+    state: &Watched<Queue>,
     art: &ArtStash,
     saves: &tokio::sync::mpsc::UnboundedSender<(String, Option<String>)>,
     action: Action,
@@ -52,9 +53,17 @@ async fn run_albums(
     let root = library.root_text();
     let record = |o: Outcome| {
         let _ = saves.send((o.path.clone(), o.to.clone()));
-        let run = &mut state.lock().run;
-        run.results.push(Arc::new(o));
-        run.done += 1;
+        state.write(|queue| {
+            queue.run.results.push(Arc::new(o));
+            queue.run.done += 1;
+            [Topic::Run]
+        });
+    };
+    let begin = |album: String| {
+        state.write(|queue| {
+            queue.run.current = Some(album);
+            [Topic::Run]
+        });
     };
     if action == Action::Refile {
         // One pass under the index's writer, each album planned again as it
@@ -93,7 +102,7 @@ async fn run_albums(
                 })
             })
             .collect::<anyhow::Result<Vec<_>>>();
-        state.lock().run.current = Some(match paths {
+        begin(match paths {
             [one] => one.clone(),
             _ => "all of them together".into(),
         });
@@ -138,7 +147,7 @@ async fn run_albums(
         _ => Default::default(),
     };
     for path in paths {
-        state.lock().run.current = Some(path.clone());
+        begin(path.clone());
         let attached = with.get(&key(path)).map(String::as_str);
         let query = by_path([path.as_str()]);
         // What happened, problems on the way, and where the album went.

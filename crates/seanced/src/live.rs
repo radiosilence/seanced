@@ -128,53 +128,24 @@ pub fn announce() {
     }
 }
 
-/// State held in memory that a page shows: a writer's lock tells of the change when it is let go, a reader's does not.
-pub struct Watched<T> {
-    topic: Topic,
-    inner: parking_lot::Mutex<T>,
-}
+/// State held in memory that pages show.
+#[derive(Default)]
+pub struct Watched<T>(parking_lot::Mutex<T>);
 
 impl<T> Watched<T> {
-    pub fn new(topic: Topic, value: T) -> Self {
-        Self {
-            topic,
-            inner: parking_lot::Mutex::new(value),
-        }
+    pub fn new(value: T) -> Self {
+        Self(parking_lot::Mutex::new(value))
     }
 
-    pub fn lock(&self) -> Writing<'_, T> {
-        Writing {
-            topic: &self.topic,
-            guard: self.inner.lock(),
-        }
+    /// To read it, or to change what no page shows.
+    pub fn lock(&self) -> parking_lot::MutexGuard<'_, T> {
+        self.0.lock()
     }
 
-    pub fn read(&self) -> parking_lot::MutexGuard<'_, T> {
-        self.inner.lock()
-    }
-}
-
-pub struct Writing<'a, T> {
-    topic: &'a Topic,
-    guard: parking_lot::MutexGuard<'a, T>,
-}
-
-impl<T> std::ops::Deref for Writing<'_, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        &self.guard
-    }
-}
-
-impl<T> std::ops::DerefMut for Writing<'_, T> {
-    fn deref_mut(&mut self) -> &mut T {
-        &mut self.guard
-    }
-}
-
-impl<T> Drop for Writing<'_, T> {
-    fn drop(&mut self) {
-        changed([self.topic.clone()]);
+    /// Makes `change`, which says what is changed by it: that is told once the lock is free.
+    pub fn write<I: IntoIterator<Item = Topic>>(&self, change: impl FnOnce(&mut T) -> I) {
+        let topics = change(&mut self.0.lock());
+        changed(topics);
     }
 }
 

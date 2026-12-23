@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use crate::db::{self, Alternate, Job, JobFile, Json, Source};
 use crate::folders::Folder;
-use crate::live::{self, Topic};
+use crate::live::{Topic, Watched};
 use crate::session::Session;
 
 #[cfg(test)]
@@ -301,7 +301,7 @@ const URL_TIMEOUT: Duration = Duration::from_secs(2 * 3600);
 /// announced (0 when it did not).
 #[derive(Default)]
 struct Fetched {
-    reading: parking_lot::Mutex<slsk_engine::Reading>,
+    reading: Watched<slsk_engine::Reading>,
     size: std::sync::atomic::AtomicU64,
 }
 
@@ -341,7 +341,7 @@ pub struct Jobs {
     stalled_peers: parking_lot::Mutex<HashMap<String, tokio::time::Instant>>,
     /// What each import is doing now. Kept in memory: it is only true
     /// while this process is the one doing it.
-    stages: parking_lot::Mutex<HashMap<Uuid, Stage>>,
+    stages: Watched<HashMap<Uuid, Stage>>,
     /// Fetches from URLs in progress, to follow and to stop.
     fetches: parking_lot::Mutex<HashMap<Uuid, (tokio::task::AbortHandle, Arc<Fetched>)>>,
     http: reqwest::Client,
@@ -729,13 +729,15 @@ impl Jobs {
             let elapsed = window.0.elapsed();
             if elapsed >= Duration::from_secs(1) {
                 let rate = ((received - window.1) as f64 / elapsed.as_secs_f64()) as u64;
-                *fetched.reading.lock() = slsk_engine::Reading {
-                    bytes: received,
-                    speed: rate,
-                    at: chrono::Utc::now().timestamp_millis(),
-                };
+                fetched.reading.write(|reading| {
+                    *reading = slsk_engine::Reading {
+                        bytes: received,
+                        speed: rate,
+                        at: chrono::Utc::now().timestamp_millis(),
+                    };
+                    [Topic::Fetched(id)]
+                });
                 window = (tokio::time::Instant::now(), received);
-                live::changed([Topic::Fetched(id)]);
             }
         }
         file.flush().await?;
@@ -955,47 +957,47 @@ impl Jobs {
         progress: Option<(u64, u64)>,
     ) {
         let now = chrono::Utc::now();
-        let mut stages = self.stages.lock();
-        let base = || self.tagger.musicbrainz_stats().requests;
-        let stage = stages.entry(id).or_insert_with(|| Stage {
-            label: String::new(),
-            since: now,
-            until: None,
-            progress: None,
-            mb_requests: 0,
-            mb_budget: None,
-            mb_base: base(),
-            before_wait: None,
-        });
-        if stage.label == label && stage.until == until && stage.progress == progress {
-            return;
-        }
-        let since = match (&until, stage.before_wait.take()) {
-            // Back from a wait to the stage it interrupted: its own clock.
-            (None, Some((was, since))) if was == label => since,
-            (None, _) if stage.label == label => stage.since,
-            // A wait, or another report of the same wait: what it
-            // interrupted is kept until the importer reports it again.
-            (Some(_), interrupted) => {
-                stage.before_wait = if stage.until.is_none() {
-                    Some((stage.label.clone(), stage.since))
-                } else {
-                    interrupted
-                };
-                if stage.until.is_some() && stage.label == label {
-                    stage.since
-                } else {
-                    now
-                }
+        self.stages.write(|stages| {
+            let base = || self.tagger.musicbrainz_stats().requests;
+            let stage = stages.entry(id).or_insert_with(|| Stage {
+                label: String::new(),
+                since: now,
+                until: None,
+                progress: None,
+                mb_requests: 0,
+                mb_budget: None,
+                mb_base: base(),
+                before_wait: None,
+            });
+            if stage.label == label && stage.until == until && stage.progress == progress {
+                return None;
             }
-            (None, _) => now,
-        };
-        stage.label = label;
-        stage.since = since;
-        stage.until = until;
-        stage.progress = progress;
-        drop(stages);
-        live::changed([Topic::Job(id)]);
+            let since = match (&until, stage.before_wait.take()) {
+                // Back from a wait to the stage it interrupted: its own clock.
+                (None, Some((was, since))) if was == label => since,
+                (None, _) if stage.label == label => stage.since,
+                // A wait, or another report of the same wait: what it
+                // interrupted is kept until the importer reports it again.
+                (Some(_), interrupted) => {
+                    stage.before_wait = if stage.until.is_none() {
+                        Some((stage.label.clone(), stage.since))
+                    } else {
+                        interrupted
+                    };
+                    if stage.until.is_some() && stage.label == label {
+                        stage.since
+                    } else {
+                        now
+                    }
+                }
+                (None, _) => now,
+            };
+            stage.label = label;
+            stage.since = since;
+            stage.until = until;
+            stage.progress = progress;
+            Some(Topic::Job(id))
+        });
     }
 
     fn on_stage(&self, id: Uuid, stage: &sift::progress::Stage) {
@@ -1012,9 +1014,8 @@ impl Jobs {
     }
 
     fn clear_stage(&self, id: Uuid) {
-        if self.stages.lock().remove(&id).is_some() {
-            live::changed([Topic::Job(id)]);
-        }
+        self.stages
+            .write(|stages| stages.remove(&id).map(|_| Topic::Job(id)));
     }
 
     /// Run `fut`, an import of `id`, with each stage it reaches recorded.
