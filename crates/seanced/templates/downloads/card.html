@@ -22,7 +22,7 @@
   {% if let Some(toggle) = self.toggle() %}{{ toggle }}{% endif %}
   {% if let Some(files) = files %}{{ files }}{% endif %}
   {% match self.ask() %}{% when Some with (a) %}<p class="mt-2 mb-0.5">{{ a }}</p>{% when None %}{% endmatch %}
-  {% match j.error %}{% when Some with (e) %}{% if j.status == "failed" %}{{ kit::Notice::bad(e).class("my-0.5 wrap-anywhere") }}{% else %}<p class="my-0.5 text-meta text-muted wrap-anywhere">{{ e }}</p>{% endif %}{% when None %}{% endmatch %}
+  {% match j.error %}{% when Some with (e) %}{% if j.status == "failed" %}{{ kit::Notice::bad(e).class("my-0.5") }}{% else %}<p class="my-0.5 text-meta text-muted wrap-anywhere">{{ e }}</p>{% endif %}{% when None %}{% endmatch %}
   {% if !j.analysis.is_empty() && (on.is_none() || j.status == "suspect" || j.status == "review") %}
     {% filter kit::wrap(kit::Disclosure::new("spectral analysis").class("mt-2").ignore_morph()) %}
     <ul class="mt-1.5 grid gap-1">

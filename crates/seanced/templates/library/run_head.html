@@ -5,5 +5,5 @@
     {{ kit::Meter::new(run.done, run.total.max(1)).label("albums done").class("mt-2") }}
   {% endif %}
   {% if !waiting.is_empty() %}<p class="text-meta text-muted">Then {% for q in waiting %}{% if !loop.first %} · {% endif %}{{ q|lower }}{% endfor %}</p>{% endif %}
-  {% if let Some(e) = run.error %}{{ kit::Notice::bad(e).class("wrap-anywhere") }}{% endif %}
+  {% if let Some(e) = run.error %}{{ kit::Notice::bad(e) }}{% endif %}
 </div>

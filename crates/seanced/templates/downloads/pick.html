@@ -1,7 +1,7 @@
 {#- Drawn into a page already open, whose body has not wired it, so it sends itself. -#}
 {% let form = kit::Form::post(PickFiles::at(*id)) %}
 <form {{ form.attrs() }} class="grid gap-1">
-  {% if let Some(e) = error %}{{ kit::Notice::bad(e).class("my-0.5 wrap-anywhere") }}{% endif %}
+  {% if let Some(e) = error %}{{ kit::Notice::bad(e).class("my-0.5") }}{% endif %}
   {% for f in files %}
     {{ kit::Input::hidden(PickFiles::SHOWN, f.path) }}
     <div class="flex min-w-0 items-center gap-2">{{

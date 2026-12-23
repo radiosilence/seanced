@@ -1207,6 +1207,7 @@
     padding-left: calc(var(--spacing) * 3);
     font-size: var(--text-control);
     line-height: var(--tw-leading, var(--text-control--line-height));
+    overflow-wrap: anywhere;
     display: block;
   }
 
@@ -2218,7 +2219,7 @@
     margin: 0;
   }
 
-  #kit-confirm-error {
+  dialog.sheet > .notice {
     margin-inline: calc(var(--spacing) * 4);
     margin-top: 0;
   }
@@ -4000,6 +4001,7 @@
   }
 
   @media not all and (min-width: 40rem) {
+
     .max-sm\:hidden {
       display: none;
     }

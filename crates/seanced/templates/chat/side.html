@@ -1,5 +1,5 @@
 <div id="chat">
-  {% match error %}{% when Some with (e) %}{{ kit::Notice::bad(e).class("wrap-anywhere") }}{% when None %}
+  {% match error %}{% when Some with (e) %}{{ kit::Notice::bad(e) }}{% when None %}
       <h2 class="section-title">Rooms</h2>
       {% if rooms.is_empty() %}{{ kit::Empty::new("In no rooms.").compact() }}{% endif %}
       <ul class="rows">

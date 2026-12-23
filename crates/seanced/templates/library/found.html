@@ -4,7 +4,7 @@
     {% when Search::Asking %}
       <p class="mt-2 text-meta text-muted">{{ kit::Spinner::new() }} Asking for releases that fit these files…</p>
     {% when Search::Failed with (e) %}
-      {{ kit::Notice::bad(e).class("mt-2 wrap-anywhere") }}
+      {{ kit::Notice::bad(e).class("mt-2") }}
     {% when Search::Found with { candidates, review } %}
       {% if candidates.is_empty() %}<p class="mt-2 text-meta text-muted">{% if discogs %}Neither MusicBrainz nor Discogs has{% else %}MusicBrainz has{% endif %} nothing that fits these files.</p>{% else %}
         <p class="mt-2 text-meta text-muted">Releases that fit these files, closest first.{% if let Some(r) = review %} The tagger would not choose on its own: {{ r }}.{% endif %}</p>

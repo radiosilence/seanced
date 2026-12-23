@@ -1,7 +1,7 @@
 <div id="library">
   {% match listed %}
     {% when None %}<p class="text-muted">{{ kit::Spinner::new() }} Reading the library…</p>
-    {% when Some(Err(e)) %}{{ kit::Notice::warn(e).class("wrap-anywhere") }}
+    {% when Some(Err(e)) %}{{ kit::Notice::warn(e) }}
     {% when Some(Ok(list)) %}{% if list.rows.is_empty() %}{{ kit::Empty::new("No albums match.") }}{% else %}
         {% let total = list.rows.len() %}
         {% let acts = self.acts() %}
