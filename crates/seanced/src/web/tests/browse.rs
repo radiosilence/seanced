@@ -148,6 +148,7 @@ fn place(at: &str, open: &[&str]) -> Place {
         open: open.iter().map(|o| o.as_bytes().to_vec()).collect(),
         filter: String::new(),
         shown: ROWS,
+        found: ROWS,
     }
 }
 
@@ -234,50 +235,65 @@ fn moving_keeps_what_is_open_below_and_the_way_back_down() {
     assert_eq!(side, place("X", &[]));
 }
 
+/// The page at `p`, and how often each of `what` is in it.
+fn drawn<const N: usize>(p: &Place, dirs: &[Directory], what: [&str; N]) -> [usize; N] {
+    let html = Shares::tree(p, dirs, None, false, false).draw();
+    what.map(|what| html.matches(what).count())
+}
+
+const FOLDER: &str = "aria-expanded=";
+const TICK: &str = "type=\"checkbox\"";
+
 #[test]
 fn a_long_folder_is_drawn_as_far_as_it_is_scrolled() {
     let dirs: Vec<Directory> = (0..300)
         .map(|i| dir(&format!("@@m\\{i:05}"), 1))
         .chain([dir("@@m", 300)])
         .collect();
-    let drawn = |p: &Place| {
-        let html = Shares::tree(p, &dirs, None, false, false).draw();
-        let count = |what: &str| html.matches(what).count();
-        (
-            count("aria-expanded="),
-            count("type=\"checkbox\""),
-            count("Show more"),
-        )
-    };
+    let drawn = |p: &Place| drawn(p, &dirs, [FOLDER, TICK, "Download ticked", "Show more"]);
     let mut p = place("@@m", &[]);
-    assert_eq!(drawn(&p), (ROWS, 0, 1));
+    // Its files are after its folders, and there is none to tick yet.
+    assert_eq!(drawn(&p), [200, 0, 0, 1]);
     p = reread(&p.more());
-    assert_eq!(drawn(&p), (300, 2 * ROWS - 300, 1));
+    assert_eq!(drawn(&p), [300, 100, 1, 1]);
     p = reread(&p.more());
-    assert_eq!(drawn(&p), (300, 300, 0));
-    // What a filter finds grows the same.
-    let mut found = place("@@m", &[]);
-    found.filter = "flac".into();
-    assert_eq!(drawn(&found).2, 1);
-    found.shown = 600;
-    assert_eq!(drawn(&found).2, 0);
+    assert_eq!(drawn(&p), [300, 300, 1, 0]);
 }
 
 #[test]
-fn a_folder_opened_in_place_is_counted_and_keeps_how_far_the_tree_goes() {
-    let dirs = vec![dir("@@m\\A", 3), dir("@@m\\B", 1)];
-    let mut p = place("@@m", &["@@m\\A"]);
-    let drawn = |p: &Place| {
-        let (html, more) = tree(p, &dirs, false);
-        let count = |what: &str| html.matches(what).count();
-        (count("aria-expanded="), count(".flac<"), more)
-    };
-    // A, two of the three files in it, and nothing of B.
-    p.shown = 3;
-    assert_eq!(drawn(&p), (1, 2, true));
-    p.shown = 5;
-    assert_eq!(drawn(&p), (2, 3, false));
-    assert_eq!(reread(&p.toggle(b"@@m\\B")).shown, 5);
+fn a_filter_grows_by_itself_and_gives_the_tree_back_as_long_as_it_was() {
+    let dirs = [dir("@@m", 700)];
+    let more = |p: &Place| drawn(p, &dirs, ["Show more"]) == [1];
+    let mut p = place("@@m", &[]);
+    p.shown = 600;
+    p.filter = "flac".into();
+    let (hits, total) = found(&p, &dirs);
+    assert_eq!((hits.len(), total, more(&p)), (ROWS, 700, true));
+    p = reread(&p.more());
+    assert_eq!((p.shown, p.found), (600, 2 * ROWS));
+    p.found = 700;
+    assert!(!more(&p));
+    // The form that narrows it names the tree's length, and not its own.
+    let html = Shares::tree(&p, &dirs, None, false, false).draw();
+    assert!(html.contains("name=\"shown\" value=\"600\""), "{html}");
+    assert!(!html.contains("name=\"found\""));
+}
+
+#[test]
+fn a_folder_opened_in_place_takes_no_row_off_the_page() {
+    let dirs = [
+        dir("@@m\\A", 5),
+        dir("@@m\\A\\in it", 1),
+        dir("@@m\\B", 1),
+        dir("@@m", 2),
+    ];
+    let drawn = |p: &Place| drawn(p, &dirs, [FOLDER, TICK, ".flac<", "Show more"]);
+    let mut p = place("@@m", &[]);
+    p.shown = 4;
+    assert_eq!(drawn(&p), [2, 2, 2, 0]);
+    // A's folder and three of its five files, and its own way to the rest.
+    let p = reread(&p.toggle(b"@@m\\A"));
+    assert_eq!((p.shown, drawn(&p)), (4, [3, 2, 5, 1]));
     assert_eq!(reread(&p.go(b"@@m\\B")).shown, ROWS);
 }
 

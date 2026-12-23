@@ -106,12 +106,16 @@ pub(in crate::web) enum Node {
 }
 
 /// The rows of one folder in the tree: its folders, then its files. Folders
-/// expanded in the address are drawn with their own rows beneath them.
+/// expanded in the address are drawn with their own rows beneath them. Each
+/// has as many rows as the address says and says itself that it has more, so
+/// that expanding one takes no row, and no file that is ticked, off the page.
 #[derive(Template)]
 #[template(path = "browse/nodes.html")]
-pub(super) struct Nodes {
+pub(in crate::web) struct Nodes {
     username: String,
     nodes: Vec<Node>,
+    /// The same with more rows, where there are more.
+    more: Option<Browse>,
     /// They are the open folder's own, whose files can be ticked.
     top: bool,
     /// This client's own shares, which there is nothing to download from.
@@ -122,55 +126,39 @@ impl Nodes {
     fn size(&self, b: &u64) -> String {
         kit::size(*b)
     }
-}
-
-/// The open folder's rows with those of the folders expanded in it, as many
-/// from the top as the address asks for, and whether there are more.
-pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], mine: bool) -> (Html, bool) {
-    let mut room = Room {
-        left: p.shown,
-        full: false,
-    };
-    (rows(p, dirs, &p.at, mine, &mut room), room.full)
-}
-
-/// The rows still to be drawn, whichever folder they are in.
-struct Room {
-    left: usize,
-    /// One was left out.
-    full: bool,
-}
-
-impl Room {
-    /// Whether the next row is drawn.
-    fn takes(&mut self) -> bool {
-        self.full = self.left == 0;
-        self.left = self.left.saturating_sub(1);
-        !self.full
+    /// Whether a file of the folder itself is among them.
+    pub(super) fn has_files(&self) -> bool {
+        self.nodes.iter().any(|n| matches!(n, Node::File(_)))
+    }
+    /// Followed as it comes near at the end of the page, and pressed above
+    /// other rows, or nobody would get past it.
+    fn show_more(&self) -> Option<kit::Button<'_>> {
+        let button = kit::Button::quiet("Show more").href(self.more.as_ref()?);
+        Some(if self.top {
+            button.more()
+        } else {
+            button.stay()
+        })
     }
 }
 
-fn rows(p: &Place, dirs: &[Directory], at: &[u8], mine: bool, room: &mut Room) -> Html {
+/// The rows of the folder at `at`.
+pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool) -> Nodes {
     let (children, here) = level(dirs, at);
-    let mut nodes = Vec::new();
-    for c in children {
-        if !room.takes() {
-            break;
-        }
-        nodes.push(Node::Folder(Box::new(FolderRow {
+    let files = here.map_or(&[][..], |d| &d.files);
+    let more = children.len() + files.len() > p.shown;
+    let folders = children.into_iter().map(|c| {
+        let inner = p.open.contains(&c.path);
+        Node::Folder(Box::new(FolderRow {
             go: p.go(&c.path),
             toggle: p.toggle(&c.path),
-            inner: p
-                .open
-                .contains(&c.path)
-                .then(|| rows(p, dirs, &c.path, mine, room)),
+            inner: inner.then(|| tree(p, dirs, &c.path, mine).draw()),
             name: c.name,
             key: Key(c.path),
             files: c.files,
-        })));
-    }
-    let files = here.into_iter().flat_map(|d| &d.files);
-    nodes.extend(files.take_while(|_| room.takes()).map(|f| {
+        }))
+    });
+    let files = files.iter().map(|f| {
         let mut full = at.to_vec();
         full.push(b'\\');
         full.extend_from_slice(f.name.as_bytes());
@@ -180,14 +168,14 @@ fn rows(p: &Place, dirs: &[Directory], at: &[u8], mine: bool, room: &mut Room) -
             size: f.size,
             quality: quality(f),
         })
-    }));
+    });
     Nodes {
         username: p.username.clone(),
-        nodes,
+        nodes: folders.chain(files).take(p.shown).collect(),
+        more: more.then(|| p.more()),
         top: at == p.at.as_slice(),
         mine,
     }
-    .draw()
 }
 
 pub(in crate::web) struct FolderHit {
@@ -256,7 +244,7 @@ pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) 
         }
         matched.insert(path.clone());
         total += 1;
-        if hits.len() < p.shown {
+        if hits.len() < p.found {
             hits.push(Hit::Folder(FolderHit {
                 name: rel(path).replace('\\', " / "),
                 key: Key(path.clone()),
@@ -277,7 +265,7 @@ pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) 
                 continue;
             }
             total += 1;
-            if hits.len() < p.shown {
+            if hits.len() < p.found {
                 let mut full = name.to_vec();
                 full.push(b'\\');
                 full.extend_from_slice(f.name.as_bytes());
@@ -300,6 +288,8 @@ pub(super) struct Found {
     pub(super) username: String,
     pub(super) hits: Vec<Hit>,
     pub(super) total: usize,
+    /// The same with more of them, where there are more.
+    pub(super) more: Option<Browse>,
     pub(super) mine: bool,
 }
 

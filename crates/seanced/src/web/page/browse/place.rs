@@ -48,8 +48,10 @@ pub(in crate::web) struct Place {
     pub(in crate::web) open: BTreeSet<Vec<u8>>,
     /// Words that narrow the open folder to what is named by all of them.
     pub(in crate::web) filter: String,
-    /// The most rows drawn, of the tree or of what the filter finds.
+    /// The most rows drawn of each folder of the tree.
     pub(in crate::web) shown: usize,
+    /// The most drawn of what the filter finds.
+    pub(in crate::web) found: usize,
 }
 
 /// `path` lies below `dir`, at any depth.
@@ -74,6 +76,7 @@ impl Place {
             at,
             filter: q.filter.trim().to_string(),
             shown: q.shown,
+            found: q.found,
         }
     }
 
@@ -100,11 +103,19 @@ impl Place {
             .open(self.open.iter().map(|p| self.rel(p)).collect::<Vec<_>>())
             .filter(&self.filter)
             .shown(self.shown)
+            .found(self.found)
     }
 
-    /// The same tree with more of its rows drawn.
+    /// The same with more rows drawn, of the tree or of what the filter finds.
     pub(in crate::web) fn more(&self) -> Browse {
-        self.address().shown(self.shown.saturating_add(ROWS))
+        let mut p = self.clone();
+        let rows = if p.filter.is_empty() {
+            &mut p.shown
+        } else {
+            &mut p.found
+        };
+        *rows = rows.saturating_add(ROWS);
+        p.address()
     }
 
     /// The same tree with `path` expanded, or collapsed along with every
@@ -141,6 +152,7 @@ impl Place {
             open,
             filter: String::new(),
             shown: ROWS,
+            found: ROWS,
         }
         .address()
     }
