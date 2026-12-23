@@ -127,6 +127,13 @@ library's list or an album's art does, is worked out beside it: the page is
 drawn without, and again once it is there.
 `web::cost::page_load_cost` measures each page.
 
+A list that can be thousands long is drawn as far as its address says (`shown`),
+since a phone given thousands of rows at once hears no tap until it has laid them
+out: a peer's folder of 5,000 took a slowed one over four seconds. At the end of a
+page its "Show more" is a `more`, which is followed as it comes near. Above other
+things, as the albums of a run are, it is a `stay`, which is pressed, or nobody
+would get past it.
+
 An open page holds about 2 MB once something on it has changed, more than half of
 it brotli's window over what it was sent; with gzip it would hold 1.1 MB. Few
 pages are open at a time, and brotli sends them a fifth to a third less than gzip.

@@ -1,0 +1,1 @@
+- **A long folder in Browse no longer freezes a phone.** A peer's folder of thousands was drawn all at once, and nothing could be tapped for seconds. It opens on 200 rows and grows as you scroll, as do the results of its filter, which used to stop at 500. The Library lists the 200 albums of a run that failed or were done last, with a button for more.
