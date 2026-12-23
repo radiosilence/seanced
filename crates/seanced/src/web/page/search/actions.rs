@@ -1,9 +1,9 @@
 //! What can be done to a search, and to a folder it found.
 
 use anyhow::Context as _;
-use askamastar::{Address as _, Back, post, said};
+use askamastar::{Address as _, Back, Said, post, said};
 use axum::extract::State;
-use axum::response::{IntoResponse as _, Redirect, Response};
+use axum::response::Redirect;
 use uuid::Uuid;
 
 use super::results::{Found, folder_id};
@@ -107,7 +107,7 @@ pub(in crate::web) async fn download(
         folder,
         confirmed,
     }: Download,
-) -> Result<Response, Refused> {
+) -> Result<(Said, Back), Refused> {
     let tab = db::search_tab(&s.app.db, id)
         .await?
         .context("That search is closed.")?;
@@ -118,12 +118,10 @@ pub(in crate::web) async fn download(
     let files = jobs.folder_files(&folder).await?;
     let action = Download::at(id, folder_id(&folder));
     let sizes = files.iter().map(|f| f.1);
-    if let Some(asked) = confirm_download(&action, Vec::new(), confirmed, sizes) {
-        return Ok(asked);
-    }
+    confirm_download(&action, Vec::new(), confirmed, sizes)?;
     jobs.queue_folder(&folder, Some(tab.query), Vec::new(), &files)
         .await?;
     let name = crate::web::folder_heading(&folder.path).unwrap_or(folder.path);
     let words = format!("Downloading {name} from {}", folder.username);
-    Ok((said(words), back).into_response())
+    Ok((said(words), back))
 }

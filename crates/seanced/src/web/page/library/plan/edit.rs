@@ -102,7 +102,7 @@ pub(in crate::web) async fn edit_form(
             let path = &path;
             EditView { slot, path, tracks }.draw()
         }
-        Err(e) => Unread {
+        Err(e) => EditTrouble {
             slot,
             error: format!("{e:#}"),
         }
@@ -112,8 +112,8 @@ pub(in crate::web) async fn edit_form(
 
 /// Why an album's tags could not be read, where the form would be.
 #[derive(Template)]
-#[template(path = "library/unread.html")]
-struct Unread {
+#[template(path = "library/edit_trouble.html")]
+struct EditTrouble {
     slot: String,
     error: String,
 }

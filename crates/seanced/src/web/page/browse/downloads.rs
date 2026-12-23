@@ -4,9 +4,8 @@ use std::collections::BTreeMap;
 
 use anyhow::Context as _;
 use askama::Template;
-use askamastar::{Action, Back, post, said};
+use askamastar::{Action, Back, Said, post, said};
 use axum::extract::State;
-use axum::response::{IntoResponse as _, Response, Result};
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::Directory;
@@ -32,7 +31,7 @@ pub(in crate::web) async fn download_files(
         f,
         confirmed,
     }: DownloadFiles,
-) -> Result<Response, Refused> {
+) -> Result<(Said, Back), Refused> {
     download_album(&s, back, &username, f, confirmed).await
 }
 
@@ -47,7 +46,7 @@ pub(in crate::web) async fn download_file(
     State(s): State<UiState>,
     back: Back,
     DownloadFile { username, key }: DownloadFile,
-) -> Result<Response, Refused> {
+) -> Result<(Said, Back), Refused> {
     download_album(&s, back, &username, vec![key], None).await
 }
 
@@ -66,7 +65,7 @@ async fn download_album(
     username: &str,
     wanted: Vec<Key>,
     confirmed: Option<String>,
-) -> Result<Response, Refused> {
+) -> Result<(Said, Back), Refused> {
     let at = wanted.first().map(|f| parent(&f.0).to_vec());
     let at = at.context("Tick the files to download.")?;
     let listing = listed(s, username)?;
@@ -93,9 +92,7 @@ async fn download_album(
     let fields = wanted.iter().map(|f| (DownloadFiles::F, f.to_string()));
     let action = DownloadFiles::at(username);
     let sizes = files.iter().map(|f| f.1);
-    if let Some(asked) = confirm_download(&action, fields.collect(), confirmed, sizes) {
-        return Ok(asked);
-    }
+    confirm_download(&action, fields.collect(), confirmed, sizes)?;
     let title = dir
         .name
         .to_string_lossy()
@@ -104,7 +101,7 @@ async fn download_album(
         .unwrap_or_default()
         .to_string();
     let job = s.app.jobs.from_files(username, files, title).await?;
-    Ok((said(format!("Downloading {}", job.title)), back).into_response())
+    Ok((said(format!("Downloading {}", job.title)), back))
 }
 
 #[derive(Template)]
@@ -118,23 +115,23 @@ struct DownloadConfirm<'a> {
 }
 
 /// Ask about the files the handler will queue, including artwork and nested
-/// albums, before doing `action` with `fields`. What is agreed to is the
+/// albums, in place of doing `action` with `fields`. What is agreed to is the
 /// total: a listing asked for again can change it between the two requests.
 pub(in crate::web) fn confirm_download(
     action: &Action,
     fields: Vec<(&'static str, String)>,
     confirmed: Option<String>,
     sizes: impl Iterator<Item = u64>,
-) -> Option<Response> {
+) -> Result<(), Refused> {
     let (count, bytes) = sizes.fold((0usize, 0u128), |(n, sum), size| {
         (n + 1, sum + u128::from(size))
     });
     if count <= 50 {
-        return None;
+        return Ok(());
     }
     let confirmation = format!("{count}-{bytes}");
     if confirmed.as_ref() == Some(&confirmation) {
-        return None;
+        return Ok(());
     }
     let size = if bytes < 10_000_000 {
         "<0.01".to_owned()
@@ -149,11 +146,11 @@ pub(in crate::web) fn confirm_download(
         confirmation,
     }
     .draw();
-    Some(askama_datastar::events([crate::web::insert(
+    Err(Refused(askama_datastar::events([crate::web::insert(
         "#download-confirm",
         askama_datastar::ElementPatchMode::Replace,
         &sheet,
-    )]))
+    )])))
 }
 
 /// Every folder at or under `at` that holds music, grouped into albums: a
@@ -244,7 +241,7 @@ pub(in crate::web) async fn download_tree(
         key,
         confirmed,
     }: DownloadTree,
-) -> Result<Response, Refused> {
+) -> Result<(Said, Back), Refused> {
     let listing = listed(&s, &username)?;
     let albums = albums(&listing, &key.0);
     if albums.is_empty() {
@@ -258,9 +255,7 @@ pub(in crate::web) async fn download_tree(
     }
     let action = DownloadTree::at(&username, &key);
     let sizes = albums.values().flatten().map(|f| f.1);
-    if let Some(asked) = confirm_download(&action, Vec::new(), confirmed, sizes) {
-        return Ok(asked);
-    }
+    confirm_download(&action, Vec::new(), confirmed, sizes)?;
     let count = albums.len();
     let mut started = Vec::new();
     for (root, files) in albums {
@@ -277,7 +272,7 @@ pub(in crate::web) async fn download_tree(
         [one_title] => format!("Downloading {one_title}"),
         _ => format!("Downloading {count} albums"),
     };
-    Ok((said(words), back).into_response())
+    Ok((said(words), back))
 }
 
 #[cfg(test)]
@@ -289,7 +284,7 @@ mod confirmation_tests {
         let ask = |count, confirmed: Option<&str>| {
             let sizes = std::iter::repeat_n(20_000_000, count);
             let action = DownloadFiles::at("peer");
-            confirm_download(&action, Vec::new(), confirmed.map(str::to_string), sizes).is_some()
+            confirm_download(&action, Vec::new(), confirmed.map(str::to_string), sizes).is_err()
         };
         assert!(!ask(50, None));
         assert!(ask(51, None));

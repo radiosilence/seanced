@@ -25,8 +25,7 @@ pub(in crate::web) struct Triage {
 pub(in crate::web) struct TriageView {
     frame: Frame,
     at: Triage,
-    causes: Vec<TriageCause>,
-    error: Option<String>,
+    causes: anyhow::Result<Vec<TriageCause>>,
 }
 
 impl TriageView {
@@ -46,15 +45,10 @@ impl Page for Triage {
     type View = TriageView;
 
     async fn load(&self, s: &State<UiState>) -> Result<TriageView> {
-        let (causes, error) = match crate::jobs::views::triage(&s.app, self.days, EXAMPLES).await {
-            Ok(causes) => (causes, None),
-            Err(e) => (Vec::new(), Some(e.to_string())),
-        };
         Ok(TriageView {
             frame: Frame::of(&s.app, Tab::Triage).await?,
             at: self.clone(),
-            causes,
-            error,
+            causes: crate::jobs::views::triage(&s.app, self.days, EXAMPLES).await,
         })
     }
 

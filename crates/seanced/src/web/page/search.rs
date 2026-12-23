@@ -21,7 +21,7 @@ use crate::db::{self, SearchTab};
 use crate::live::{self, Topic};
 use crate::search;
 use crate::web::layout::Frame;
-use crate::web::{UiState, unread};
+use crate::web::{UiState, read};
 
 pub(in crate::web) mod actions;
 mod results;
@@ -80,10 +80,11 @@ impl Page for Search {
     async fn load(&self, s: &State<UiState>) -> Result<SearchView> {
         // A search typed or pasted opens its tabs, and the page moves to the first.
         if self.q.iter().any(|q| !q.trim().is_empty()) {
-            let first = open(s, &self.q.join("\n"), !self.lossless.is_empty()).await;
-            return Err(Self::at().tab(first.map_err(unread)?).redirect().into());
+            let typed = self.q.join("\n");
+            let first = read(open(s, &typed, !self.lossless.is_empty())).await?;
+            return Err(Self::at().tab(first).redirect().into());
         }
-        let tabs = db::search_tabs(&s.app.db).await.map_err(unread)?;
+        let tabs = read(db::search_tabs(&s.app.db)).await?;
         let tab = tabs.iter().find(|t| Some(t.id) == self.tab);
         // A search has nothing to show until it can be sent.
         let sent = |t: &&SearchTab| t.searched_at.is_some() || s.app.session.engine().is_some();

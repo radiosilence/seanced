@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
 use axum::extract::State;
-use axum::response::{Response, Result};
+use axum::response::Result;
 use koan_kit_web as kit;
 use uuid::Uuid;
 
@@ -16,7 +16,7 @@ use crate::App;
 use crate::jobs::views;
 use crate::live::{self, Topic};
 use crate::web::layout::Frame;
-use crate::web::{MOST, PAGE, UiState, unread};
+use crate::web::{MOST, PAGE, UiState, read};
 
 mod advice;
 mod arriving;
@@ -155,19 +155,16 @@ struct Settled {
 }
 
 impl Settled {
-    async fn newest(app: &App, shown: i64, filter: &str) -> Result<Self, Response> {
+    async fn newest(app: &App, shown: i64, filter: &str) -> Result<Self> {
         let shown = shown.clamp(1, MOST);
         let filter = filter.trim();
-        let mut jobs = crate::db::settled_jobs(&app.db, shown + 1, filter)
-            .await
-            .map_err(unread)?;
+        let mut jobs = read(crate::db::settled_jobs(&app.db, shown + 1, filter)).await?;
         let more = shown < MOST && jobs.len() as i64 > shown;
         jobs.truncate(shown as usize);
         let any = !jobs.is_empty()
             || (!filter.is_empty()
-                && !crate::db::settled_jobs(&app.db, 1, "")
-                    .await
-                    .map_err(unread)?
+                && !read(crate::db::settled_jobs(&app.db, 1, ""))
+                    .await?
                     .is_empty());
         Ok(Self {
             jobs: jobs.into_iter().map(Done::from).collect(),
@@ -188,10 +185,8 @@ struct InHand {
 
 impl InHand {
     async fn of(app: &Arc<App>, at: &Downloads) -> Result<Self> {
-        let active = crate::db::active_jobs(&app.db, at.shown.clamp(1, MOST))
-            .await
-            .map_err(unread)?;
-        let jobs = views::job_views(app, active, false).await.map_err(unread)?;
+        let active = read(crate::db::active_jobs(&app.db, at.shown.clamp(1, MOST))).await?;
+        let jobs = read(views::job_views(app, active, false)).await?;
         let at = Arc::new(at.clone());
         let mut in_hand = Self::default();
         for job in jobs {

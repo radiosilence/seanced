@@ -4,11 +4,11 @@
 
 use std::collections::HashSet;
 
+use anyhow::Context as _;
 use askama::Template;
 use askamastar::{get, post};
 use axum::extract::State;
 use axum::http::{StatusCode, header};
-use axum::response::sse::Event;
 use axum::response::{IntoResponse as _, Response};
 use koan_kit_web as kit;
 use uuid::Uuid;
@@ -84,23 +84,26 @@ impl Lazy {
             .loads(&self.url, self.placeholder)
     }
 
-    /// The handler's answer: `body` in place of the disclosure's own, which
-    /// keeps its element and reads `url` again when next opened.
-    pub(super) fn fill(&self, body: kit::Markup) -> Event {
-        kit::Disclosure::fill(&self.id, body).into()
-    }
-
-    /// [`Lazy::fill`] as the whole answer.
-    pub(super) fn answer(&self, body: kit::Markup) -> Response {
-        askama_datastar::events([self.fill(body)])
+    /// The handler's answer: `read`, or why it could not be, in place of the
+    /// disclosure's own, which keeps its element and reads `url` again when
+    /// next opened.
+    pub(super) fn answer(&self, read: anyhow::Result<impl Template>) -> Response {
+        let body = match read {
+            Ok(read) => read.markup(),
+            Err(e) => Trouble {
+                error: format!("{e:#}"),
+            }
+            .markup(),
+        };
+        askama_datastar::events([kit::Disclosure::fill(&self.id, body).into()])
     }
 }
 
 /// A message in place of what a disclosure would have shown.
 #[derive(Template)]
 #[template(path = "downloads/trouble.html")]
-pub(super) struct Trouble {
-    pub(super) error: String,
+struct Trouble {
+    error: String,
 }
 
 /// A job's files and the tags they carry, read when its card asks: the
@@ -108,13 +111,39 @@ pub(super) struct Trouble {
 #[derive(Template)]
 #[template(path = "downloads/files.html")]
 struct Files {
-    error: Option<String>,
     /// Each album the tags name, with a MusicBrainz search for it.
     albums: Vec<(String, String)>,
-    pub(super) tracks: Vec<sift::meta::Track>,
+    tracks: Vec<sift::meta::Track>,
 }
 
 impl Files {
+    fn new(mut tracks: Vec<sift::meta::Track>) -> Self {
+        tracks.sort_by_key(|t| (t.disc, t.track, t.path.clone()));
+        let mut albums: Vec<(String, String)> = Vec::new();
+        for t in &tracks {
+            let artist = t.album_artist.as_ref().or(t.artist.as_ref());
+            let shown = match (artist, &t.album) {
+                (Some(a), Some(b)) => format!("{a} — {b}"),
+                (None, Some(b)) => b.clone(),
+                _ => continue,
+            };
+            if albums.iter().any(|(s, _)| *s == shown) {
+                continue;
+            }
+            let query = [artist.cloned(), t.album.clone()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let search = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("query", &query)
+                .append_pair("type", "release")
+                .append_pair("method", "indexed")
+                .finish();
+            albums.push((shown, format!("https://musicbrainz.org/search?{search}")));
+        }
+        Self { albums, tracks }
+    }
     fn position(&self, t: &sift::meta::Track) -> String {
         match (t.disc, t.track) {
             (Some(d), Some(n)) if t.disc_total.unwrap_or(d) > 1 => format!("{d}-{n}"),
@@ -151,44 +180,9 @@ pub(in crate::web) struct FilesOf {
 }
 
 pub(in crate::web) async fn files(State(s): State<UiState>, FilesOf { id }: FilesOf) -> Response {
-    let (tracks, error) = match s.app.jobs.tracks(id).await {
-        Ok(mut t) => {
-            t.sort_by_key(|t| (t.disc, t.track, t.path.clone()));
-            (t, None)
-        }
-        Err(e) => (Vec::new(), Some(format!("Couldn't read the files: {e:#}"))),
-    };
-    let mut albums: Vec<(String, String)> = Vec::new();
-    for t in &tracks {
-        let artist = t.album_artist.as_ref().or(t.artist.as_ref());
-        let shown = match (artist, &t.album) {
-            (Some(a), Some(b)) => format!("{a} — {b}"),
-            (None, Some(b)) => b.clone(),
-            _ => continue,
-        };
-        if albums.iter().any(|(s, _)| *s == shown) {
-            continue;
-        }
-        let query = [artist.cloned(), t.album.clone()]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" ");
-        let search = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("query", &query)
-            .append_pair("type", "release")
-            .append_pair("method", "indexed")
-            .finish();
-        albums.push((shown, format!("https://musicbrainz.org/search?{search}")));
-    }
-    Lazy::files(id).answer(
-        Files {
-            error,
-            albums,
-            tracks,
-        }
-        .markup(),
-    )
+    let tracks = s.app.jobs.tracks(id).await;
+    let files = tracks.context("Couldn't read the files").map(Files::new);
+    Lazy::files(id).answer(files)
 }
 
 /// The files of a downloading job, each ticked to fetch or not.
@@ -222,7 +216,7 @@ pub(in crate::web) struct PickOf {
 }
 
 pub(in crate::web) async fn pick(State(s): State<UiState>, PickOf { id }: PickOf) -> Response {
-    Lazy::pick(id).answer(Pick::of(&s.app, id, None).await.markup())
+    Lazy::pick(id).answer(Ok(Pick::of(&s.app, id, None).await))
 }
 
 #[post("/jobs/{id}/pick")]
@@ -249,8 +243,7 @@ pub(in crate::web) async fn pick_files(
         .await
         .err()
         .map(|e| format!("{e:#}"));
-    let pick = Pick::of(&s.app, id, error).await.markup();
-    Lazy::pick(id).answer(pick)
+    Lazy::pick(id).answer(Ok(Pick::of(&s.app, id, error).await))
 }
 
 /// A job's files against one release, track by track, as beets shows a
@@ -258,8 +251,7 @@ pub(in crate::web) async fn pick_files(
 #[derive(Template)]
 #[template(path = "downloads/compare.html")]
 struct Compare {
-    error: Option<String>,
-    cmp: Option<sift::Comparison>,
+    c: sift::Comparison,
 }
 
 impl Compare {
@@ -284,11 +276,9 @@ pub(in crate::web) async fn compare(
     let Some(release) = crate::library::release_id(&release) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let (cmp, error) = match s.app.jobs.compare(id, &release).await {
-        Ok(c) => (Some(c), None),
-        Err(e) => (None, Some(format!("Couldn't compare: {e:#}"))),
-    };
-    Lazy::compare(id, &release).answer(Compare { error, cmp }.markup())
+    let compared = s.app.jobs.compare(id, &release).await;
+    let compared = compared.context("Couldn't compare").map(|c| Compare { c });
+    Lazy::compare(id, &release).answer(compared)
 }
 
 #[get("/jobs/{id}/spectrogram/{n}")]

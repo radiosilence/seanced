@@ -15,7 +15,7 @@ use super::disclosures::{Lazy, Spectrogram};
 use super::steps::{Act, Resolve, Step, UseRelease};
 use crate::jobs::views::{self, Job};
 use crate::live::{self, Topic};
-use crate::web::{status_label, unread};
+use crate::web::{read, status_label};
 use crate::{App, db};
 
 #[view("downloads/card.html")]
@@ -47,9 +47,9 @@ impl Part for Card {
     }
 
     async fn load((id, on): Self::Key, app: &Arc<App>) -> Result<Self> {
-        let job = db::job(&app.db, id).await.map_err(unread)?;
+        let job = read(db::job(&app.db, id)).await?;
         let job = job.ok_or(StatusCode::NOT_FOUND)?;
-        let job = views::job_view(app, job, false).await.map_err(unread)?;
+        let job = read(views::job_view(app, job, false)).await?;
         Self::of(app, job, on).await
     }
 

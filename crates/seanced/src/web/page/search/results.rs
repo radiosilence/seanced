@@ -17,7 +17,7 @@ use crate::folders::{Filter, Folder};
 use crate::live::{self, Topic};
 use crate::search;
 use crate::web::page::browse;
-use crate::web::{UiState, unread};
+use crate::web::{UiState, read};
 
 /// The answers as albums, best first.
 pub(super) fn best(responses: &[Arc<SearchResponse>], query: &str, lossless: bool) -> Vec<Folder> {
@@ -116,13 +116,13 @@ impl Part for Results {
     }
 
     async fn load(at: Shown, s: &UiState) -> Result<Self> {
-        let tab = db::search_tab(&s.app.db, at.tab).await.map_err(unread)?;
+        let tab = read(db::search_tab(&s.app.db, at.tab)).await?;
         let tab = tab.ok_or(StatusCode::NOT_FOUND)?;
         // A search lost to a restart starts again here; one running is joined.
         if tab.searched_at.is_none() {
             run(s, tab.id, tab.query.clone(), tab.lossless);
         }
-        let mut found = Found::by(s, &tab).await.map_err(unread)?;
+        let mut found = read(Found::by(s, &tab)).await?;
         let more = found.folders.len().saturating_sub(at.folders);
         found.folders.truncate(at.folders);
         let mut online = Vec::new();

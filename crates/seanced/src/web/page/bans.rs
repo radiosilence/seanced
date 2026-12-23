@@ -11,7 +11,7 @@ use crate::App;
 use crate::live::{self, Topic};
 use crate::social::bans::{BanPattern, set_ban, set_ban_pattern};
 use crate::web::layout::Frame;
-use crate::web::{Refused, UiState};
+use crate::web::{Refused, UiState, filled};
 
 #[get("/bans")]
 pub(in crate::web) struct Bans;
@@ -39,7 +39,7 @@ pub(in crate::web) struct UnbanMatching {
 #[view("bans/page.html")]
 pub(in crate::web) struct BansView {
     frame: Frame,
-    list: List,
+    list: anyhow::Result<List>,
 }
 
 impl Page for Bans {
@@ -61,29 +61,15 @@ impl Page for Bans {
 struct List {
     bans: Vec<String>,
     patterns: Vec<BanPattern>,
-    error: Option<String>,
 }
 
 impl List {
-    async fn of(app: &App) -> Self {
-        let result = async {
-            let engine = app.session.require()?;
-            let bans = crate::db::bans(&app.db, &engine.username()).await?;
-            anyhow::Ok((bans, crate::social::bans::ban_patterns(app).await?))
-        }
-        .await;
-        match result {
-            Ok((bans, patterns)) => Self {
-                bans,
-                patterns,
-                error: None,
-            },
-            Err(e) => Self {
-                bans: Vec::new(),
-                patterns: Vec::new(),
-                error: Some(format!("{e:#}")),
-            },
-        }
+    async fn of(app: &App) -> anyhow::Result<Self> {
+        let engine = app.session.require()?;
+        Ok(Self {
+            bans: crate::db::bans(&app.db, &engine.username()).await?,
+            patterns: crate::social::bans::ban_patterns(app).await?,
+        })
     }
 }
 
@@ -91,10 +77,7 @@ pub(in crate::web) async fn ban(
     State(s): State<UiState>,
     Ban { username }: Ban,
 ) -> Result<Redirect, Refused> {
-    let user = username.trim();
-    if user.is_empty() {
-        return Err(Refused::because("Say who."));
-    }
+    let user = filled(&username, "Say who.")?;
     set_ban(&s.app, user, true).await?;
     Ok(Bans::at().redirect())
 }

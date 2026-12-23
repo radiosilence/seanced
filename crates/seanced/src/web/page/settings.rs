@@ -10,7 +10,7 @@ use super::Tab;
 use crate::App;
 use crate::live::{self, Topic};
 use crate::web::layout::Frame;
-use crate::web::{Refused, UiState};
+use crate::web::{Refused, UiState, filled};
 
 #[get("/settings")]
 pub(in crate::web) struct Settings;
@@ -147,10 +147,7 @@ pub(in crate::web) async fn interest(
     State(s): State<UiState>,
     Interest { item, liked }: Interest,
 ) -> Result<Redirect, Refused> {
-    let item = item.trim();
-    if item.is_empty() {
-        return Err(Refused::because("Say what the interest is."));
-    }
+    let item = filled(&item, "Say what the interest is.")?;
     s.app.social.set_interest(item, Some(liked)).await?;
     Ok(Settings::at().redirect())
 }

@@ -14,7 +14,7 @@ use super::profile::status_word;
 use crate::live::{self, Topic};
 use crate::social::RoomLine;
 use crate::web::layout::Frame;
-use crate::web::{Refused, UiState, unread};
+use crate::web::{Refused, UiState, filled, read};
 
 /// The conversation open, if any.
 #[get("/chat")]
@@ -123,7 +123,7 @@ impl Part for Side {
             });
         }
         let (conversations, buddies) =
-            tokio::try_join!(social.conversations(), social.buddies()).map_err(unread)?;
+            tokio::try_join!(read(social.conversations()), read(social.buddies()))?;
         let mut conversations: Vec<Conversation> = conversations
             .into_iter()
             .map(|(username, last, ours, at, unread)| Conversation {
@@ -286,8 +286,8 @@ impl Part for Thread {
                     thread.note = Some(format!("{e:#}"));
                     return Ok(thread);
                 }
-                social.mark_read(name).await.map_err(unread)?;
-                let said = social.messages(name, LINES as i64).await.map_err(unread)?;
+                read(social.mark_read(name)).await?;
+                let said = read(social.messages(name, LINES as i64)).await?;
                 thread.buddy = social.is_buddy(name).await;
                 thread.note = said.is_empty().then(|| "No messages yet.".into());
                 let line = |(body, ours, at)| Line {
@@ -347,10 +347,7 @@ pub(in crate::web) async fn say(
         message,
     }: Say,
 ) -> Result<Redirect, Refused> {
-    let message = message.trim();
-    if message.is_empty() {
-        return Err(Refused::because("Nothing to send."));
-    }
+    let message = filled(&message, "Nothing to send.")?;
     let social = &s.app.social;
     match kind {
         Kind::Pm => {
@@ -404,10 +401,7 @@ pub(in crate::web) async fn add_buddy(
     back: Back,
     AddBuddy { username, note }: AddBuddy,
 ) -> Result<Redirect, Refused> {
-    let username = username.trim();
-    if username.is_empty() {
-        return Err(Refused::because("Say who to add."));
-    }
+    let username = filled(&username, "Say who to add.")?;
     s.app.social.add_buddy(username, note.trim()).await?;
     Ok(back.or(&Chat::at()))
 }

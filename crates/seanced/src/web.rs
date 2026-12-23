@@ -318,36 +318,57 @@ fn insert(selector: &str, mode: ElementPatchMode, html: &Html) -> Event {
 
 /// A read that failed, as a page's answer: an open page is left as it is and
 /// asks again.
-fn unread(e: impl Into<anyhow::Error>) -> Response {
-    tracing::warn!(error = ?e.into(), "could not read a page");
-    let answer = (
-        http::StatusCode::SERVICE_UNAVAILABLE,
-        "This could not be read. Try again.",
-    );
-    answer.into_response()
+struct Unread(anyhow::Error);
+
+impl IntoResponse for Unread {
+    fn into_response(self) -> Response {
+        tracing::warn!(error = ?self.0, "could not read a page");
+        let answer = (
+            http::StatusCode::SERVICE_UNAVAILABLE,
+            "This could not be read. Try again.",
+        );
+        answer.into_response()
+    }
 }
 
-/// Why an action was not done. The page it was sent from says so: in the
-/// question the action was asked by, or else as a flash.
-struct Refused(anyhow::Error);
+/// What a page shows, as it is read.
+async fn read<T, E: Into<anyhow::Error>>(
+    reading: impl Future<Output = Result<T, E>>,
+) -> Result<T, Unread> {
+    reading.await.map_err(|e| Unread(e.into()))
+}
+
+/// What an action answers in place of having been done: why it was not, or what
+/// it asks first. The page it was sent from says why in the question the action
+/// was asked by, or else as a flash.
+struct Refused(Response);
 
 impl Refused {
     fn because(words: impl std::fmt::Display) -> Self {
-        Self(anyhow::anyhow!("{words}"))
+        let words = words.to_string();
+        Self((http::StatusCode::UNPROCESSABLE_ENTITY, words).into_response())
     }
 }
 
 impl<E: Into<anyhow::Error>> From<E> for Refused {
     fn from(e: E) -> Self {
-        Self(e.into())
+        Self::because(format_args!("{:#}", e.into()))
     }
 }
 
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
-        let words = format!("{:#}", self.0);
-        (http::StatusCode::UNPROCESSABLE_ENTITY, words).into_response()
+        self.0
     }
+}
+
+/// What was typed, trimmed, or a refusal in these `words` if that is nothing.
+fn filled<'a>(typed: &'a str, words: &str) -> Result<&'a str, Refused> {
+    let typed = typed.trim();
+    if typed.is_empty() {
+        return Err(Refused::because(words));
+    }
+    Ok(typed)
 }
 
 /// A form body whose fields may repeat (checkboxes, several hidden paths),

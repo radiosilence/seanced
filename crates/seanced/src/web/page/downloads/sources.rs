@@ -1,6 +1,7 @@
 //! Where a job's files come from, the other copies it can move to, and what has
 //! happened to it: on the job's own page, and read into its card on the list.
 
+use anyhow::Context as _;
 use askama::Template;
 use askamastar::get;
 use axum::extract::State;
@@ -8,9 +9,9 @@ use axum::response::Response;
 use koan_kit_web as kit;
 use uuid::Uuid;
 
-use super::disclosures::{Lazy, Trouble};
+use super::disclosures::Lazy;
+use crate::web::UiState;
 use crate::web::page::{browse, triage};
-use crate::web::{Draw as _, UiState};
 
 /// A job's current source, the other copies it can move to, and its history.
 #[derive(Template)]
@@ -132,22 +133,14 @@ pub(in crate::web) async fn sources(
     State(s): State<UiState>,
     SourcesOf { id }: SourcesOf,
 ) -> Response {
-    let (job, events) = tokio::join!(
+    let read = tokio::try_join!(
         crate::db::job(&s.app.db, id),
         crate::db::job_events(&s.app.db, id)
     );
-    match (job, events) {
-        (Ok(job), Ok(events)) => {
-            Lazy::sources(id, job.as_ref().map_or(0, |j| j.alternates.0.len()))
-                .answer(Sources::new(job.as_ref(), events).markup())
-        }
-        (Err(e), _) | (_, Err(e)) => Lazy::sources(id, 0).answer(
-            Trouble {
-                error: format!("Couldn't read the history: {e:#}"),
-            }
-            .markup(),
-        ),
-    }
+    let sources = read
+        .context("Couldn't read the history")
+        .map(|(job, events)| Sources::new(job.as_ref(), events));
+    Lazy::sources(id, 0).answer(sources)
 }
 
 #[cfg(test)]

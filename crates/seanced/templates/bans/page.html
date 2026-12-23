@@ -36,7 +36,7 @@
     {{ kit::Button::bordered("Ban matching names").submit() }}
   </form>
   <div id="bans">
-    {% match list.error %}{% when Some with (e) %}{{ kit::Notice::bad(e) }}{% when None %}
+    {% match list %}{% when Err(e) %}{{ kit::Notice::bad("{:#}"|format(e)) }}{% when Ok(list) %}
         <p class="text-meta text-muted">A banned user gets no uploads, browsing or search results from you.</p>
         {% if list.bans.is_empty() %}{{ kit::Empty::new("Nobody is banned.") }}{% endif %}
         <ul class="rows">

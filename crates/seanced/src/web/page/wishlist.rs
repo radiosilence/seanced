@@ -12,7 +12,7 @@ use crate::App;
 use crate::live::{self, Topic};
 use crate::social::Wish;
 use crate::web::layout::Frame;
-use crate::web::{Refused, UiState};
+use crate::web::{Refused, UiState, filled};
 
 #[get("/wishlist")]
 pub(in crate::web) struct Wishlist;
@@ -35,7 +35,7 @@ pub(in crate::web) struct Remove {
 #[view("wishlist/page.html")]
 pub(in crate::web) struct WishlistView {
     frame: Frame,
-    wishes: Wishes,
+    wishes: anyhow::Result<Wishes>,
 }
 
 impl Page for Wishlist {
@@ -62,24 +62,14 @@ struct Row {
 
 struct Wishes {
     rows: Vec<Row>,
-    error: Option<String>,
     /// The wish searched next, by its id, and when (ms since the epoch).
     next: Option<(Uuid, i64)>,
 }
 
 impl Wishes {
-    async fn of(app: &App) -> Self {
+    async fn of(app: &App) -> anyhow::Result<Self> {
         let social = &app.social;
-        let (wishes, granted) = match tokio::try_join!(social.wishes(), social.granted()) {
-            Ok(read) => read,
-            Err(e) => {
-                return Self {
-                    rows: Vec::new(),
-                    error: Some(format!("{e:#}")),
-                    next: None,
-                };
-            }
-        };
+        let (wishes, granted) = tokio::try_join!(social.wishes(), social.granted())?;
         let row = |wish: Wish| Row {
             job: wish.job_id.and_then(|id| granted.get(&id).cloned()),
             wish,
@@ -90,13 +80,9 @@ impl Wishes {
             .iter()
             .filter(|r| r.wish.job_id.is_none())
             .min_by_key(|r| r.wish.searched_at)
-            .zip(app.social.next_wish())
+            .zip(social.next_wish())
             .map(|(r, at)| (r.wish.id, at.timestamp_millis()));
-        Self {
-            rows,
-            error: None,
-            next,
-        }
+        Ok(Self { rows, next })
     }
     fn searched(&self, w: &Wish) -> Option<kit::Time<'static>> {
         w.searched_at.map(crate::web::ago)
@@ -115,10 +101,7 @@ pub(in crate::web) async fn add(
     State(s): State<UiState>,
     Add { q, lossless, grab }: Add,
 ) -> Result<Redirect, Refused> {
-    let q = q.trim();
-    if q.is_empty() {
-        return Err(Refused::because("Say what to look for."));
-    }
+    let q = filled(&q, "Say what to look for.")?;
     s.app.social.add_wish(q, lossless, grab).await?;
     Ok(Wishlist::at().redirect())
 }

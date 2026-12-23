@@ -27,8 +27,7 @@
   <section class="min-w-0">
     <h2 class="section-title">The last week</h2>
     <div id="activity-trends" class="grid min-w-0 gap-4 *:min-w-0">
-      {% match trends.error %}{% when Some with (e) %}{{ kit::Notice::bad(e) }}{% when None %}{% endmatch %}
-      {% match trends.trends %}{% when Some with (t) %}
+      {% match trends %}{% when Err(e) %}{{ kit::Notice::bad("{:#}"|format(e)) }}{% when Ok(trends) %}{% let t = trends.0 %}
           <p class="text-meta text-muted">{{ t.searches }} searches reached you; your shares answered {{ t.matched }} ({{ trends.share(t.matched, t.searches) }}%). {{ trends.share(t.distributed, t.searches) }}% came through the distributed network.</p>
           <div>
             <h3>Most searched</h3>
@@ -50,7 +49,7 @@
             {% if t.visitors.is_empty() %}{{ kit::Empty::new("Nobody yet on more than one day.").compact() }}{% endif %}
             <ul class="rows">{% for v in t.visitors %}<li class="flex min-w-0 flex-wrap items-baseline gap-x-2"><a class="min-w-0 flex-auto wrap-anywhere" href="{{ crate::web::profile_href(v.username) }}">{{ v.username }}</a><span class="text-meta text-muted">{{ v.days }} days · {{ v.events }} times · last {{ trends.ago(v.last) }}</span></li>{% endfor %}</ul>
           </div>
-        {% when None %}{% endmatch %}
+      {% endmatch %}
     </div>
   </section>
 </div>

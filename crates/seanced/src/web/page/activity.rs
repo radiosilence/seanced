@@ -22,7 +22,7 @@ pub(in crate::web) struct Activity;
 pub(in crate::web) struct ActivityView {
     frame: Frame,
     feed: Feed,
-    trends: Trends,
+    trends: anyhow::Result<Trends>,
 }
 
 impl Page for Activity {
@@ -33,7 +33,7 @@ impl Page for Activity {
         Ok(ActivityView {
             frame: Frame::of(&s.app, Tab::Activity).await?,
             feed: Feed::now(&s.app),
-            trends: Trends::of(&s.app).await,
+            trends: s.app.activity.week().await.map(Trends),
         })
     }
 
@@ -76,24 +76,9 @@ impl Feed {
 }
 
 /// The last week, summed up.
-struct Trends {
-    trends: Option<Arc<Totals>>,
-    error: Option<String>,
-}
+struct Trends(Arc<Totals>);
 
 impl Trends {
-    async fn of(app: &App) -> Self {
-        match app.activity.week().await {
-            Ok(t) => Self {
-                trends: Some(t),
-                error: None,
-            },
-            Err(e) => Self {
-                trends: None,
-                error: Some(format!("{e:#}")),
-            },
-        }
-    }
     fn share(&self, part: &u64, whole: &u64) -> u64 {
         (part * 100).checked_div(*whole).unwrap_or(0)
     }

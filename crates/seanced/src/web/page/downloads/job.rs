@@ -15,7 +15,7 @@ use super::sources::Sources;
 use crate::jobs::views::job_view;
 use crate::live::{self, Topic};
 use crate::web::layout::Frame;
-use crate::web::{Draw as _, UiState, unread};
+use crate::web::{Draw as _, UiState, read};
 
 #[get("/jobs/{id}")]
 pub(in crate::web) struct Job {
@@ -39,11 +39,10 @@ impl Page for Job {
 
     async fn load(&self, s: &State<UiState>) -> Result<JobView> {
         let app = &s.app;
-        let (job, events) = tokio::join!(
-            crate::db::job(&app.db, self.id),
-            crate::db::job_events(&app.db, self.id)
-        );
-        let (job, events) = (job.map_err(unread)?, events.map_err(unread)?);
+        let (job, events) = tokio::try_join!(
+            read(crate::db::job(&app.db, self.id)),
+            read(crate::db::job_events(&app.db, self.id))
+        )?;
         let known = job.is_some() || !events.is_empty();
         let sources = Sources::new(job.as_ref(), events);
         let import_log = job
@@ -52,7 +51,7 @@ impl Page for Job {
             .filter(|l| !l.trim().is_empty());
         let card = match job {
             Some(job) => {
-                let job = job_view(app, job, false).await.map_err(unread)?;
+                let job = read(job_view(app, job, false)).await?;
                 Some(Card::of(app, job, None).await?)
             }
             None => None,
