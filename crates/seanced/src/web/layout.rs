@@ -53,9 +53,8 @@ impl Frame {
         })
     }
 
-    pub(super) fn heading(mut self, heading: String) -> Self {
-        self.heading = Some(heading);
-        self
+    pub(super) fn heading(self, heading: Option<String>) -> Self {
+        Self { heading, ..self }
     }
 
     /// The build this is, leading to its release's notes, or to its commit when

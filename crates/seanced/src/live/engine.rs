@@ -90,30 +90,19 @@ impl Seen {
             let uploads = seen.uploads.iter();
             uploads.map(|t| (t.id, t.state)).collect()
         };
-        let differs = [
-            (
-                Topic::Account,
-                before.is_none_or(|b| b.account != self.account),
-            ),
-            (
-                Topic::Shares,
-                before.is_none_or(|b| b.shares != self.shares),
-            ),
-            (
-                Topic::Settings,
-                before.is_none_or(|b| b.settings != self.settings),
-            ),
-            (Topic::Network, before.is_none_or(|b| b.line != self.line)),
-            (
-                Topic::Uploads,
-                before.is_none_or(|b| states(b) != states(self)),
-            ),
-            (
-                Topic::Sending,
-                before.is_none_or(|b| b.uploads != self.uploads),
-            ),
-        ];
-        let differs = differs.into_iter().filter(|(_, differs)| *differs);
+        let same = |b: &Self| {
+            [
+                (Topic::Account, b.account == self.account),
+                (Topic::Shares, b.shares == self.shares),
+                (Topic::Settings, b.settings == self.settings),
+                (Topic::Network, b.line == self.line),
+                (Topic::Uploads, states(b) == states(self)),
+                (Topic::Sending, b.uploads == self.uploads),
+            ]
+        };
+        // The first time, everything differs.
+        let same = before.map_or_else(|| same(self).map(|(topic, _)| (topic, false)), same);
+        let differs = same.into_iter().filter(|(_, same)| !same);
         let was = |peer| before.and_then(|b| b.downloads.get(peer));
         let known = before.into_iter().flat_map(|b| b.downloads.keys());
         let peers = known.chain(self.downloads.keys());

@@ -155,8 +155,5 @@ pub(in crate::web) async fn batch_form(
     body: Bytes,
 ) -> Result<Response, Refused> {
     let rows = selection(&s, &fields(&body)).await?;
-    if rows.is_empty() {
-        return Err(Refused::because("nothing selected"));
-    }
     Ok(crate::web::one(BatchView { rows: &rows }.draw()))
 }

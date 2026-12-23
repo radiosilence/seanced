@@ -63,7 +63,7 @@ impl Page for Job {
             None => "Removed download".into(),
         };
         let view = JobView {
-            frame: Frame::of(app, Tab::Downloads).await?.heading(heading),
+            frame: Frame::of(app, Tab::Downloads).await?.heading(Some(heading)),
             card: card.map(|card| card.into_live(app)),
             sources: known.then_some(sources),
             import_log,

@@ -399,21 +399,19 @@ pub(super) async fn rows(s: &UiState, terms: &[String]) -> anyhow::Result<Vec<Ro
 }
 
 /// The albums ticked in the list (or the one open in detail), or with
-/// `all`, every album the filter admits, in list order.
+/// `all`, every album the filter admits, in list order. There is one at least.
 pub(super) async fn selection(s: &UiState, form: &[(String, String)]) -> anyhow::Result<Vec<Row>> {
-    let filter = Filter::from_fields(form);
-    if field(form, "all").is_some() {
-        return listing(s, &filter).await;
-    }
-    let ticked: Vec<&str> = form
-        .iter()
-        .filter(|(k, v)| k == "path" && !v.is_empty())
-        .map(|(_, v)| v.as_str())
-        .collect();
-    if ticked.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut terms = by_path(ticked);
-    terms.extend(["added-", "albumartist+", "album+"].map(String::from));
-    rows(s, &terms).await
+    let ticked = form.iter().filter(|(k, v)| k == "path" && !v.is_empty());
+    let ticked: Vec<&str> = ticked.map(|(_, v)| v.as_str()).collect();
+    let selected = if field(form, "all").is_some() {
+        listing(s, &Filter::from_fields(form)).await?
+    } else if ticked.is_empty() {
+        Vec::new()
+    } else {
+        let mut terms = by_path(ticked);
+        terms.extend(["added-", "albumartist+", "album+"].map(String::from));
+        rows(s, &terms).await?
+    };
+    anyhow::ensure!(!selected.is_empty(), "Select an album first.");
+    Ok(selected)
 }

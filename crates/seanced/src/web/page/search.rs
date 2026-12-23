@@ -93,10 +93,7 @@ impl Page for Search {
         };
         let frame = Frame::of(&s.app, Tab::Search).await?;
         Ok(SearchView {
-            frame: match tab {
-                Some(t) => frame.heading(t.query.clone()),
-                None => frame,
-            },
+            frame: frame.heading(tab.map(|t| t.query.clone())),
             at: self.clone(),
             q: tab.map_or_else(String::new, |t| t.query.clone()),
             lossless: tab.is_none_or(|t| t.lossless),

@@ -160,9 +160,6 @@ pub(in crate::web) async fn convert(
     body: Bytes,
 ) -> Result<(Said, Back), Refused> {
     let rows = selection(&s, &fields(&body)).await?;
-    if rows.is_empty() {
-        return Err(Refused::because("Select an album first."));
-    }
     let selected = rows.len();
     let paths = rows.into_iter().map(|r| r.album.path).collect();
     let paths = s.app.library.unconverted(paths).await?;

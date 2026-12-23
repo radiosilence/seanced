@@ -2,6 +2,7 @@
 //! the job and says nothing more: the open page shows the change, which is the
 //! confirmation.
 
+use anyhow::Context as _;
 use askamastar::{Address as _, Back, post, said};
 use axum::extract::State;
 use axum::response::{IntoResponse as _, Redirect, Response, Result};
@@ -89,7 +90,7 @@ pub(in crate::web) async fn resolve(
     Resolve { id, release }: Resolve,
 ) -> Result<Back, Refused> {
     let release = crate::library::release_id(&release);
-    let release = release.ok_or_else(|| Refused::because("That is not a release."))?;
+    let release = release.context("That is not a release.")?;
     s.app.jobs.import_soon(id, false, Some(release)).await?;
     Ok(back)
 }

@@ -240,11 +240,7 @@ impl Page for Browse {
         });
         let frame = Frame::of(&s.app, Tab::Browse).await?;
         Ok(BrowseView {
-            frame: if p.username.is_empty() {
-                frame
-            } else {
-                frame.heading(p.username.clone())
-            },
+            frame: frame.heading((!p.username.is_empty()).then(|| p.username.clone())),
             username: p.username,
             me: engine.map(|e| e.username()),
             shares,

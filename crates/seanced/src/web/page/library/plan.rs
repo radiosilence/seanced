@@ -256,9 +256,6 @@ pub(in crate::web) async fn previewed(
     form: Vec<(String, String)>,
 ) -> Result<Response, Refused> {
     let rows = selection(&s, &form).await?;
-    if rows.is_empty() {
-        return Err(Refused::because("nothing selected"));
-    }
     let root = s.app.library.root().to_string_lossy().into_owned();
     let ask = ask(&s, action, &form, &rows).await?;
     let slot = slot_in(&form);

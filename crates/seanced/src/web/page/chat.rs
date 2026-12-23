@@ -54,11 +54,7 @@ impl Page for Chat {
         };
         let frame = Frame::of(&s.app, Tab::Chat).await?;
         Ok(ChatView {
-            frame: if thread.is_some() {
-                frame.heading(at.name.clone())
-            } else {
-                frame
-            },
+            frame: frame.heading(thread.is_some().then(|| at.name.clone())),
             thread,
             side: Side::live((), s).await?,
             rooms: Rooms::live(at.rooms.trim().to_string(), s).await?,

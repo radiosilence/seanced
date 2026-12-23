@@ -11,6 +11,7 @@ use koan_kit_web as kit;
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::Directory;
 
+use super::Listing;
 use super::place::{Key, parent, under, within};
 use crate::web::{Draw, Refused, UiState};
 
@@ -50,8 +51,12 @@ pub(in crate::web) async fn download_file(
     download_album(&s, back, &username, vec![key], None).await
 }
 
-/// What is said when a peer's listing has lapsed since the page showed it.
-const EXPIRED: &str = "That listing has expired; browse the folder again.";
+/// The listing the page was drawn from, unless it has lapsed since.
+fn listed(s: &UiState, username: &str) -> anyhow::Result<Listing> {
+    let answer = s.peers.shares.answer(username).and_then(Result::ok);
+    let (listing, _) = answer.context("That listing has expired; browse the folder again.")?;
+    Ok(listing)
+}
 
 /// `wanted`, all in one folder. Sizes come from the listing the page was drawn
 /// from, not from the form.
@@ -62,15 +67,11 @@ async fn download_album(
     wanted: Vec<Key>,
     confirmed: Option<String>,
 ) -> Result<Response, Refused> {
-    let Some(at) = wanted.first().map(|f| parent(&f.0).to_vec()) else {
-        return Err(Refused::because("Tick the files to download."));
-    };
-    let Some(Ok((listing, _))) = s.peers.shares.answer(username) else {
-        return Err(Refused::because(EXPIRED));
-    };
-    let Some(dir) = listing.iter().find(|d| d.name.as_bytes() == at.as_slice()) else {
-        return Err(Refused::because("That folder is no longer in the listing."));
-    };
+    let at = wanted.first().map(|f| parent(&f.0).to_vec());
+    let at = at.context("Tick the files to download.")?;
+    let listing = listed(s, username)?;
+    let dir = listing.iter().find(|d| d.name.as_bytes() == at.as_slice());
+    let dir = dir.context("That folder is no longer in the listing.")?;
     let files: Vec<(RawStr, u64)> = dir
         .files
         .iter()
@@ -244,9 +245,7 @@ pub(in crate::web) async fn download_tree(
         confirmed,
     }: DownloadTree,
 ) -> Result<Response, Refused> {
-    let Some(Ok((listing, _))) = s.peers.shares.answer(&username) else {
-        return Err(Refused::because(EXPIRED));
-    };
+    let listing = listed(&s, &username)?;
     let albums = albums(&listing, &key.0);
     if albums.is_empty() {
         return Err(Refused::because("There is no music under that folder."));

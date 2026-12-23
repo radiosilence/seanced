@@ -10,6 +10,7 @@
 
 use std::time::Duration;
 
+use anyhow::Context as _;
 use askamastar::{Address as _, Back, Changes, Live, Page, Part, Said, get, post, said, view};
 use axum::extract::{Multipart, State};
 use axum::http::StatusCode;
@@ -57,11 +58,7 @@ impl Page for Profile {
         let username = self.username.trim().to_string();
         let frame = Frame::of(&s.app, Tab::Profile).await?;
         let mut view = ProfileView {
-            frame: if username.is_empty() {
-                frame
-            } else {
-                frame.heading(username.clone())
-            },
+            frame: frame.heading((!username.is_empty()).then(|| username.clone())),
             username,
             card: None,
             edit: None,
@@ -413,8 +410,11 @@ pub(in crate::web) async fn save(
     back: Back,
     mut multipart: Multipart,
 ) -> Result<(Said, Back), Refused> {
-    let engine = s.app.session.engine().cloned();
-    let engine = engine.ok_or_else(|| Refused::because("Sign in to Soulseek first."))?;
+    let engine = s
+        .app
+        .session
+        .engine()
+        .context("Sign in to Soulseek first.")?;
     let mut description = None;
     let mut upload = Vec::new();
     let mut clear = false;

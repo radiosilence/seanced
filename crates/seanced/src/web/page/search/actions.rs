@@ -1,5 +1,6 @@
 //! What can be done to a search, and to a folder it found.
 
+use anyhow::Context as _;
 use askamastar::{Address as _, Back, post, said};
 use axum::extract::State;
 use axum::response::{IntoResponse as _, Redirect, Response};
@@ -78,8 +79,9 @@ pub(in crate::web) async fn again(
     back: Back,
     Again { id }: Again,
 ) -> Result<Back, Refused> {
-    let tab = db::search_tab(&s.app.db, id).await?;
-    let tab = tab.ok_or_else(|| Refused::because("That search is closed."))?;
+    let tab = db::search_tab(&s.app.db, id)
+        .await?
+        .context("That search is closed.")?;
     db::rerun_search_tab(&s.app.db, id).await?;
     search::forget_answers(&tab.query);
     run(&s, id, tab.query, tab.lossless);
@@ -106,12 +108,12 @@ pub(in crate::web) async fn download(
         confirmed,
     }: Download,
 ) -> Result<Response, Refused> {
-    let tab = db::search_tab(&s.app.db, id).await?;
-    let tab = tab.ok_or_else(|| Refused::because("That search is closed."))?;
+    let tab = db::search_tab(&s.app.db, id)
+        .await?
+        .context("That search is closed.")?;
     let folders = Found::by(&s, &tab).await?.folders;
     let folder = folders.into_iter().find(|f| folder_id(f) == folder);
-    let folder =
-        folder.ok_or_else(|| Refused::because("The search no longer finds that folder."))?;
+    let folder = folder.context("The search no longer finds that folder.")?;
     let jobs = &s.app.jobs;
     let files = jobs.folder_files(&folder).await?;
     let action = Download::at(id, folder_id(&folder));
