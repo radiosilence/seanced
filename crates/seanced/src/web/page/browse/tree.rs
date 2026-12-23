@@ -101,7 +101,7 @@ pub(in crate::web) struct FolderRow {
 }
 
 pub(in crate::web) enum Node {
-    Folder(FolderRow),
+    Folder(Box<FolderRow>),
     File(FileRow),
 }
 
@@ -157,7 +157,7 @@ fn rows(p: &Place, dirs: &[Directory], at: &[u8], mine: bool, room: &mut Room) -
         if !room.takes() {
             break;
         }
-        nodes.push(Node::Folder(FolderRow {
+        nodes.push(Node::Folder(Box::new(FolderRow {
             go: p.go(&c.path),
             toggle: p.toggle(&c.path),
             inner: p
@@ -167,7 +167,7 @@ fn rows(p: &Place, dirs: &[Directory], at: &[u8], mine: bool, room: &mut Room) -
             name: c.name,
             key: Key(c.path),
             files: c.files,
-        }));
+        })));
     }
     let files = here.into_iter().flat_map(|d| &d.files);
     nodes.extend(files.take_while(|_| room.takes()).map(|f| {
