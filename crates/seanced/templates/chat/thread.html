@@ -7,8 +7,8 @@
       </div>
     {% else %}
       <div class="mt-2.5 flex flex-wrap items-center gap-2">
-        <form{{ crate::web::page::chat::Leave::at().form() }}>
-          {{ kit::Input::hidden(crate::web::page::chat::Leave::ROOM, name) }}
+        <form{{ Leave::at().form() }}>
+          {{ kit::Input::hidden(Leave::ROOM, name) }}
           {{ kit::Button::quiet("Leave room").submit() }}
         </form>
       </div>
@@ -18,9 +18,9 @@
           )
       %}<p class="text-meta text-muted wrap-anywhere">{% for m in members %}{% if !loop.first %}, {% endif %}<a href="{{ crate::web::profile_href(m) }}">{{ m }}</a>{% endfor %}</p>{% endfilter %}{% endif %}
     {% endif %}
-    <form{{ crate::web::page::chat::Say::at(kind, name).form() }} class="mt-2.5 flex items-end gap-2">
+    <form{{ Say::at(kind, name).form() }} class="mt-2.5 flex items-end gap-2">
       {{
-          kit::Textarea::new(crate::web::page::chat::Say::MESSAGE)
+          kit::Textarea::new(Say::MESSAGE)
               .rows(2)
               .label("Message")
               .placeholder("Message")

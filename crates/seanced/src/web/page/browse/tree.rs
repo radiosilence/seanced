@@ -9,6 +9,7 @@ use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::Directory;
 
 use super::Browse;
+use super::downloads::{DownloadFile, DownloadFiles, DownloadTree};
 use super::place::{Key, Place, under, within};
 use crate::web::Draw;
 

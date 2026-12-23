@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response, Result};
 use koan_kit_web as kit;
 
 use super::plan::{Action, previewed};
-use super::{key, slot_of};
+use super::{Dismiss, Part, key, slot_of};
 use crate::art::{AlbumArt, Image};
 use crate::web::{Draw, Refused, UiState, field};
 

@@ -1,10 +1,10 @@
 <div id="browse">
-  {% match note %}{% when Some with (n) %}<p class="text-meta text-muted">{% if asking %}{{ kit::Spinner::new() }} {% endif %}{{ n }}</p>{% if !asking %}{{ kit::Button::quiet("Ask again").class("mt-2").post(crate::web::page::browse::Refresh::at(username)) }}{% endif %}{% when None %}
+  {% match note %}{% when Some with (n) %}<p class="text-meta text-muted">{% if asking %}{{ kit::Spinner::new() }} {% endif %}{{ n }}</p>{% if !asking %}{{ kit::Button::quiet("Ask again").class("mt-2").post(Refresh::at(username)) }}{% endif %}{% when None %}
       <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
         <strong class="min-w-0 flex-auto wrap-anywhere">{% if mine %}Your shares{% else %}<a href="{{ crate::web::profile_href(username) }}">{{ username }}</a>{% endif %}</strong>
       </div>
       <div class="mt-2.5 flex flex-wrap items-center gap-2">
-        {{ kit::Button::quiet("Refresh").post(crate::web::page::browse::Refresh::at(username)) }}
+        {{ kit::Button::quiet("Refresh").post(Refresh::at(username)) }}
         {% if !mine %}{{ kit::Button::quiet("Profile").href(crate::web::profile_href(username)) }}{{ kit::Button::quiet("Message").href(crate::web::message_href(username)) }}{{ crate::web::peer::ban_button(username, *banned) }}{% endif %}
       </div>
       <div class="text-meta text-muted wrap-anywhere">{{ folders }} folders{% match info %}{% when Some with (i) %} · {{ i.uploads }} uploads · queue {{ i.queue }} · {% if i.free %}{{ kit::Status::ok("free slot") }}{% else %}no free slot{% endif %}{% when None %}{% endmatch %}</div>
@@ -18,13 +18,13 @@
         {% for c in crumbs %}{% if !loop.first %}<span class="text-meta text-muted">/</span>{% endif %}{{ kit::Link::new(c.name, c.to).current(loop.last).class("wrap-anywhere") }}{% endfor %}
       </nav>
       <form{{ at.live_form() }} class="mt-2.5 flex flex-wrap items-center gap-2">
-        {{ kit::Input::hidden(crate::web::page::browse::Browse::USERNAME, username) }}
-        {{ kit::Input::hidden(crate::web::page::browse::Browse::KEY, at.key.to_string()) }}
+        {{ kit::Input::hidden(Browse::USERNAME, username) }}
+        {{ kit::Input::hidden(Browse::KEY, at.key.to_string()) }}
         {# Carried so that emptying the filter gives the tree back as it was. #}
-        {% for o in at.open %}{{ kit::Input::hidden(crate::web::page::browse::Browse::OPEN, o) }}{% endfor %}
+        {% for o in at.open %}{{ kit::Input::hidden(Browse::OPEN, o) }}{% endfor %}
         {{
             kit::FilterField::new(
-                kit::Input::search(crate::web::page::browse::Browse::FILTER)
+                kit::Input::search(Browse::FILTER)
                     .value(at.filter)
                     .label("Filter this folder by name")
                     .placeholder("Filter by name")
@@ -36,8 +36,8 @@
       </form>
       {% if !mine && tree_files > 0 && at.filter.is_empty() %}
         <div class="mt-2.5 flex flex-wrap items-center gap-2">
-          <form{{ crate::web::page::browse::downloads::DownloadTree::at(username, at.key).form() }}>{{ kit::Button::primary("Download folder · {} files"|format(tree_files)).submit() }}</form>
-          {% if has_files %}<form id="browse-files"{{ crate::web::page::browse::downloads::DownloadFiles::at(username).form() }}>
+          <form{{ downloads::DownloadTree::at(username, at.key).form() }}>{{ kit::Button::primary("Download folder · {} files"|format(tree_files)).submit() }}</form>
+          {% if has_files %}<form id="browse-files"{{ downloads::DownloadFiles::at(username).form() }}>
               {{ kit::Button::primary("Download ticked").submit() }}
           </form>{% endif %}
         </div>
