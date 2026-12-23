@@ -1,0 +1,1 @@
+- **The current tab is in sight on a phone.** The row of tabs always started at search, so on most pages the tab you were on was off the side of the screen. The row shows it now as a page opens, as you go to another and as you go back, and otherwise stays where you scrolled it.
