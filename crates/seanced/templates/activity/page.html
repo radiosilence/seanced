@@ -43,7 +43,7 @@
           <div>
             <h3>Your folders people want</h3>
             {% if t.folders.is_empty() %}{{ kit::Empty::new("No folder opened or downloaded from yet.").compact() }}{% endif %}
-            <ul class="rows">{% for f in t.folders %}<li class="flex min-w-0 flex-wrap items-baseline gap-x-2"><span class="min-w-0 flex-auto wrap-anywhere">{{ f.folder }}</span><span class="text-meta text-muted">{% if f.downloads > 0 %}{{ f.downloads }} file{% if f.downloads != 1 %}s{% endif %} downloaded{% endif %}{% if f.downloads > 0 && f.opens > 0 %} · {% endif %}{% if f.opens > 0 %}opened {{ f.opens }}×{% endif %}</span></li>{% endfor %}</ul>
+            <ul class="rows">{% for f in t.folders %}<li class="flex min-w-0 flex-wrap items-baseline gap-x-2"><span class="min-w-0 flex-auto wrap-anywhere">{{ f.folder }}</span><span class="text-meta text-muted">{% if f.downloads > 0 %}{{ f.downloads }} file{{ f.downloads|pluralize }} downloaded{% endif %}{% if f.downloads > 0 && f.opens > 0 %} · {% endif %}{% if f.opens > 0 %}opened {{ f.opens }}×{% endif %}</span></li>{% endfor %}</ul>
           </div>
           <div>
             <h3>People who came back</h3>

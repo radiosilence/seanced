@@ -99,6 +99,7 @@ struct Buddy {
 
 /// The rooms joined, the private conversations and the buddies.
 #[view("chat/side.html")]
+#[derive(Default)]
 struct Side {
     rooms: Vec<(String, usize)>,
     conversations: Vec<Conversation>,
@@ -117,10 +118,8 @@ impl Part for Side {
         let social = &s.app.social;
         if let Err(e) = s.app.session.require() {
             return Ok(Self {
-                rooms: Vec::new(),
-                conversations: Vec::new(),
-                buddies: Vec::new(),
                 error: Some(format!("{e:#}")),
+                ..Self::default()
             });
         }
         let (conversations, buddies) =

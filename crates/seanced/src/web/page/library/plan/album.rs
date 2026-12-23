@@ -236,7 +236,7 @@ pub(super) async fn plan_one(
     ask: &Ask,
 ) -> Planned {
     let library = &s.app.library;
-    let root = library.root().to_string_lossy().into_owned();
+    let root = library.root_text();
     let path = row.album.path.clone();
     let mut p = Planned {
         key: key(&path),

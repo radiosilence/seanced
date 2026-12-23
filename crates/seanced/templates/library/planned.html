@@ -12,14 +12,14 @@
       <span class="text-meta text-muted wrap-anywhere">
       {% match p.body %}
       {% when Body::Nothing %}nothing to do
-      {% when Body::Refile with { change, into, moves } %}{% if let Some(d) = into %}→ {{ d }} · {% endif %}{{ moves.len() }} file{% if moves.len() != 1 %}s{% endif %}{% if !change.is_empty() %} · {{ change }}{% endif %}
-      {% when Body::Credit with (credits) %}{{ credits.len() }} file{% if credits.len() != 1 %}s{% endif %} credited
+      {% when Body::Refile with { change, into, moves } %}{% if let Some(d) = into %}→ {{ d }} · {% endif %}{{ moves.len() }} file{{ moves.len()|pluralize }}{% if !change.is_empty() %} · {{ change }}{% endif %}
+      {% when Body::Credit with (credits) %}{{ credits.len() }} file{{ credits.len()|pluralize }} credited
       {% when Body::Enrich with { credits, genres, types, lyrics } %}{% if !types.is_empty() %}{{ types.join(", ") }} · {% endif %}{% if genres.is_empty() %}no new genres{% else %}{{ genres.join(", ") }}{% endif %} · lyrics for {{ lyrics.len() }}{% if !credits.is_empty() %} · credits for {{ credits.len() }}{% endif %} · gain measured on apply
       {% when Body::Reimport with { release, files, missing, untouched, cover, companions } %}{{ release.artist }} — {{ release.title }}{% if let Some(d) = release.date %} ({{ d }}){% endif %} · distance {{ release.distance }} · {{ self.changed(files) }} of {{ files.len() }} files change{% if self.moving(files) %} · moves{% endif %}{% if !missing.is_empty() %} · {{ missing.len() }} missing{% endif %}
       {% when Body::Edit with { files, into } %}{{ self.changed(files) }} of {{ files.len() }} files change{% if let Some(d) = into %} · → {{ d }}{% endif %}
       {% when Body::Bin with { to, keep, reason } %}→ {{ to }}
-      {% when Body::RemoveArt with (r) %}from {{ r.files.len() }} file{% if r.files.len() != 1 %}s{% endif %}
-      {% when Body::SetArt with { set, token } %}{{ set.width }}×{{ set.height }}{% if !set.embedded.is_empty() %} · into {{ set.embedded.len() }} file{% if set.embedded.len() != 1 %}s{% endif %}{% endif %}{% if let Some(f) = set.cover_file %} · {{ f }}{% endif %}
+      {% when Body::RemoveArt with (r) %}from {{ r.files.len() }} file{{ r.files.len()|pluralize }}
+      {% when Body::SetArt with { set, token } %}{{ set.width }}×{{ set.height }}{% if !set.embedded.is_empty() %} · into {{ set.embedded.len() }} file{{ set.embedded.len()|pluralize }}{% endif %}{% if let Some(f) = set.cover_file %} · {{ f }}{% endif %}
       {% endmatch %}
       </span>
     </summary>

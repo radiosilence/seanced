@@ -144,13 +144,13 @@ impl Queued {
         }
     }
     fn label(&self) -> String {
-        let n = self.paths.len();
-        format!(
-            "{} {n} album{}",
-            self.action.doing(),
-            if n == 1 { "" } else { "s" }
-        )
+        let albums = counted(self.paths.len(), "album");
+        format!("{} {albums}", self.action.doing())
     }
+}
+
+fn counted(n: usize, of: &str) -> String {
+    format!("{n} {of}{}", if n == 1 { "" } else { "s" })
 }
 
 pub(in crate::web) struct Outcome {
@@ -260,7 +260,7 @@ impl Part for RunPanel {
         Ok(Self {
             run: queue.run.clone(),
             waiting: queue.waiting.iter().map(Queued::label).collect(),
-            root: s.app.library.root().to_string_lossy().into_owned(),
+            root: s.app.library.root_text(),
         })
     }
 

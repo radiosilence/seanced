@@ -257,7 +257,7 @@ pub(in crate::web) async fn previewed(
     form: Vec<(String, String)>,
 ) -> Result<Response, Refused> {
     let rows = selection(&s, &form).await?;
-    let root = s.app.library.root().to_string_lossy().into_owned();
+    let root = s.app.library.root_text();
     let ask = ask(&s, action, &form, &rows).await?;
     let slot = slot_in(&form);
     Ok(askama_datastar::stream(async_stream::stream! {

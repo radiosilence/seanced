@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::super::art::{ArtStash, stashed};
 use super::super::plan::{Action, ArtChoice};
 use super::super::{key, rel};
-use super::{Outcome, Queue};
+use super::{Outcome, Queue, counted};
 use crate::library::{AlbumEdit, TagEdits, by_path};
 
 /// Run an action, saving each album as it finishes, in order, and every
@@ -49,7 +49,7 @@ async fn run_albums(
     split: &str,
 ) -> anyhow::Result<()> {
     let library = &app.library;
-    let root = library.root().to_string_lossy().into_owned();
+    let root = library.root_text();
     let record = |o: Outcome| {
         let _ = saves.send((o.path.clone(), o.to.clone()));
         let run = &mut state.lock().run;
@@ -243,7 +243,7 @@ async fn run_albums(
                         .ok_or_else(|| anyhow::anyhow!("no files chosen"))?;
                     let (to, problems) = library.bin_doubles(path, &files).await?;
                     let n = files.len();
-                    let did = format!("{n} file{} binned", if n == 1 { "" } else { "s" });
+                    let did = format!("{} binned", counted(n, "file"));
                     (did, problems, to)
                 }
                 Action::Bin => {

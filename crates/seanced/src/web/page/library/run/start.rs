@@ -9,9 +9,9 @@ use axum::response::{IntoResponse, Response};
 use koan_kit_web as kit;
 
 use super::super::plan::Action;
-use super::super::shelf::{copies, selection};
+use super::super::shelf::{copies, selection, ticked};
 use super::super::{Part, copies_key, key, slot_in};
-use super::{Ended, LibraryRun, queue};
+use super::{Ended, LibraryRun, counted, queue};
 use crate::web::{Refused, UiState, field, fields};
 
 /// Apply an action to the albums ticked in its preview, in the background.
@@ -28,11 +28,7 @@ pub(in crate::web) async fn apply(
     body: Bytes,
 ) -> Result<Response, Refused> {
     let form = fields(&body);
-    let paths: Vec<String> = form
-        .iter()
-        .filter(|(k, v)| k == "path" && !v.is_empty())
-        .map(|(_, v)| v.clone())
-        .collect();
+    let paths: Vec<String> = ticked(&form).into_iter().map(String::from).collect();
     if paths.is_empty() {
         return Err(Refused::because("nothing ticked"));
     }
@@ -94,7 +90,7 @@ pub(in crate::web) async fn keep(
     }
     let n = bin.len();
     queue(&s, Action::Bin, bin, HashMap::new(), String::new()).await?;
-    let words = format!("Binning {n} album{}.", if n == 1 { "" } else { "s" });
+    let words = format!("Binning {}.", counted(n, "album"));
     Ok((said(words), back))
 }
 
@@ -121,7 +117,7 @@ pub(in crate::web) async fn doubles(
     let n = files.len();
     let with = HashMap::from([(key(&path), serde_json::json!(files).to_string())]);
     queue(&s, Action::Doubles, vec![path], with, String::new()).await?;
-    let words = format!("Binning {n} file{}.", if n == 1 { "" } else { "s" });
+    let words = format!("Binning {}.", counted(n, "file"));
     Ok((said(words), back))
 }
 
@@ -170,7 +166,7 @@ pub(in crate::web) async fn convert(
         ));
     }
     queue(&s, Action::Convert, paths, HashMap::new(), String::new()).await?;
-    let mut words = format!("Converting {n} album{}", if n == 1 { "" } else { "s" });
+    let mut words = format!("Converting {}", counted(n, "album"));
     if selected > n {
         words.push_str(&format!("; {} had nothing to convert", selected - n));
     }

@@ -213,7 +213,7 @@ impl Page for Library {
 
     async fn load(&self, s: &State<UiState>) -> Result<LibraryView> {
         let filter = self.filter();
-        let root = s.app.library.root().to_string_lossy().into_owned();
+        let root = s.app.library.root_text();
         let listed = Shelf::list(s, &filter).await;
         let mut open = HashMap::new();
         let rows = listed.iter().flatten();

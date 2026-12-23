@@ -6,14 +6,14 @@
       {% if row.kept() %}{{ crate::web::state("keep", "kept") }}{% endif %}
       {{ kit::Button::quiet("Close").href(close).data("visit", "stay") }}
     </div>
-    <p class="my-0.5 text-meta text-muted wrap-anywhere">{% if let Some(a) = row.album.album_artist %}{{ a }}{% endif %}{% if let Some(y) = row.album.year %} · {{ y }}{% endif %} · {% if row.album.format.is_empty() %}?{% else %}{{ row.album.format }}{% endif %} · {{ row.album.tracks }} track{% if row.album.tracks != 1 %}s{% endif %}</p>
+    <p class="my-0.5 text-meta text-muted wrap-anywhere">{% if let Some(a) = row.album.album_artist %}{{ a }}{% endif %}{% if let Some(y) = row.album.year %} · {{ y }}{% endif %} · {% if row.album.format.is_empty() %}?{% else %}{{ row.album.format }}{% endif %} · {{ row.album.tracks }} track{{ row.album.tracks|pluralize }}</p>
     <p class="my-0.5 text-fine text-muted wrap-anywhere">{{ self.rel(row.album.path) }}</p>
     <p class="my-0.5 text-meta text-muted wrap-anywhere">{% if let Some((change, to)) = row.refile() %}{% match to %}{% when Ok(to) %}The rules file it at <span class="wrap-anywhere">{{ self.rel(to) }}</span> ({{ change.label() }}).{% when Err(why) %}Stays here: {{ why }}.{% endmatch %}{% else %}Where the rules file it.{% endif %}{% if let Some(why) = row.spare() %} Spare copy: {{ why }}.{% endif %}</p>
     {{ art }}
     {% if !files.same().is_empty() %}
       {% let spare = files.same() %}
       {% let spares = "{}-spares"|format(slot) %}
-      <p class="my-2 text-meta">{{ spare.len() }} file{% if spare.len() != 1 %}s{% endif %} here repeat{% if spare.len() == 1 %}s{% endif %} another's audio exactly. {{ kit::Button::bordered("Bin the spares").post(BinDoubles::at()).confirm("Bin the spare files?", "Bin").detail(spare.join(", ")).sends(spares) }}</p>
+      <p class="my-2 text-meta">{{ spare.len() }} file{{ spare.len()|pluralize }} here repeat{{ spare.len()|pluralize("s", "") }} another's audio exactly. {{ kit::Button::bordered("Bin the spares").post(BinDoubles::at()).confirm("Bin the spare files?", "Bin").detail(spare.join(", ")).sends(spares) }}</p>
     {% endif %}
     {% if !files.differing().is_empty() %}
       <p class="mt-2 text-meta">The same track twice, with different audio:</p>

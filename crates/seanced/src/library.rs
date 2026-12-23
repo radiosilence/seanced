@@ -618,6 +618,11 @@ impl Library {
         &self.cfg.directory
     }
 
+    /// The same as the paths of albums are written, which begin with it.
+    pub fn root_text(&self) -> String {
+        self.root().to_string_lossy().into_owned()
+    }
+
     /// Where spare and replaced copies go.
     pub fn bin(&self) -> &Path {
         &self.bin
