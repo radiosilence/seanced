@@ -14,7 +14,12 @@
     {% for r in self.listed() %}{% include "library/run_row.html" %}{% endfor %}
     </ul>
     {#- Pressed, and not followed as it comes near, since the list of albums is beneath. -#}
-    {% if self.left() > 0 %}{{ kit::Button::quiet("Show more ({} more)"|format(self.left())).href(self.more()).stay().class("mt-2") }}{% endif %}
+    {% if self.left() > 0 %}{{
+        kit::Button::quiet("Show more ({} more)"|format(self.left()))
+            .href(self.more())
+            .stay()
+            .class("mt-2")
+    }}{% endif %}
   {% endfilter %}
     </div>
   {% endif %}
