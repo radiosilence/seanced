@@ -1,0 +1,1 @@
+- **Downloading a file no longer takes a long list back to its start.** On a slow connection, "Download" pressed in a list that had grown before the answer came cut the list back to its first rows and scrolled to the top.
