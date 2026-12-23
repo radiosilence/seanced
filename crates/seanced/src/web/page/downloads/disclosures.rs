@@ -111,7 +111,7 @@ struct Files {
     error: Option<String>,
     /// Each album the tags name, with a MusicBrainz search for it.
     albums: Vec<(String, String)>,
-    tracks: Vec<sift::meta::Track>,
+    pub(super) tracks: Vec<sift::meta::Track>,
 }
 
 impl Files {

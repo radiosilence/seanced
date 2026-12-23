@@ -37,7 +37,11 @@
     <div class="controls">
       {{
           kit::Button::bordered("Re-tag")
-              .get(crate::web::page::library::Releases::at().path(row.album.path).to_string())
+              .get(
+                  crate::web::page::library::releases::Releases::at()
+                      .path(row.album.path)
+                      .to_string(),
+              )
               .busy_key(slot)
       }}
       {{
@@ -106,7 +110,7 @@
       }}
       {{
           kit::Button::bordered("Set art")
-              .get(crate::web::page::library::ArtForm::at().path(row.album.path).to_string())
+              .get(crate::web::page::library::art::ArtForm::at().path(row.album.path).to_string())
               .busy_key(slot)
       }}
       {{

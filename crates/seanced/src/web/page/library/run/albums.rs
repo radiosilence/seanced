@@ -3,8 +3,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::super::art::{ArtStash, stashed};
 use super::super::plan::{Action, ArtChoice};
-use super::super::{ArtStash, key, rel, stashed};
+use super::super::{key, rel};
 use super::{Outcome, Queue};
 use crate::library::{AlbumEdit, TagEdits, by_path};
 

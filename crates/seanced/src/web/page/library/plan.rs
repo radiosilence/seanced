@@ -14,7 +14,9 @@ use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt as _;
 use koan_kit_web as kit;
 
-use super::{Dismiss, Dup, Part, Row, key, rel, selection, slot_in, slot_of, stashed};
+use super::art::stashed;
+use super::shelf::{Dup, Row, selection};
+use super::{Dismiss, Part, key, rel, slot_in, slot_of};
 use crate::art::{ArtRemoved, ArtSet, Image, Target};
 use crate::library::{CreditWrite, LibraryAlbum, Preview as Refiled, TagEdits, by_path};
 use crate::web::{Draw, Refused, UiState, field, fields, insert};

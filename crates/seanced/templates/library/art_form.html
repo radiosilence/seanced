@@ -1,5 +1,6 @@
 {%
-    let art = kit::Form::post(crate::web::page::library::ArtPreview::at()).id("{}-art"|format(slot))
+    let art = kit::Form::post(crate::web::page::library::art::ArtPreview::at())
+        .id("{}-art"|format(slot))
 %}
 <form {{ art.attrs() }} class="my-2.5 flex flex-col gap-2" enctype="multipart/form-data">
   {{ kit::Input::hidden("path", path) }}

@@ -163,11 +163,11 @@ async fn an_open_album_is_acted_on_and_the_open_list_follows() {
     assert_ne!(asked(&page), asked(&sent), "what was asked for is closed");
 
     // A cover put there by another program is in no index.
-    let before = super::page::library::folder(&path).await;
+    let before = super::page::library::shelf::folder(&path).await;
     std::fs::write(album.join("cover.jpg"), "one").unwrap();
-    let with = super::page::library::folder(&path).await;
+    let with = super::page::library::shelf::folder(&path).await;
     std::fs::write(album.join("cover.jpg"), "other").unwrap();
-    assert!(before != with && with != super::page::library::folder(&path).await);
+    assert!(before != with && with != super::page::library::shelf::folder(&path).await);
     assert!(!sent.contains("</body>"), "only what changed: {sent}");
     let _ = std::fs::remove_dir_all(&root);
 }

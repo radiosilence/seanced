@@ -52,9 +52,9 @@ pub struct UiState {
     pub http: reqwest::Client,
     library: page::library::Runs,
     /// What pages show of the library.
-    shelf: page::library::Shelf,
+    shelf: page::library::shelf::Shelf,
     /// Album art previewed and not yet applied.
-    art: page::library::ArtStash,
+    art: page::library::art::ArtStash,
     /// This account's own share listing, read from the index.
     own: page::browse::Own,
     /// What is asked of peers and the server about them.
@@ -113,7 +113,7 @@ fn routes(state: UiState) -> Router {
         .handle(profile::save)
         .layer(DefaultBodyLimit::max(profile::MAX_UPLOAD));
     let art_preview = Router::new()
-        .handle(library::art_preview)
+        .handle(library::art::art_preview)
         .layer(DefaultBodyLimit::max(crate::art::MAX_BYTES + (1 << 20)));
     let actions = Router::new()
         .handle(layout::account)
@@ -127,11 +127,11 @@ fn routes(state: UiState) -> Router {
         .handle(profile::refresh)
         .handle(profile::picture)
         .handle(browse::refresh)
-        .handle(library::releases)
-        .handle(library::find_releases)
-        .handle(library::art_form)
-        .handle(library::cover)
-        .handle(library::pending_art)
+        .handle(library::releases::releases)
+        .handle(library::releases::find_releases)
+        .handle(library::art::art_form)
+        .handle(library::art::cover)
+        .handle(library::art::pending_art)
         .handle(library::dismiss)
         .handle(library::plan::edit_form)
         .handle(library::plan::batch_form)

@@ -15,7 +15,7 @@
     {{ form.submit(kit::Button::primary("Preview re-tag").class("flex-auto")) }}
     {{
         kit::Button::bordered("Find releases")
-            .get(crate::web::page::library::FindReleases::at().path(path).to_string())
+            .get(crate::web::page::library::releases::FindReleases::at().path(path).to_string())
             .busy_key("{}-find"|format(slot))
     }}
   </div>

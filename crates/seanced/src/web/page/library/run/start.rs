@@ -9,7 +9,8 @@ use axum::response::{IntoResponse, Response};
 use koan_kit_web as kit;
 
 use super::super::plan::Action;
-use super::super::{Part, copies, copies_key, key, selection, slot_in};
+use super::super::shelf::{copies, selection};
+use super::super::{Part, copies_key, key, slot_in};
 use super::{Ended, LibraryRun, queue};
 use crate::web::{Refused, UiState, field, fields};
 

@@ -467,7 +467,7 @@ pub(in crate::web) async fn picture(
             .and_then(|i| i.picture.as_ref().map(|p| p.to_vec())),
     };
     match bytes {
-        Some(b) => crate::web::page::library::image_response(b, true),
+        Some(b) => crate::web::page::library::art::image_response(b, true),
         None => http::StatusCode::NOT_FOUND.into_response(),
     }
 }

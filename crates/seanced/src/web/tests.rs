@@ -35,7 +35,10 @@ fn nothing_waits_for_datastar_to_be_hidden() {
 
 mod library {
     use crate::library::{AlbumMove, by_path, discogs_master, release_id};
+    use crate::web::page::library::art::*;
+    use crate::web::page::library::filter::*;
     use crate::web::page::library::plan::*;
+
     use crate::web::page::library::*;
 
     #[test]
