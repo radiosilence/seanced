@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.49.1
+
+### Fixed
+
+- **What is being typed stays while another window changes the same thing.** A limit on Settings or the profile's text that was half typed was written over as soon as another window saved its own. It now stays, with the caret where it was, and whoever saves last has it their way.
+
 ## 0.49.0
 
 ### Changed
