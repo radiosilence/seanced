@@ -242,11 +242,16 @@ fn what_an_account_has_saved_shows_as_it_signs_in() {
     alone("what_an_account_has_saved_shows_as_it_signs_in", async {
         let service = Service::start().await;
         let app = &service.app;
+        let mut page = Open::at(&service.router(), "/profile").await;
         let saved = db::save_profile(&app.db, "listener", "Kept words", None);
         saved.await.unwrap();
-        let mut page = Open::at(&service.router(), "/profile").await;
-        app.session.engine().unwrap().reconnect();
-        let sent = page.sent(Duration::from_secs(3)).await;
+        let engine = app.session.engine().unwrap();
+        let mut status = engine.status();
+        engine.reconnect();
+        status.changed().await.unwrap();
+        let login = status.wait_for(|s| matches!(s, Status::LoggedIn { .. }));
+        login.await.unwrap();
+        let sent = page.sent(Duration::from_secs(1)).await;
         assert!(sent.contains("Kept words"), "{sent}");
     });
 }
