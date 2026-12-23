@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.49.3
+
+### Fixed
+
+- **Going back shows the page at once.** The page you were leaving stayed in sight until the server had answered. The one you go back to is there straight away now, where it was scrolled to, as long as it had grown and with its pictures, and what has changed on it follows.
+- **Only the tabs show a wait, and only a real one.** Every pressed link had the ensō over it at once, so a page that came straight away was drawn twice and looked slower. The top bar shows it now where a page takes longer than a quarter of a second, and any other link shows just the press.
+
 ## 0.49.2
 
 ### Fixed
