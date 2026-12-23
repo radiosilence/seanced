@@ -70,8 +70,8 @@ impl Page for Chat {
         })
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[Topic::Chat]))
+    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
+        Some(changes([Topic::Rooms, Topic::Buddies]))
     }
 }
 

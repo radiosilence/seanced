@@ -69,7 +69,10 @@ impl Page for Job {
         })
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[Topic::Jobs]))
+    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
+        Some(
+            changes([Topic::Job(self.id), Topic::Bans])
+                .or(askamastar::watch(slsk_engine::changes())),
+        )
     }
 }

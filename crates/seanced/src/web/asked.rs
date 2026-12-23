@@ -130,7 +130,7 @@ impl<V: Clone + Send + 'static> Asked<V> {
             }
             known.remove(key);
         }
-        crate::live::changed(Topic::Peers);
+        crate::live::changed([Topic::Peers]);
     }
 
     fn settle(&self, key: String, outcome: Outcome<V>) {
@@ -177,7 +177,7 @@ impl<V: Clone + Send + 'static> Asked<V> {
                 },
             );
         }
-        crate::live::changed(Topic::Peers);
+        crate::live::changed([Topic::Peers]);
     }
 }
 

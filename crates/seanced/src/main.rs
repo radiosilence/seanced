@@ -173,6 +173,7 @@ async fn main() -> anyhow::Result<()> {
         activity,
     });
     tokio::spawn(async move { library.follow().await });
+    live::engine::follow(app.session.clone());
     jobs.spawn();
     social.spawn();
     uploads_log::spawn(app.clone());

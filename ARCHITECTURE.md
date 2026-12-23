@@ -25,10 +25,13 @@ goes through the same calls on `App`; none of them owns logic the others lack.
   library, and the web UI's library runs (`web::page::library::run`) apply
   library actions one at a time, saving each album as it finishes so a
   restart resumes them.
-- **Change notification** is `live`: a counter per kind of thing a page shows
-  (`Topic`), bumped by database writes to its tables and by the services when
-  in-memory state changes. The engine has its own signal for transfers and the
-  connection. Nothing polls.
+- **Change notification** is `live`: what changed is a `Topic`, as narrow as one
+  job, and a page is woken by those of what it shows. `live/topics.sql` says what
+  each database write is about, as triggers of the connection, so a write tells
+  of it whichever code makes it and whatever SQLite makes of it by itself; it is
+  announced once the call has ended. One task compares the engine with what it
+  was and tells of what differs. What else is in memory is announced where it is
+  changed. Nothing polls.
 - **MCP** is two tools, the GraphQL schema and a query, so an assistant drives
   the service through the same API as anything else.
 
@@ -63,7 +66,7 @@ what the page shows into a `#[view]`, and `changes` says when to read it again.
 There is no stream module, no patch and no signal: a page follows its own
 address, is drawn whole at each change, and is sent the elements that differ by
 their `id`, so a row that can come, go or change needs one (`wish-<id>`).
-`layout::changes` wakes a page for the `live` topics it names and for what the
+`layout::changes` wakes a page for the topics it names and for those of what the
 status line and nav show. Its template extends `frame.html`, whose `#kept`
 element holds what belongs to the browser: the question being asked, the flash
 and the server's clock. A preview or a form read into the Library is in such an

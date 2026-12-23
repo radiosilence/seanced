@@ -22,6 +22,7 @@ use uuid::Uuid;
 use crate::db;
 use crate::folders::Filter;
 use crate::jobs::Jobs;
+use crate::live::{self, Topic};
 use crate::session::Session;
 
 /// The open wish searched least recently.
@@ -80,11 +81,6 @@ pub struct Social {
     nonces: Nonces,
     /// When each peer's anti-bot challenge was last answered.
     answered: Mutex<HashMap<String, Instant>>,
-    /// The unread count as last read: the account, the change it was read
-    /// at, and the count.
-    unread: Mutex<Option<(String, u64, i64)>>,
-    /// Bumped when a message arrives or is read.
-    unread_changes: AtomicU64,
 }
 
 /// How long before the same peer's check is answered again.
@@ -264,8 +260,6 @@ impl Social {
             next_wish: Default::default(),
             nonces: Nonces::default(),
             answered: Mutex::new(HashMap::new()),
-            unread: Mutex::new(None),
-            unread_changes: AtomicU64::new(0),
         })
     }
 
@@ -370,7 +364,6 @@ impl Social {
                 {
                     tracing::warn!(peer = %username, error = %e, "could not keep a private message");
                 }
-                self.unread_changes.fetch_add(1, Ordering::SeqCst);
                 self.answer_challenge(engine, username, message).await;
             }
             FromServer::SayChatroom {
@@ -389,30 +382,33 @@ impl Social {
                     message: message.clone(),
                 });
                 drop(rooms);
-                crate::live::changed(crate::live::Topic::Chat);
+                live::changed([Topic::Rooms]);
             }
             FromServer::JoinRoom { room, users, .. } => {
                 self.rooms.write().entry(room.clone()).or_default().members =
                     users.iter().map(|u| u.username.clone()).collect();
-                crate::live::changed(crate::live::Topic::Chat);
+                live::changed([Topic::Rooms]);
             }
             FromServer::LeaveRoom { room } => {
                 self.rooms.write().remove(room);
-                crate::live::changed(crate::live::Topic::Chat);
+                live::changed([Topic::Rooms]);
             }
             FromServer::UserJoinedRoom { room, user } => {
                 if let Some(r) = self.rooms.write().get_mut(room) {
                     r.members.insert(user.username.clone());
                 }
-                crate::live::changed(crate::live::Topic::Chat);
+                live::changed([Topic::Rooms]);
             }
             FromServer::UserLeftRoom { room, username } => {
                 if let Some(r) = self.rooms.write().get_mut(room) {
                     r.members.remove(username);
                 }
-                crate::live::changed(crate::live::Topic::Chat);
+                live::changed([Topic::Rooms]);
             }
-            FromServer::RoomList(list) => *self.room_list.write() = list.public.clone(),
+            FromServer::RoomList(list) => {
+                *self.room_list.write() = list.public.clone();
+                live::changed([Topic::Rooms]);
+            }
             // Kept only for users watched, which a WatchUser reply adds:
             // only buddies are shown, and the server reports others too.
             FromServer::UserStatus {
@@ -425,7 +421,7 @@ impl Social {
                 if let Some(mut s) = self.statuses.get_mut(username) {
                     *s = (*status, *privileged);
                     drop(s);
-                    crate::live::changed(crate::live::Topic::Chat);
+                    live::changed([Topic::Buddies]);
                 }
             }
             FromServer::WatchUser {
@@ -435,7 +431,7 @@ impl Social {
                     .entry(username.clone())
                     .or_insert((*status, false))
                     .0 = *status;
-                crate::live::changed(crate::live::Topic::Chat);
+                live::changed([Topic::Buddies]);
             }
             FromServer::WishlistInterval { seconds } => self
                 .wishlist_interval
@@ -667,7 +663,6 @@ impl Social {
                 )
             })
             .await?;
-        crate::live::changed(crate::live::Topic::Chat);
         engine.send(ToServer::WatchUser {
             username: username.into(),
         })?;
@@ -689,7 +684,6 @@ impl Social {
             username: username.into(),
         })?;
         self.statuses.remove(username);
-        crate::live::changed(crate::live::Topic::Chat);
         Ok(())
     }
 
@@ -739,35 +733,22 @@ impl Social {
     }
 
     /// Private messages received and not yet read, across everyone.
-    /// Private messages not yet read. Counted once and kept until a
-    /// message arrives or one is read, since every open page asks every
-    /// second.
     pub async fn unread(&self) -> Result<i64> {
         let account = self.engine()?.username();
-        // Read before counting, so a change landing meanwhile is counted
-        // next time.
-        let at = self.unread_changes.load(Ordering::SeqCst);
-        if let Some((of, was, n)) = self.unread.lock().as_ref()
-            && *of == account
-            && *was == at
-        {
-            return Ok(*n);
-        }
-        let of = account.clone();
-        let n = self
+        Ok(self
             .db
-            .run(move |c| c.query_row(UNREAD, params![of], |r| r.get(0)))
-            .await?;
-        *self.unread.lock() = Some((account, at, n));
-        Ok(n)
+            .run(move |c| {
+                c.prepare_cached(UNREAD)?
+                    .query_row(params![account], |r| r.get(0))
+            })
+            .await?)
     }
 
     /// Mark a conversation read. Looked up first, off the unread index, so
     /// a conversation with nothing new costs no write.
     pub async fn mark_read(&self, peer: &str) -> Result<()> {
         let (account, peer) = (self.engine()?.username(), peer.to_string());
-        let changed = self
-            .db
+        self.db
             .run(move |c| {
                 let unread = c
                     .prepare_cached(PEER_UNREAD)?
@@ -781,9 +762,6 @@ impl Social {
                 )
             })
             .await?;
-        if changed > 0 {
-            self.unread_changes.fetch_add(1, Ordering::SeqCst);
-        }
         Ok(())
     }
 
@@ -796,7 +774,6 @@ impl Social {
             let (account, item) = (account.clone(), item.to_string());
             self.db
                 .run(move |c| {
-                    crate::live::note(crate::live::Topic::Social);
                     c.query_row(
                         "DELETE FROM interests WHERE account = ?1 AND item = ?2 RETURNING liked",
                         params![account, item],
@@ -815,7 +792,6 @@ impl Social {
             let thing = item.to_string();
             self.db
                 .run(move |c| {
-                    crate::live::note(crate::live::Topic::Social);
                     c.execute(
                         "INSERT INTO interests (account, item, liked) VALUES (?1, ?2, ?3)",
                         params![account, thing, liked],
@@ -889,7 +865,7 @@ impl Social {
             *self.next_wish.lock() = chrono::Duration::from_std(wait)
                 .ok()
                 .map(|w| chrono::Utc::now() + w);
-            crate::live::changed(crate::live::Topic::Social);
+            live::changed([Topic::Wishes]);
             tokio::time::sleep(wait).await;
             if let Err(e) = self.wishlist_tick().await {
                 tracing::debug!(error = %e, "wishlist search skipped");

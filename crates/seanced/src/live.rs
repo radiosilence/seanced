@@ -1,76 +1,130 @@
-//! What changed, for the pages that show it as it happens.
+//! What changed, for the pages that show it.
 //!
-//! Each kind of thing a page shows has a counter, bumped whenever something
-//! of that kind changes: a database write to its tables, or a stage an
-//! import reaches. A page's stream waits on these instead of polling, and
-//! redraws only the parts whose counters moved.
+//! A page, or a part of one, [`follow`]s the topics of what it shows, and is loaded again once one of them has
+//! [`changed`]. Three things tell of them:
 //!
-//! A write is announced once the database call that made it has finished,
-//! so its transaction has committed and a stream woken by it reads it.
+//! - the database: `topics.sql` says what each write is about, whichever code makes it. A call's are told once the call
+//!   has ended, when what it wrote can be read by all;
+//! - the engine, which one task compares with what it was ([`engine`]);
+//! - what else is kept in memory, by the code that changes it.
 
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
-use tokio::sync::watch;
+use askamastar::{Changes, Topics};
+use rusqlite::functions::FunctionFlags;
+use rusqlite::types::Null;
+use rusqlite::{Connection, Error};
+use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub mod engine;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Topic {
-    /// Jobs, their files and their history, and what imports are doing.
-    Jobs = 0,
-    /// Uploads recorded as sent.
-    Uploads = 1,
-    /// Private messages, the wishlist, and this account's interests and bans.
-    Social = 2,
+    /// Which jobs there are, and the status of each.
+    Jobs,
+    /// One job: what is kept of it, its files and its history, and how far its import has got.
+    Job(Uuid),
+    /// What has happened to jobs, taken together.
+    Outcomes,
+    /// The files being sent to others, and those waiting to be.
+    Uploads,
+    /// Uploads recorded once they ended.
+    Sent,
+    /// Who is signed in to Soulseek, and whether they are connected.
+    Account,
+    /// How much this account shares.
+    Shares,
+    /// The upload slots and the speed limits.
+    Settings,
+    /// The total speeds, the searches made this hour and the distributed network.
+    Network,
+    /// Private messages, and which have been read.
+    Messages,
+    /// Rooms joined, who is in them and what is said there, and the public ones.
+    Rooms,
+    /// Buddies, and whether they are online.
+    Buddies,
+    Wishes,
+    Interests,
+    /// Who is banned, once it has taken hold.
+    Bans,
+    /// This account's description and picture.
+    Profile,
     /// Search tabs, and what a running search has heard.
-    Search = 3,
-    /// The library's index, what is worked out from it, and a run over it
-    /// (re-file, re-match, credits).
-    Library = 4,
+    Searches,
+    /// The library's index, what is worked out from it, and a run over it.
+    Library,
     /// Other users browsing, searching or downloading from our shares.
-    Activity = 5,
-    /// Rooms joined and what is said in them, and the buddies and whether
-    /// they are online: what only the Chat page shows.
-    Chat = 6,
-    /// An answer a page asked a peer or the server for: a share list, a
-    /// profile, whether a user is online.
-    Peers = 7,
+    Activity,
+    /// An answer a page asked a peer or the server for: a share list, a profile, whether a user is online.
+    Peers,
 }
 
-/// Transfers, the search budget and the distributed network are not topics
-/// here: the engine has its own signal, [`slsk_engine::changes`].
-pub const TOPICS: usize = 8;
+static TOPICS: LazyLock<Topics<Topic>> = LazyLock::new(Topics::default);
 
-pub type Counts = [u64; TOPICS];
-
-static CHANGES: LazyLock<watch::Sender<Counts>> = LazyLock::new(|| watch::channel([0; TOPICS]).0);
-
-/// Something of `topic` changed.
-pub fn changed(topic: Topic) {
-    CHANGES.send_modify(|c| c[topic as usize] += 1);
+/// Tells the pages that show any of `topics` that they have changed.
+pub fn changed(topics: impl IntoIterator<Item = Topic>) {
+    TOPICS.changed(topics);
 }
 
-pub fn subscribe() -> watch::Receiver<Counts> {
-    CHANGES.subscribe()
+pub fn follow(topics: impl IntoIterator<Item = Topic>) -> Changes {
+    TOPICS.follow(topics)
 }
 
-/// State held in memory that a page shows: a writer's lock announces the
-/// change when it is let go, a reader's does not.
-#[derive(Default)]
+thread_local! {
+    /// What the database call running on this thread has written about, and not yet told.
+    static WRITTEN: RefCell<HashSet<Topic>> = RefCell::default();
+}
+
+/// Has `conn` note what is written on it, for [`announce`].
+pub fn note_writes(conn: &Connection) -> rusqlite::Result<()> {
+    conn.create_scalar_function("tell", -1, FunctionFlags::SQLITE_UTF8, |about| {
+        let topic = match about.get_raw(0).as_str()? {
+            "jobs" => Topic::Jobs,
+            "job" => Topic::Job(about.get(1)?),
+            "outcomes" => Topic::Outcomes,
+            "sent" => Topic::Sent,
+            "messages" => Topic::Messages,
+            "buddies" => Topic::Buddies,
+            "wishes" => Topic::Wishes,
+            "interests" => Topic::Interests,
+            "searches" => Topic::Searches,
+            other => return Err(Error::UserFunctionError(format!("no topic {other}").into())),
+        };
+        WRITTEN.with_borrow_mut(|written| written.insert(topic));
+        Ok(Null)
+    })?;
+    conn.execute_batch(include_str!("live/topics.sql"))
+}
+
+/// Tells of what the database call on this thread wrote, now that it has ended. What was rolled back is told of as well:
+/// the pages load it, and find it as it was.
+pub fn announce() {
+    let written = WRITTEN.take();
+    if !written.is_empty() {
+        changed(written);
+    }
+}
+
+/// State held in memory that a page shows: a writer's lock tells of the change when it is let go, a reader's does not.
 pub struct Watched<T> {
-    topic: Option<Topic>,
+    topic: Topic,
     inner: parking_lot::Mutex<T>,
 }
 
 impl<T> Watched<T> {
     pub fn new(topic: Topic, value: T) -> Self {
         Self {
-            topic: Some(topic),
+            topic,
             inner: parking_lot::Mutex::new(value),
         }
     }
 
     pub fn lock(&self) -> Writing<'_, T> {
         Writing {
-            topic: self.topic,
+            topic: &self.topic,
             guard: self.inner.lock(),
         }
     }
@@ -81,7 +135,7 @@ impl<T> Watched<T> {
 }
 
 pub struct Writing<'a, T> {
-    topic: Option<Topic>,
+    topic: &'a Topic,
     guard: parking_lot::MutexGuard<'a, T>,
 }
 
@@ -100,77 +154,78 @@ impl<T> std::ops::DerefMut for Writing<'_, T> {
 
 impl<T> Drop for Writing<'_, T> {
     fn drop(&mut self) {
-        if let Some(topic) = self.topic {
-            changed(topic);
-        }
+        changed([self.topic.clone()]);
     }
-}
-
-/// The topic a write to `table` changes, if a page shows it. SQLite reports
-/// no writes to `WITHOUT ROWID` tables, so `job_files`, `interests`, `bans` and
-/// `ban_patterns` are noted by the functions that write them ([`note`]).
-pub fn of_table(table: &str) -> Option<Topic> {
-    Some(match table {
-        "jobs" | "job_events" => Topic::Jobs,
-        "uploads" => Topic::Uploads,
-        "messages" | "wishes" => Topic::Social,
-        "buddies" => Topic::Chat,
-        "search_tabs" => Topic::Search,
-        _ => return None,
-    })
-}
-
-thread_local! {
-    /// Topics written by the database call running on this thread, not yet
-    /// announced.
-    static PENDING: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
-}
-
-/// Something of `topic` is being written by the database call on this
-/// thread; announced by [`announce`] when the call has finished.
-pub fn note(topic: Topic) {
-    PENDING.with(|p| p.set(p.get() | 1 << topic as u8));
-}
-
-/// Announce what the database call on this thread wrote.
-pub fn announce() {
-    let pending = PENDING.with(|p| p.replace(0));
-    if pending == 0 {
-        return;
-    }
-    CHANGES.send_modify(|c| {
-        for (i, n) in c.iter_mut().enumerate() {
-            if pending & 1 << i != 0 {
-                *n += 1;
-            }
-        }
-    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_noted_write_is_announced_only_when_the_call_ends() {
-        let rx = subscribe();
-        let before = *rx.borrow();
-        note(Topic::Uploads);
-        assert_eq!(
-            rx.borrow()[Topic::Uploads as usize],
-            before[Topic::Uploads as usize]
-        );
-        announce();
-        assert!(rx.borrow()[Topic::Uploads as usize] > before[Topic::Uploads as usize]);
-    }
-
+    /// Each tells of what it is about and of nothing else, those SQLite makes of it by itself included.
     #[tokio::test]
-    async fn a_change_wakes_a_subscriber_with_its_topic_counted() {
-        let mut rx = subscribe();
-        let before = *rx.borrow_and_update();
-        changed(Topic::Search);
-        rx.changed().await.unwrap();
-        let after = *rx.borrow_and_update();
-        assert!(after[Topic::Search as usize] > before[Topic::Search as usize]);
+    async fn a_write_tells_of_what_it_is_about() {
+        let db = crate::db::Db::memory().await;
+        let job = || Topic::Job(Uuid::from_u128(1));
+        let writes = [
+            (
+                "INSERT INTO jobs (id, account, title, source, alternates, status) \
+                 VALUES (unhex('00000000000000000000000000000001'), 'me', 'Album', '{}', '[]', 'downloading')",
+                vec![Topic::Jobs],
+            ),
+            (
+                "INSERT INTO job_files (job_id, peer, remote, size, subdir) SELECT id, 'ann', x'61', 1, '' FROM jobs",
+                vec![job()],
+            ),
+            ("UPDATE job_files SET state = 'completed'", vec![job()]),
+            (
+                "UPDATE jobs SET status = 'downloading', error = 'why'",
+                vec![job()],
+            ),
+            (
+                "UPDATE jobs SET status = 'failed'",
+                vec![Topic::Jobs, job()],
+            ),
+            (
+                "INSERT INTO job_events (job_id, title, version, outcome) SELECT id, title, '0', 'failed' FROM jobs",
+                vec![Topic::Outcomes, job()],
+            ),
+            (
+                "INSERT INTO wishes (id, account, query, lossless, grab, job_id) \
+                 SELECT id, 'me', 'album', TRUE, TRUE, id FROM jobs",
+                vec![Topic::Wishes],
+            ),
+            ("DELETE FROM jobs", vec![Topic::Jobs, job(), Topic::Wishes]),
+            (
+                "INSERT INTO messages (account, peer, outgoing, body) VALUES ('me', 'ann', FALSE, 'hello')",
+                vec![Topic::Messages],
+            ),
+            ("UPDATE messages SET read = TRUE", vec![Topic::Messages]),
+            (
+                "INSERT INTO buddies (account, username, note) VALUES ('me', 'ann', '')",
+                vec![Topic::Buddies],
+            ),
+            ("DELETE FROM buddies", vec![Topic::Buddies]),
+            (
+                "INSERT INTO interests (account, item, liked) VALUES ('me', 'folk', TRUE)",
+                vec![Topic::Interests],
+            ),
+            (
+                "INSERT INTO search_tabs (id, query, lossless, opened_at) VALUES (randomblob(16), 'album', TRUE, '')",
+                vec![Topic::Searches],
+            ),
+            (
+                "INSERT INTO uploads (username, filename, size, bytes, state) VALUES ('ann', 'a', 1, 1, 'completed')",
+                vec![Topic::Sent],
+            ),
+            ("INSERT INTO totals (name, value) VALUES ('x', 1)", vec![]),
+        ];
+        for (sql, topics) in writes {
+            let written = db.run(move |c| {
+                c.execute(sql, [])?;
+                Ok(WRITTEN.take())
+            });
+            assert_eq!(written.await.unwrap(), HashSet::from_iter(topics), "{sql}");
+        }
     }
 }

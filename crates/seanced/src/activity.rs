@@ -335,7 +335,7 @@ impl Activity {
         }
         feed.push_front(event);
         drop(feed);
-        crate::live::changed(Topic::Activity);
+        crate::live::changed([Topic::Activity]);
     }
 
     fn count(&self, query: &str, matched: bool, distributed: bool, at: DateTime<Utc>) {

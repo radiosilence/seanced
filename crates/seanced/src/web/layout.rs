@@ -5,10 +5,9 @@ use std::time::Duration;
 
 use askama::Template;
 use askama_datastar::Html;
-use askamastar::{Back, Changes, post};
+use askamastar::{Back, Changes, every, post};
 use axum::extract::State;
 use axum::response::{IntoResponse as _, Response};
-use futures_util::{StreamExt as _, stream};
 use koan_kit_web as kit;
 
 use super::page::Tab;
@@ -79,33 +78,16 @@ impl Frame {
 }
 
 /// When a page showing `topics` may have changed: as one of them does, or as what the status line and nav show does.
-pub(super) fn changes(s: &UiState, topics: &'static [Topic]) -> Changes {
-    let counts = crate::live::subscribe();
-    let seen = *counts.borrow();
-    let live = stream::unfold((counts, seen), move |(mut counts, mut seen)| async move {
-        loop {
-            counts.changed().await.ok()?;
-            let now = *counts.borrow_and_update();
-            let moved = |t: &Topic| now[*t as usize] != seen[*t as usize];
-            let shown = moved(&Topic::Social) || topics.iter().any(moved);
-            seen = now;
-            if shown {
-                return Some(((), (counts, seen)));
-            }
-        }
-    });
+pub(super) fn changes(topics: impl IntoIterator<Item = Topic>) -> Changes {
+    let around = [
+        Topic::Account,
+        Topic::Shares,
+        Topic::Network,
+        Topic::Uploads,
+        Topic::Messages,
+    ];
     // The hour's search budget rolls along with no event.
-    let minute = stream::unfold((), |()| async {
-        let into = chrono::Utc::now().timestamp().rem_euclid(60).unsigned_abs();
-        tokio::time::sleep(Duration::from_secs(60 - into)).await;
-        Some(((), ()))
-    });
-    let changes = Changes::from(stream::select(live.boxed(), minute.boxed()))
-        .or(askamastar::watch(slsk_engine::changes()));
-    match s.app.session.engine() {
-        Some(e) => changes.or(askamastar::watch(e.status())),
-        None => changes,
-    }
+    crate::live::follow(topics.into_iter().chain(around)).or(every(Duration::from_secs(60)))
 }
 
 /// The document's title: what the page shows, then the app.
@@ -251,7 +233,6 @@ pub(super) async fn account(
     match s.app.session.use_account(username, &password).await {
         Ok(_) => {
             let _ = s.app.jobs.resume().await;
-            crate::live::changed(Topic::Social);
             back.or(&Downloads::at()).into_response()
         }
         Err(e) => failed(&e),

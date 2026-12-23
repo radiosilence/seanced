@@ -80,8 +80,8 @@ impl Page for Downloads {
         })
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[Topic::Jobs]))
+    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
+        Some(changes([Topic::Jobs]).or(askamastar::watch(slsk_engine::changes())))
     }
 }
 

@@ -17,6 +17,7 @@ use sift::manage::{self, Plan};
 use tokio::sync::Mutex;
 
 use crate::art::{self, AlbumArt, ArtRemoved, ArtSet, CoverFile, FileArt, Image, Picture, Target};
+use crate::live::{self, Topic};
 
 pub struct Library {
     /// Answer queries, from the index as last refreshed. Connections of
@@ -709,7 +710,7 @@ impl Library {
 
     fn bump(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
-        crate::live::changed(crate::live::Topic::Library);
+        live::changed([Topic::Library]);
     }
 
     /// How many times the index has changed, and the overview been worked out.
@@ -743,7 +744,7 @@ impl Library {
         *cached = Some((generation, overview.clone()));
         *self.last_overview.lock() = Some(overview.clone());
         self.overviews.fetch_add(1, Ordering::SeqCst);
-        crate::live::changed(crate::live::Topic::Library);
+        live::changed([Topic::Library]);
         Ok(overview)
     }
 

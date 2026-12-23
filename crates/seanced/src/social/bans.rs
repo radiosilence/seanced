@@ -1,5 +1,7 @@
+use crate::live::{self, Topic};
 use crate::{App, db};
 use anyhow::Result;
+
 /// A pattern banning every user whose name it matches, case ignored and
 /// anywhere in the name unless anchored with `^` and `$`.
 pub(crate) struct BanPattern {
@@ -38,8 +40,7 @@ pub(crate) async fn set_ban_pattern(app: &App, pattern: &str, banned: bool) -> R
             return Err(anyhow::Error::msg("no such pattern is saved"));
         }
         app.session.apply_bans(engine, &account).await?;
-        // As in [`set_ban`], for this and for a pattern added.
-        crate::live::changed(crate::live::Topic::Social);
+        live::changed([Topic::Bans]);
         return Ok(true);
     }
     if app
@@ -57,7 +58,7 @@ pub(crate) async fn set_ban_pattern(app: &App, pattern: &str, banned: bool) -> R
         .save_ban_pattern(engine, &account, pattern)
         .await
         .map_err(|e| anyhow::Error::msg(format!("{e:#}")))?;
-    crate::live::changed(crate::live::Topic::Social);
+    live::changed([Topic::Bans]);
     Ok(true)
 }
 
@@ -66,7 +67,6 @@ pub(crate) async fn set_ban(app: &App, username: &str, banned: bool) -> Result<b
     let account = engine.username();
     db::set_ban(&app.db, &account, username, banned).await?;
     app.session.apply_bans(engine, &account).await?;
-    // The write was announced before the ban took hold.
-    crate::live::changed(crate::live::Topic::Social);
+    live::changed([Topic::Bans]);
     Ok(true)
 }

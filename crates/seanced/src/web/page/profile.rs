@@ -88,8 +88,13 @@ impl Page for Profile {
         Ok(view)
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[Topic::Peers, Topic::Chat]))
+    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
+        Some(changes([
+            Topic::Peers,
+            Topic::Buddies,
+            Topic::Bans,
+            Topic::Profile,
+        ]))
     }
 }
 
@@ -429,7 +434,7 @@ pub(in crate::web) async fn save(State(s): State<UiState>, mut multipart: Multip
         return failed(&e.into());
     }
     engine.set_profile(profile);
-    crate::live::changed(Topic::Social);
+    crate::live::changed([Topic::Profile]);
     askama_datastar::events([kit::Flash::ok("Profile saved.").patch().into()])
 }
 

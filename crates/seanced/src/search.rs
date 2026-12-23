@@ -1,6 +1,9 @@
 use slsk_engine::slsk_proto::peer::SearchResponse;
 use std::sync::Arc;
 use std::time::Duration;
+
+use crate::live::{self, Topic};
+
 /// How long one search's answers stand in for another of the same words.
 /// Every search is relayed to thousands of peers; an agent rephrasing,
 /// retrying, or re-filtering within minutes, or a page opened again, gets
@@ -163,7 +166,7 @@ where
                     error: Some(format!("{e:#}").into()),
                     ..Default::default()
                 });
-                crate::live::changed(crate::live::Topic::Search);
+                live::changed([Topic::Searches]);
                 return;
             }
         };
@@ -200,7 +203,7 @@ where
                     finished: done.then(chrono::Utc::now),
                     error: None,
                 });
-                crate::live::changed(crate::live::Topic::Search);
+                live::changed([Topic::Searches]);
             }
             if done {
                 break;

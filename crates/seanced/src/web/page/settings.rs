@@ -8,6 +8,7 @@ use koan_kit_web as kit;
 
 use super::Tab;
 use crate::App;
+use crate::live::Topic;
 use crate::web::layout::{Frame, changes};
 use crate::web::{UiState, failed};
 
@@ -57,8 +58,8 @@ impl Page for Settings {
         })
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[]))
+    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
+        Some(changes([Topic::Settings, Topic::Interests]))
     }
 }
 

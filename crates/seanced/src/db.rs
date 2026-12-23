@@ -159,10 +159,11 @@ impl Db {
         let path = path.to_path_buf();
         let db = tokio::task::spawn_blocking(move || -> anyhow::Result<Self> {
             let mut conn = Connection::open(&path)?;
-            configure(&mut conn)?;
+            configure(&conn)?;
             conn.pragma_update(None, "journal_mode", "WAL")?;
             migrate(&mut conn)?;
             optimize(&conn);
+            crate::live::note_writes(&conn)?;
             Ok(Self(Arc::new(Pool {
                 path,
                 idle: parking_lot::Mutex::new(vec![conn]),
@@ -191,8 +192,9 @@ impl Db {
             let mut conn = match pool.idle.lock().pop() {
                 Some(c) => c,
                 None => {
-                    let mut c = Connection::open(&pool.path)?;
-                    configure(&mut c)?;
+                    let c = Connection::open(&pool.path)?;
+                    configure(&c)?;
+                    crate::live::note_writes(&c)?;
                     c
                 }
             };
@@ -226,16 +228,8 @@ impl Db {
 
 /// Settings every connection needs; WAL is a property of the file and is set
 /// once, at open.
-fn configure(conn: &mut Connection) -> Result<()> {
+fn configure(conn: &Connection) -> Result<()> {
     conn.busy_timeout(Duration::from_secs(5))?;
-    // Every write tells the live pages, whichever code made it, once the
-    // call that made it has finished (`Db::run`). A write rolled back still
-    // wakes them; they redraw, find nothing changed and send nothing.
-    conn.update_hook(Some(|_, _: &str, table: &str, _| {
-        if let Some(topic) = crate::live::of_table(table) {
-            crate::live::note(topic);
-        }
-    }))?;
     conn.execute_batch(
         "PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA temp_store = MEMORY;",
     )
@@ -538,7 +532,6 @@ impl JobFile {
 }
 
 fn insert_files(c: &Connection, files: &[JobFile]) -> Result<()> {
-    crate::live::note(crate::live::Topic::Jobs);
     let mut s = c.prepare_cached(
         "INSERT INTO job_files (job_id, peer, remote, size, subdir) VALUES (?1, ?2, ?3, ?4, ?5)",
     )?;
@@ -590,7 +583,6 @@ pub async fn replace_files(
         if !moved {
             return Ok(false);
         }
-        crate::live::note(crate::live::Topic::Jobs);
         tx.execute("DELETE FROM job_files WHERE job_id = ?1", params![job])?;
         insert_files(&tx, &files)?;
         tx.commit()?;
@@ -806,7 +798,6 @@ pub async fn set_file_state(
     // completed. The transaction holds the write lock from its start, so
     // nothing changes the row between reading and updating it.
     db.run(move |c| {
-        crate::live::note(crate::live::Topic::Jobs);
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let prev: Option<(String, i64)> = tx
             .prepare_cached(FILE_STATE)?
@@ -852,7 +843,6 @@ pub async fn set_file_skipped(
 ) -> Result<()> {
     let (peer, remote) = (peer.to_string(), remote.to_vec());
     db.run(move |c| {
-        crate::live::note(crate::live::Topic::Jobs);
         c.execute(
             "UPDATE job_files SET state = ?4, error = NULL WHERE job_id = ?1 AND peer = ?2 AND remote = ?3",
             params![id, peer, remote, if skipped { "skipped" } else { "queued" }],
@@ -930,7 +920,6 @@ pub async fn set_ban(db: &Db, account: &str, username: &str, banned: bool) -> Re
     };
     let (account, username) = (account.to_string(), username.to_string());
     db.run(move |c| {
-        crate::live::note(crate::live::Topic::Social);
         c.execute(q, params![account, username])?;
         Ok(())
     })
@@ -955,11 +944,8 @@ pub async fn set_ban_pattern(db: &Db, account: &str, pattern: &str, banned: bool
         "DELETE FROM ban_patterns WHERE account = ?1 AND pattern = ?2"
     };
     let (account, pattern) = (account.to_string(), pattern.to_string());
-    db.run(move |c| {
-        crate::live::note(crate::live::Topic::Social);
-        Ok(c.execute(q, params![account, pattern])? > 0)
-    })
-    .await
+    db.run(move |c| Ok(c.execute(q, params![account, pattern])? > 0))
+        .await
 }
 
 /// A search open as a tab on the Search page.

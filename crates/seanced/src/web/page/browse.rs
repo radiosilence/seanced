@@ -684,8 +684,8 @@ impl Page for Browse {
         })
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[Topic::Peers]))
+    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
+        Some(changes([Topic::Peers, Topic::Bans]))
     }
 }
 
@@ -702,7 +702,7 @@ pub(in crate::web) async fn refresh(
     match s.app.session.engine() {
         Some(engine) if engine.username() == username => {
             s.own.listing(engine, true);
-            crate::live::changed(Topic::Peers);
+            crate::live::changed([Topic::Peers]);
         }
         _ => s.peers.shares.forget(&username),
     }

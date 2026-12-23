@@ -50,8 +50,11 @@ impl Page for Uploads {
         })
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[Topic::Uploads]))
+    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
+        Some(
+            changes([Topic::Uploads, Topic::Sent, Topic::Bans])
+                .or(askamastar::watch(slsk_engine::changes())),
+        )
     }
 }
 

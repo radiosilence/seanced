@@ -9,6 +9,7 @@ use koan_kit_web as kit;
 
 use super::Tab;
 use crate::App;
+use crate::live::Topic;
 use crate::social::bans::{BanPattern, set_ban, set_ban_pattern};
 use crate::web::layout::{Frame, changes};
 use crate::web::{UiState, failed};
@@ -53,8 +54,8 @@ impl Page for Bans {
         })
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[]))
+    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
+        Some(changes([Topic::Bans]))
     }
 }
 

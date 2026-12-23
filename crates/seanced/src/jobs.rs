@@ -29,6 +29,7 @@ use uuid::Uuid;
 
 use crate::db::{self, Alternate, Job, JobFile, Json, Source};
 use crate::folders::Folder;
+use crate::live::{self, Topic};
 use crate::session::Session;
 
 #[cfg(test)]
@@ -737,7 +738,7 @@ impl Jobs {
                     at: chrono::Utc::now().timestamp_millis(),
                 };
                 window = (tokio::time::Instant::now(), received);
-                crate::live::changed(crate::live::Topic::Jobs);
+                live::changed([Topic::Job(id)]);
             }
         }
         file.flush().await?;
@@ -998,7 +999,7 @@ impl Jobs {
         stage.until = until;
         stage.progress = progress;
         drop(stages);
-        crate::live::changed(crate::live::Topic::Jobs);
+        live::changed([Topic::Job(id)]);
     }
 
     fn on_stage(&self, id: Uuid, stage: &sift::progress::Stage) {
@@ -1016,7 +1017,7 @@ impl Jobs {
 
     fn clear_stage(&self, id: Uuid) {
         if self.stages.lock().remove(&id).is_some() {
-            crate::live::changed(crate::live::Topic::Jobs);
+            live::changed([Topic::Job(id)]);
         }
     }
 

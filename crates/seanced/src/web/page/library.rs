@@ -430,7 +430,7 @@ impl Shelf {
                         }
                         shelf.lists.push((key, at, list));
                     }
-                    crate::live::changed(Topic::Library);
+                    crate::live::changed([Topic::Library]);
                 }
             });
             let _ = tokio::time::timeout(LIST_WAIT, work).await;
@@ -485,7 +485,7 @@ impl Shelf {
                     let art = Arc::new(Art { art, cover });
                     shelf.art.insert(path, ((at.0.0, at.1), art));
                 }
-                crate::live::changed(Topic::Library);
+                crate::live::changed([Topic::Library]);
             });
         }
         kept.map(|(_, art)| art)
@@ -708,8 +708,8 @@ impl Page for Library {
         })
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[Topic::Library]))
+    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
+        Some(changes([Topic::Library]))
     }
 }
 

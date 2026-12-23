@@ -67,6 +67,7 @@ pub(super) async fn app(server: &TestServer, root: &Path, username: &str) -> Arc
     let social = crate::social::Social::new(db.clone(), session.clone(), jobs.clone());
     let db_for_activity = db.clone();
     jobs.spawn();
+    crate::live::engine::follow(session.clone());
     Arc::new(crate::App {
         cfg,
         db,

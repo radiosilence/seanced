@@ -115,8 +115,8 @@ impl Page for Search {
         })
     }
 
-    fn changes(&self, s: &State<UiState>) -> Option<Changes> {
-        Some(changes(s, &[Topic::Search, Topic::Peers]))
+    fn changes(&self, _: &State<UiState>) -> Option<Changes> {
+        Some(changes([Topic::Searches, Topic::Peers, Topic::Bans]))
     }
 }
 
