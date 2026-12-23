@@ -106,7 +106,7 @@
           }}
           {{
               kit::Button::bordered("Convert to FLAC")
-                  .post(crate::web::page::library::run::Convert::at().to_string())
+                  .post(crate::web::page::library::run::start::Convert::at().to_string())
                   .confirm("Convert the selected albums to FLAC?", "Convert")
                   .detail(crate::web::page::library::Action::Convert.about())
                   .sends("lib-sel")

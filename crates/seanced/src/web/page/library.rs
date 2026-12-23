@@ -771,7 +771,7 @@ impl LibraryView {
         };
         let binned: Vec<&str> = r.others.iter().map(|o| self.rel(o)).collect();
         let held = r.others.iter().chain([&r.album.path]);
-        let keep = run::Keep::at(
+        let keep = run::start::Keep::at(
             &self.filter.show,
             copies_key(held.map(String::as_str)),
             key(&r.album.path),

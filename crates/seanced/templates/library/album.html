@@ -13,7 +13,7 @@
     {% if !files.same().is_empty() %}
       {% let spare = files.same() %}
       {% let spares = "{}-spares"|format(slot) %}
-      <p class="my-2 text-meta">{{ spare.len() }} file{% if spare.len() != 1 %}s{% endif %} here repeat{% if spare.len() == 1 %}s{% endif %} another's audio exactly. {{ kit::Button::bordered("Bin the spares").post(crate::web::page::library::run::BinDoubles::at().to_string()).confirm("Bin the spare files?", "Bin").detail(spare.join(", ")).sends(spares) }}</p>
+      <p class="my-2 text-meta">{{ spare.len() }} file{% if spare.len() != 1 %}s{% endif %} here repeat{% if spare.len() == 1 %}s{% endif %} another's audio exactly. {{ kit::Button::bordered("Bin the spares").post(crate::web::page::library::run::start::BinDoubles::at().to_string()).confirm("Bin the spare files?", "Bin").detail(spare.join(", ")).sends(spares) }}</p>
     {% endif %}
     {% if !files.differing().is_empty() %}
       <p class="mt-2 text-meta">The same track twice, with different audio:</p>
@@ -24,7 +24,7 @@
             <span class="min-w-0 flex-1 wrap-anywhere">{{ f }}</span>
             {{
                 kit::Button::bordered("Bin")
-                    .post(crate::web::page::library::run::BinDoubles::at().to_string())
+                    .post(crate::web::page::library::run::start::BinDoubles::at().to_string())
                     .confirm("Bin this file?", "Bin")
                     .detail(f)
                     .sends(spare)
@@ -98,7 +98,7 @@
       }}
       {{
           kit::Button::bordered("Convert to FLAC")
-              .post(crate::web::page::library::run::Convert::at().to_string())
+              .post(crate::web::page::library::run::start::Convert::at().to_string())
               .confirm("Convert this album to FLAC?", "Convert")
               .detail(crate::web::page::library::Action::Convert.about())
               .sends(one)
