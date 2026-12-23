@@ -29,6 +29,8 @@ pub struct Library {
     next_reader: AtomicU64,
     /// Scans the files, and makes every change to them.
     writer: Mutex<sift::library::Library>,
+    /// The writes in tasks of their own; see [`Library::detached`].
+    writes: tokio_util::task::TaskTracker,
     /// Wakes the refresh loop.
     stale: tokio::sync::Notify,
     /// The folders it is to read again: the root for the whole library.
@@ -616,6 +618,7 @@ impl Library {
                 .map(|_| Ok(Mutex::new(sift::library::Library::open(index)?)))
                 .collect::<anyhow::Result<_>>()?,
             next_reader: AtomicU64::new(0),
+            writes: Default::default(),
             stale: tokio::sync::Notify::new(),
             stale_dirs: Default::default(),
             generation: AtomicU64::new(0),
@@ -915,7 +918,7 @@ impl Library {
         T: Send + 'static,
     {
         let write = write(self.clone());
-        let task = tokio::spawn(async move {
+        let task = self.writes.spawn(async move {
             let started = std::time::Instant::now();
             let outcome = write.await;
             match &outcome {
@@ -935,6 +938,13 @@ impl Library {
             tracing::error!(write = what, error = %e, "library write stopped");
             Err(anyhow::anyhow!("{what} stopped: {e}"))
         })
+    }
+
+    /// Let the writes in progress finish. Nothing takes one up again that the
+    /// process stops halfway.
+    pub async fn drain(&self) {
+        self.writes.close();
+        self.writes.wait().await;
     }
 
     /// A reader: the first free, or when all are busy, the next in turn.
@@ -2554,7 +2564,7 @@ mod tests {
         // Held so the write is under way, waiting on the index, when its
         // request goes away.
         let held = library.writer.lock().await;
-        let (done, outcome) = tokio::sync::oneshot::channel();
+        let (done, mut outcome) = tokio::sync::oneshot::channel();
         let request = library.detached("set album art", move |l| async move {
             let set = l
                 .set_art(
@@ -2578,7 +2588,9 @@ mod tests {
             "the write finished while the index was held"
         );
         drop(held);
-        outcome.await.unwrap().expect("the write failed");
+        // As the process does before it stops.
+        library.drain().await;
+        outcome.try_recv().unwrap().expect("the write failed");
 
         for f in &files {
             assert_eq!(

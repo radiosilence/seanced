@@ -127,12 +127,12 @@ pub struct Db(Arc<Pool>);
 struct Pool {
     path: PathBuf,
     idle: parking_lot::Mutex<Vec<Connection>>,
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     asked: Arc<parking_lot::Mutex<Vec<Asked>>>,
 }
 
 /// A statement as it was run, for tests of what something costs.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Asked {
     pub sql: String,
@@ -143,7 +143,7 @@ pub struct Asked {
 impl Pool {
     /// Has `conn` tell of what it writes and, in a test, keep what it is asked.
     fn watch(&self, conn: &mut Connection) -> Result<()> {
-        #[cfg(test)]
+        #[cfg(all(test, unix))]
         {
             use rusqlite::trace::{TraceEvent, TraceEventCodes};
             let asked = self.asked.clone();
@@ -178,7 +178,7 @@ impl Db {
             let pool = Pool {
                 path,
                 idle: Default::default(),
-                #[cfg(test)]
+                #[cfg(all(test, unix))]
                 asked: Default::default(),
             };
             pool.watch(&mut conn)?;
@@ -198,7 +198,7 @@ impl Db {
     }
 
     /// What has been asked since this was last called.
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn asked(&self) -> Vec<Asked> {
         std::mem::take(&mut self.0.asked.lock())
     }

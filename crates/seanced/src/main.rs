@@ -173,7 +173,8 @@ async fn main() -> anyhow::Result<()> {
         library: library.clone(),
         activity,
     });
-    tokio::spawn(async move { library.follow().await });
+    let following = library.clone();
+    tokio::spawn(async move { following.follow().await });
     live::engine::follow(app.session.clone());
     jobs.spawn();
     social.spawn();
@@ -191,16 +192,18 @@ async fn main() -> anyhow::Result<()> {
     let ui_listener = tokio::net::TcpListener::bind(&cfg.ui_addr).await?;
     tracing::info!(addr = %cfg.ui_addr, "web UI");
     // On a stop signal no new import starts, but the listeners keep serving
-    // until the one in progress has finished: the UI and MCP stay up through
-    // a drain that can take minutes, rather than going dark for it.
+    // until the one in progress has finished, and the changes to the library
+    // asked for over MCP or GraphQL: the UI and MCP stay up through a drain
+    // that can take minutes, rather than going dark for it.
     let (stopped, _) = tokio::sync::watch::channel(false);
     let stop = stopped.clone();
     let activity = app.activity.clone();
     tokio::spawn(async move {
         shutdown().await;
-        tracing::info!("stopping; waiting for any import in progress");
+        tracing::info!("stopping; waiting for any import or library write in progress");
         activity.close().await;
         jobs.drain().await;
+        library.drain().await;
         let _ = stop.send(true);
     });
     let when_drained = || {

@@ -223,6 +223,34 @@ fn a_page_is_loaded_once_as_it_opens() {
     });
 }
 
+/// An engine says nothing by itself until it has read all that is shared.
+#[test]
+fn a_sign_in_shows_at_once_on_an_open_page() {
+    alone("a_sign_in_shows_at_once_on_an_open_page", async {
+        let service = Service::signed_out().await;
+        let mut page = Open::at(&service.router(), "/").await;
+        let session = &service.app.session;
+        session.use_account("listener", "hunter2").await.unwrap();
+        let sent = page.sent(Duration::from_secs(1)).await;
+        assert!(sent.contains("listener"), "{sent}");
+    });
+}
+
+/// It reaches the engine after the login has been told of.
+#[test]
+fn what_an_account_has_saved_shows_as_it_signs_in() {
+    alone("what_an_account_has_saved_shows_as_it_signs_in", async {
+        let service = Service::start().await;
+        let app = &service.app;
+        let saved = db::save_profile(&app.db, "listener", "Kept words", None);
+        saved.await.unwrap();
+        let mut page = Open::at(&service.router(), "/profile").await;
+        app.session.engine().unwrap().reconnect();
+        let sent = page.sent(Duration::from_secs(3)).await;
+        assert!(sent.contains("Kept words"), "{sent}");
+    });
+}
+
 /// A download that moves is read from the engine's memory, and its page is sent what says how far it has got.
 #[test]
 fn a_moving_download_is_sent_alone_and_asks_nothing() {

@@ -99,7 +99,7 @@ pub(crate) fn listen(
 }
 
 /// A search of `query` whose answers are those sent to `answers`.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn hear_from(
     query: &str,
     wait: u64,

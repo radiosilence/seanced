@@ -15,6 +15,7 @@ use tokio::sync::{Mutex, OnceCell};
 use crate::config::Config;
 use crate::crypto::Sealer;
 use crate::db;
+use crate::live::{self, Topic};
 
 pub struct Session {
     engine: OnceCell<Engine>,
@@ -156,6 +157,8 @@ impl Session {
             .context("could not start the Soulseek engine")?;
         db::save_account(&self.db, username, &self.sealer.seal(password)).await?;
         self.engine.set(engine.clone()).ok();
+        // The engine says nothing until it has read what is shared, which can take minutes.
+        live::changed([Topic::Account]);
         tokio::spawn(apply_account_on_login(self.clone(), engine.clone()));
         Ok(engine)
     }
@@ -188,6 +191,7 @@ async fn apply_account_on_login(session: Arc<Session>, engine: Engine) {
                 }),
                 Err(e) => tracing::warn!(error = %e, "could not load the profile"),
             }
+            live::changed([Topic::Bans, Topic::Profile]);
         }
         // Until the next change of status: a login is seen however many
         // came and went while these were read.

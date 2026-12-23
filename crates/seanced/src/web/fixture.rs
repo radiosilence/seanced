@@ -33,9 +33,19 @@ pub(super) struct Service {
 
 impl Service {
     pub async fn start() -> Self {
+        Self::with(true).await
+    }
+
+    /// With no account yet, and nothing that tells of what its engine does by itself.
+    #[cfg(unix)]
+    pub async fn signed_out() -> Self {
+        Self::with(false).await
+    }
+
+    async fn with(account: bool) -> Self {
         let root = std::env::temp_dir().join(format!("seanced-web-{}", uuid::Uuid::new_v4()));
         let server = TestServer::start().await;
-        let app = app(&server, &root, "listener").await;
+        let app = app(&server, &root, account).await;
         Self { app, server, root }
     }
 
@@ -50,15 +60,15 @@ impl Drop for Service {
     }
 }
 
-/// The service as `main` builds it, signed in to `server` as `username`, its
-/// library, staging and state under `root`.
-async fn app(server: &TestServer, root: &Path, username: &str) -> Arc<crate::App> {
+/// The service as `main` builds it, signed in to `server` as `listener` if it
+/// has an account, its library, staging and state under `root`.
+async fn app(server: &TestServer, root: &Path, account: bool) -> Arc<crate::App> {
     let dirs = ["library", "incomplete", "complete", "state", "share"];
     for d in dirs {
         std::fs::create_dir_all(root.join(d)).unwrap();
     }
     let path = |d: &str| root.join(d).to_string_lossy().into_owned();
-    let settings: std::collections::HashMap<&str, String> = [
+    let mut settings: std::collections::HashMap<&str, String> = [
         (
             "SEAL_KEY",
             "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=".to_string(),
@@ -66,8 +76,6 @@ async fn app(server: &TestServer, root: &Path, username: &str) -> Arc<crate::App
         ("UI_INSECURE_NO_AUTH", "1".into()),
         ("UI_ADDR", "127.0.0.1:0".into()),
         ("SLSK_SERVER", server.address()),
-        ("SLSK_USERNAME", username.into()),
-        ("SLSK_PASSWORD", "hunter2".into()),
         ("LIBRARY_DIR", path("library")),
         ("SHARE_DIRS", path("share")),
         ("STAGING_DIR", path("incomplete")),
@@ -78,6 +86,10 @@ async fn app(server: &TestServer, root: &Path, username: &str) -> Arc<crate::App
     ]
     .into_iter()
     .collect();
+    if account {
+        settings.insert("SLSK_USERNAME", "listener".into());
+        settings.insert("SLSK_PASSWORD", "hunter2".into());
+    }
     let cfg = Arc::new(crate::config::Config::from_vars(|k| settings.get(k).cloned()).unwrap());
     let db = crate::db::Db::open(&root.join("state/slsk.db"))
         .await
@@ -97,19 +109,22 @@ async fn app(server: &TestServer, root: &Path, username: &str) -> Arc<crate::App
     );
     let session = crate::session::Session::new(cfg.clone(), db.clone());
     session.boot().await.unwrap();
-    let mut status = session.engine().unwrap().status();
-    tokio::time::timeout(
-        Duration::from_secs(30),
-        status.wait_for(|s| matches!(s, Status::LoggedIn { .. })),
-    )
-    .await
-    .expect("listener logged in")
-    .unwrap();
+    if let Some(engine) = session.engine() {
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            engine
+                .status()
+                .wait_for(|s| matches!(s, Status::LoggedIn { .. })),
+        )
+        .await
+        .expect("listener logged in")
+        .unwrap();
+        crate::live::engine::follow(session.clone());
+    }
     let jobs = crate::jobs::Jobs::new(db.clone(), session.clone(), &cfg, importer, library.clone());
     let social = crate::social::Social::new(db.clone(), session.clone(), jobs.clone());
     let db_for_activity = db.clone();
     jobs.spawn();
-    crate::live::engine::follow(session.clone());
     Arc::new(crate::App {
         cfg,
         db,
