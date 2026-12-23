@@ -7,7 +7,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 
-use super::Browse;
+use super::{Browse, ROWS};
 
 /// A folder or file by its path on the peer, `\`-separated bytes that are
 /// not always UTF-8, as addresses and forms name it: the base64 of them. The
@@ -48,6 +48,8 @@ pub(in crate::web) struct Place {
     pub(in crate::web) open: BTreeSet<Vec<u8>>,
     /// Words that narrow the open folder to what is named by all of them.
     pub(in crate::web) filter: String,
+    /// The most rows drawn, of the tree or of what the filter finds.
+    pub(in crate::web) shown: usize,
 }
 
 /// `path` lies below `dir`, at any depth.
@@ -71,6 +73,7 @@ impl Place {
             open: q.open.iter().map(|r| join(&at, r)).collect(),
             at,
             filter: q.filter.trim().to_string(),
+            shown: q.shown,
         }
     }
 
@@ -96,6 +99,12 @@ impl Place {
             .key(Key(self.at.clone()))
             .open(self.open.iter().map(|p| self.rel(p)).collect::<Vec<_>>())
             .filter(&self.filter)
+            .shown(self.shown)
+    }
+
+    /// The same tree with more of its rows drawn.
+    pub(super) fn more(&self) -> Browse {
+        self.address().shown(self.shown.saturating_add(ROWS))
     }
 
     /// The same tree with `path` expanded, or collapsed along with every
@@ -131,6 +140,7 @@ impl Place {
             at: target.to_vec(),
             open,
             filter: String::new(),
+            shown: ROWS,
         }
         .address()
     }

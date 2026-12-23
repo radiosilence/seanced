@@ -146,6 +146,7 @@ fn place(at: &str, open: &[&str]) -> Place {
         at: at.as_bytes().to_vec(),
         open: open.iter().map(|o| o.as_bytes().to_vec()).collect(),
         filter: String::new(),
+        shown: ROWS,
     }
 }
 
@@ -233,14 +234,50 @@ fn moving_keeps_what_is_open_below_and_the_way_back_down() {
 }
 
 #[test]
-fn a_long_folder_is_drawn_whole() {
-    let dirs: Vec<Directory> = (0..2000)
+fn a_long_folder_is_drawn_as_far_as_it_is_scrolled() {
+    let dirs: Vec<Directory> = (0..300)
         .map(|i| dir(&format!("@@m\\{i:05}"), 1))
-        .chain([dir("@@m", 3000)])
+        .chain([dir("@@m", 300)])
         .collect();
-    let html = tree(&place("@@m", &[]), &dirs, b"@@m", false);
-    assert_eq!(html.matches("aria-expanded=").count(), 2000);
-    assert_eq!(html.matches("type=\"checkbox\"").count(), 3000);
+    let drawn = |p: &Place| {
+        let html = Shares::tree(p, &dirs, None, false, false).draw();
+        let count = |what: &str| html.matches(what).count();
+        (
+            count("aria-expanded="),
+            count("type=\"checkbox\""),
+            count("Show more"),
+        )
+    };
+    let mut p = place("@@m", &[]);
+    assert_eq!(drawn(&p), (ROWS, 0, 1));
+    p = reread(&p.more());
+    assert_eq!(drawn(&p), (300, 2 * ROWS - 300, 1));
+    p = reread(&p.more());
+    assert_eq!(drawn(&p), (300, 300, 0));
+    // What a filter finds grows the same.
+    let mut found = place("@@m", &[]);
+    found.filter = "flac".into();
+    assert_eq!(drawn(&found).2, 1);
+    found.shown = 600;
+    assert_eq!(drawn(&found).2, 0);
+}
+
+#[test]
+fn a_folder_opened_in_place_is_counted_and_keeps_how_far_the_tree_goes() {
+    let dirs = vec![dir("@@m\\A", 3), dir("@@m\\B", 1)];
+    let mut p = place("@@m", &["@@m\\A"]);
+    let drawn = |p: &Place| {
+        let (html, more) = tree(p, &dirs, false);
+        let count = |what: &str| html.matches(what).count();
+        (count("aria-expanded="), count(".flac<"), more)
+    };
+    // A, two of the three files in it, and nothing of B.
+    p.shown = 3;
+    assert_eq!(drawn(&p), (1, 2, true));
+    p.shown = 5;
+    assert_eq!(drawn(&p), (2, 3, false));
+    assert_eq!(reread(&p.toggle(b"@@m\\B")).shown, 5);
+    assert_eq!(reread(&p.go(b"@@m\\B")).shown, ROWS);
 }
 
 #[test]

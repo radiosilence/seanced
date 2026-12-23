@@ -105,9 +105,8 @@ pub(in crate::web) enum Node {
     File(FileRow),
 }
 
-/// The rows of one folder in the tree: its folders, then its files, all of
-/// them, since the peer sent the whole listing at once. Folders expanded in
-/// the address are drawn with their own rows beneath them.
+/// The rows of one folder in the tree: its folders, then its files. Folders
+/// expanded in the address are drawn with their own rows beneath them.
 #[derive(Template)]
 #[template(path = "browse/nodes.html")]
 pub(super) struct Nodes {
@@ -125,38 +124,63 @@ impl Nodes {
     }
 }
 
-pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool) -> Html {
+/// The open folder's rows with those of the folders expanded in it, as many
+/// from the top as the address asks for, and whether there are more.
+pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], mine: bool) -> (Html, bool) {
+    let mut room = Room {
+        left: p.shown,
+        full: false,
+    };
+    (rows(p, dirs, &p.at, mine, &mut room), room.full)
+}
+
+/// The rows still to be drawn, whichever folder they are in.
+struct Room {
+    left: usize,
+    /// One was left out.
+    full: bool,
+}
+
+impl Room {
+    /// Whether the next row is drawn.
+    fn takes(&mut self) -> bool {
+        self.full = self.left == 0;
+        self.left = self.left.saturating_sub(1);
+        !self.full
+    }
+}
+
+fn rows(p: &Place, dirs: &[Directory], at: &[u8], mine: bool, room: &mut Room) -> Html {
     let (children, here) = level(dirs, at);
-    let files = here.into_iter().flat_map(|d| {
-        d.files.iter().map(|f| {
-            let mut full = at.to_vec();
-            full.push(b'\\');
-            full.extend_from_slice(f.name.as_bytes());
-            Node::File(FileRow {
-                key: Key(full),
-                name: f.name.to_string_lossy(),
-                size: f.size,
-                quality: quality(f),
-            })
+    let mut nodes = Vec::new();
+    for c in children {
+        if !room.takes() {
+            break;
+        }
+        nodes.push(Node::Folder(FolderRow {
+            go: p.go(&c.path),
+            toggle: p.toggle(&c.path),
+            inner: p
+                .open
+                .contains(&c.path)
+                .then(|| rows(p, dirs, &c.path, mine, room)),
+            name: c.name,
+            key: Key(c.path),
+            files: c.files,
+        }));
+    }
+    let files = here.into_iter().flat_map(|d| &d.files);
+    nodes.extend(files.take_while(|_| room.takes()).map(|f| {
+        let mut full = at.to_vec();
+        full.push(b'\\');
+        full.extend_from_slice(f.name.as_bytes());
+        Node::File(FileRow {
+            key: Key(full),
+            name: f.name.to_string_lossy(),
+            size: f.size,
+            quality: quality(f),
         })
-    });
-    let mut nodes: Vec<Node> = children
-        .into_iter()
-        .map(|c| {
-            Node::Folder(FolderRow {
-                go: p.go(&c.path),
-                toggle: p.toggle(&c.path),
-                inner: p
-                    .open
-                    .contains(&c.path)
-                    .then(|| tree(p, dirs, &c.path, mine)),
-                name: c.name,
-                key: Key(c.path),
-                files: c.files,
-            })
-        })
-        .collect();
-    nodes.extend(files);
+    }));
     Nodes {
         username: p.username.clone(),
         nodes,
@@ -165,9 +189,6 @@ pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool)
     }
     .draw()
 }
-
-/// Most rows a filter draws; past it, more words narrow it.
-const FOUND: usize = 500;
 
 pub(in crate::web) struct FolderHit {
     /// Its path from the open folder.
@@ -194,8 +215,8 @@ pub(in crate::web) enum Hit {
 
 /// What under the open folder holds every word of the filter, ignoring
 /// case: each folder whose path does, the shallowest only, then each file
-/// whose path and name do and whose folder did not. The first [`FOUND`] of
-/// them, and how many there are.
+/// whose path and name do and whose folder did not. As many of them as the
+/// address asks for, and how many there are.
 pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) {
     let words: Vec<String> = p.filter.split_whitespace().map(str::to_lowercase).collect();
     let start = if p.at.is_empty() { 0 } else { p.at.len() + 1 };
@@ -235,7 +256,7 @@ pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) 
         }
         matched.insert(path.clone());
         total += 1;
-        if hits.len() < FOUND {
+        if hits.len() < p.shown {
             hits.push(Hit::Folder(FolderHit {
                 name: rel(path).replace('\\', " / "),
                 key: Key(path.clone()),
@@ -256,7 +277,7 @@ pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) 
                 continue;
             }
             total += 1;
-            if hits.len() < FOUND {
+            if hits.len() < p.shown {
                 let mut full = name.to_vec();
                 full.push(b'\\');
                 full.extend_from_slice(f.name.as_bytes());
