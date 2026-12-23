@@ -17,7 +17,7 @@ use koan_kit_web as kit;
 use super::art::stashed;
 use super::run::start::Apply;
 use super::shelf::{Row, selection};
-use super::{Dismiss, Part, slot_in};
+use super::{Dismiss, Part, slot_or_lib};
 use crate::art::Target;
 use crate::library::LibraryAlbum;
 use crate::web::{Draw, Refused, UiState, field, fields, insert};
@@ -259,7 +259,7 @@ pub(in crate::web) async fn previewed(
     let rows = selection(&s, &form).await?;
     let root = s.app.library.root_text();
     let ask = ask(&s, action, &form, &rows).await?;
-    let slot = slot_in(&form);
+    let slot = slot_or_lib(field(&form, "slot").unwrap_or_default()).to_string();
     Ok(askama_datastar::stream(async_stream::stream! {
         let selected = rows.len();
         let shown = action.cap().map_or(selected, |c| selected.min(c));

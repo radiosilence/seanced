@@ -19,8 +19,8 @@ use koan_kit_web as kit;
 use super::Tab;
 use crate::library::{AlbumMove, LibraryAlbum};
 use crate::live::{self, Topic};
+use crate::web::UiState;
 use crate::web::layout::Frame;
-use crate::web::{UiState, field};
 
 mod acts;
 pub(in crate::web) mod album;
@@ -136,13 +136,10 @@ pub(in crate::web) fn slot_of(path: &str) -> String {
     format!("a{}", key(path))
 }
 
-/// The slot a form names, or `lib` (the preview above the list) when it
-/// names none or something that could not be one.
-fn slot_in(form: &[(String, String)]) -> String {
-    field(form, "slot")
-        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric()))
-        .unwrap_or("lib")
-        .to_string()
+/// `slot` if it could be one, or else `lib`: the preview above the list.
+fn slot_or_lib(slot: &str) -> &str {
+    let could = !slot.is_empty() && slot.chars().all(|c| c.is_ascii_alphanumeric());
+    if could { slot } else { "lib" }
 }
 
 /// Albums drawn at first, and added by each "Show more". Every row carries
@@ -368,6 +365,5 @@ pub(in crate::web) struct Dismiss {
 }
 
 pub(in crate::web) async fn dismiss(Dismiss { slot, part }: Dismiss) -> Response {
-    let slot = slot_in(&[("slot".to_string(), slot)]);
-    askama_datastar::events([part.close(&slot)])
+    askama_datastar::events([part.close(slot_or_lib(&slot))])
 }

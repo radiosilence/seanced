@@ -396,16 +396,11 @@ pub(super) async fn rows(s: &UiState, terms: &[String]) -> anyhow::Result<Vec<Ro
         .collect())
 }
 
-/// The paths of the albums ticked in a form.
-pub(super) fn ticked(form: &[(String, String)]) -> Vec<&str> {
-    let ticked = form.iter().filter(|(k, v)| k == "path" && !v.is_empty());
-    ticked.map(|(_, v)| v.as_str()).collect()
-}
-
 /// The albums ticked in the list (or the one open in detail), or with
 /// `all`, every album the filter admits, in list order. There is one at least.
 pub(super) async fn selection(s: &UiState, form: &[(String, String)]) -> anyhow::Result<Vec<Row>> {
-    let ticked = ticked(form);
+    let ticked = form.iter().filter(|(k, v)| k == "path" && !v.is_empty());
+    let ticked: Vec<_> = ticked.map(|(_, v)| v.as_str()).collect();
     let selected = if field(form, "all").is_some() {
         listing(s, &Filter::from_fields(form)).await?
     } else if ticked.is_empty() {

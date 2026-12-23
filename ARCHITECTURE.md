@@ -95,8 +95,9 @@ page has, with `live`.
 An action is a struct too (`#[post("/wishlist/add")]`), registered with
 `.handle()`. It redirects to a page or answers `Back`, to the one it was asked
 for on, which shows the change; where nothing there would, it says what it did
-with `said`. One that is not done answers `web::Refused`, whose words the page
-says in the question the action was asked by, or else as a flash. Handlers
+with `said`. One that is not done answers `web::Refused`: why, in words the page
+says in the question the action was asked by, or else as a flash; or what it asks
+first, as a large download does. Handlers
 write no flash and close no question themselves, except at the end of a stream,
 as a run over the library is. It works without scripts and checks for itself
 that the POST came from this site. The profile's picture and an album's art
@@ -106,10 +107,17 @@ does one a list's selection is sent to. A kit button posts signals and not a
 form, so what it posts to has every field in its path, or it `sends` a form. An
 open page shows a change only if something announces it: a trigger in
 `live/topics.sql` for a write to the database, `live/engine.rs` for the engine,
-or `live::changed` where anything else in memory changes.
+and for what else is in memory the `write` of the `live::Watched` that holds it, or
+`live::changed` where nothing does.
+
+What a page is made of is read through `web::read`: if that fails, an open page is
+left as it is and asks again. Where the page has something to say without it, its
+view holds the `Result`, and the template says why in its place.
 
 An open page runs its `load` at every change to what it follows, up to four
-times a second, so `load` reads from memory or an index. A page takes under
+times a second, so `load` reads from memory or an index. As a page opens it is
+loaded once, and what it was loaded with is kept for its stream for ten seconds, so
+a `Cx` holds no connection to the database. A page takes under
 half a millisecond, or two for triage's two thousand rows. What costs more is
 kept by what owns it, as `Activity::week` keeps the week's totals for a minute
 and `library::shelf::Shelf` a list until the index changes and an open album until its

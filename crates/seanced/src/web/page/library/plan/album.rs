@@ -6,6 +6,7 @@ use std::sync::Arc;
 use askama::Template;
 use koan_kit_web as kit;
 
+use super::super::run::start::Apply;
 use super::super::shelf::{Dup, Row};
 use super::super::{key, rel};
 use super::{Action, ArtChoice, title_of};

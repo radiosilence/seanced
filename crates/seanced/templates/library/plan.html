@@ -18,12 +18,12 @@
       in, or when nothing applies. -#}
   {%
       filter kit::wrap(
-          kit::Selection::new("{}-apply"|format(slot), "path")
+          kit::Selection::new("{}-apply"|format(slot), Apply::PATH)
               .none("Tick an album to apply this to."),
       )
   %}
-    {{ kit::Input::hidden("slot", slot) }}
-    {% if !split.is_empty() %}{{ kit::Input::hidden("split", split) }}{% endif %}
+    {{ kit::Input::hidden(Apply::SLOT, slot) }}
+    {% if !split.is_empty() %}{{ kit::Input::hidden(Apply::SPLIT, split) }}{% endif %}
     <ul id="{{ slot }}-pv-albums" class="rows"></ul>
     <p id="{{ slot }}-pv-progress" class="text-meta text-muted">{{ kit::Spinner::new() }} Working out each album…</p>
     <div id="{{ slot }}-pv-apply"></div>

@@ -9,11 +9,11 @@ use axum::response::{IntoResponse, Response};
 use koan_kit_web as kit;
 
 use super::super::plan::Action;
-use super::super::shelf::{copies, selection, ticked};
-use super::super::{Part, copies_key, key, slot_in};
+use super::super::shelf::{copies, selection};
+use super::super::{Part, copies_key, key, slot_or_lib};
 use super::{Ended, LibraryRun, counted, queue};
 use crate::live::Topic;
-use crate::web::{Refused, UiState, field, fields};
+use crate::web::{Refused, UiState, fields};
 
 /// Apply an action to the albums ticked in its preview, in the background.
 /// The response follows the run and, when it ends, says how it went; the
@@ -21,26 +21,23 @@ use crate::web::{Refused, UiState, field, fields};
 #[post("/library/apply/{action}")]
 pub(in crate::web) struct Apply {
     action: Action,
+    /// The albums ticked.
+    path: Vec<String>,
+    /// The key of each album that the preview attached something to, and then
+    /// what that was.
+    album: Vec<String>,
+    with: Vec<String>,
+    slot: String,
+    split: String,
 }
 
-pub(in crate::web) async fn apply(
-    Apply { action }: Apply,
-    State(s): State<UiState>,
-    body: Bytes,
-) -> Result<Response, Refused> {
-    let form = fields(&body);
-    let paths: Vec<String> = ticked(&form).into_iter().map(String::from).collect();
-    if paths.is_empty() {
+pub(in crate::web) async fn apply(State(s): State<UiState>, a: Apply) -> Result<Response, Refused> {
+    if a.path.is_empty() {
         return Err(Refused::because("nothing ticked"));
     }
-    let from = slot_in(&form);
-    // What the preview attached to each album, by its key.
-    let with: HashMap<String, String> = form
-        .iter()
-        .filter_map(|(k, v)| Some((k.strip_prefix("with-")?.to_string(), v.clone())))
-        .collect();
-    let split = field(&form, "split").unwrap_or_default().to_string();
-    let rx = queue(&s, action, paths, with, split).await?;
+    let with = a.album.into_iter().zip(a.with).collect();
+    let rx = queue(&s, a.action, a.path, with, a.split).await?;
+    let from = slot_or_lib(&a.slot).to_string();
     Ok(askama_datastar::stream(async_stream::stream! {
         // What it was applied from goes back to how it reads, every form on
         // it closed.
@@ -97,26 +94,21 @@ pub(in crate::web) async fn keep(
 
 /// Bin the files named of tracks the album holds twice.
 #[post("/library/doubles")]
-pub(in crate::web) struct BinDoubles {}
+pub(in crate::web) struct BinDoubles {
+    path: String,
+    file: Vec<String>,
+}
 
 pub(in crate::web) async fn doubles(
-    _: BinDoubles,
     State(s): State<UiState>,
     back: Back,
-    body: Bytes,
+    BinDoubles { path, file }: BinDoubles,
 ) -> Result<(Said, Back), Refused> {
-    let form = fields(&body);
-    let path = field(&form, "path").unwrap_or_default().to_string();
-    let files: Vec<&str> = form
-        .iter()
-        .filter(|(k, _)| k == "file")
-        .map(|(_, v)| v.as_str())
-        .collect();
-    if path.is_empty() || files.is_empty() {
+    if path.is_empty() || file.is_empty() {
         return Err(Refused::because("No files chosen."));
     }
-    let n = files.len();
-    let with = HashMap::from([(key(&path), serde_json::json!(files).to_string())]);
+    let n = file.len();
+    let with = HashMap::from([(key(&path), serde_json::json!(file).to_string())]);
     queue(&s, Action::Doubles, vec![path], with, String::new()).await?;
     let words = format!("Binning {}.", counted(n, "file"));
     Ok((said(words), back))
