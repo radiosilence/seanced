@@ -17,8 +17,7 @@
   {% if let Some((description, picture)) = edit %}
     <h2 class="section-title">Edit</h2>
     <p class="text-meta text-muted">Peers see this when they look you up.</p>
-    {% let edit = kit::Form::post(Save::at()) %}
-    <form {{ edit.attrs() }} class="my-2.5 flex flex-col gap-2" enctype="multipart/form-data">
+    <form{{ Save::at().form() }} class="my-2.5 flex flex-col gap-2" enctype="multipart/form-data">
       {{
           kit::Field::new(
               "about you",
@@ -30,7 +29,7 @@
       }}
       {{ kit::Field::new("picture", self.picture_input()).hint("A JPEG or PNG.") }}
       {% if *picture %}{{ kit::Check::new("clear", "remove the picture").value("1") }}{% endif %}
-      <div>{{ edit.submit(kit::Button::primary("Save")) }}</div>
+      <div>{{ kit::Button::primary("Save").submit() }}</div>
     </form>
   {% endif %}
 </div>
