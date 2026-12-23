@@ -8,8 +8,9 @@ use axum::response::Result;
 use koan_kit_web as kit;
 use uuid::Uuid;
 
+use super::Tab;
 use super::card::Card;
-use super::{Sources, Tab};
+use super::sources::Sources;
 use crate::live::{self, Topic};
 use crate::web::layout::Frame;
 use crate::web::{Draw as _, UiState, unread};
