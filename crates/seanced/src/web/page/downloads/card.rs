@@ -152,6 +152,35 @@ impl Card {
         }
     }
 
+    /// `button`, posting to `to` and known by it: one that appears before it on an open page would otherwise become it,
+    /// and be pressed in its place by whoever has it focused.
+    fn press<'a>(&'a self, button: kit::Button<'a>, to: String) -> kit::Button<'a> {
+        button.id(to.clone()).busy_key(self.j.id.as_str()).post(to)
+    }
+
+    /// The steps on offer beside what is suggested.
+    fn steps(&self) -> impl Iterator<Item = kit::Button<'_>> {
+        let steps = [
+            (Step::Approve, "Import anyway"),
+            (Step::Next, "Try another copy"),
+            (Step::AsIs, "Import as-is"),
+            (Step::Retry, "Retry"),
+            (Step::Finish, "Mark complete"),
+            (Step::Cancel, "Cancel"),
+        ];
+        let offered = steps.into_iter().filter(|(step, _)| self.offer(*step));
+        offered.map(|(step, label)| {
+            let button = self.press(kit::Button::bordered(label), self.step(step));
+            match step {
+                Step::Finish => button.attr(
+                    "title",
+                    "Stop waiting for the files still to come and import what has arrived",
+                ),
+                _ => button,
+            }
+        })
+    }
+
     /// What opens the list of files, or closes it. It is always open on the
     /// job's own page.
     fn toggle(&self) -> Option<kit::Button<'static>> {

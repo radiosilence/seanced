@@ -1,0 +1,1 @@
+- **A job's buttons stay the ones they were.** "Mark complete", which appears once a file has arrived, used to take over a "Cancel" that had the focus, so that the next press of Enter imported the album.

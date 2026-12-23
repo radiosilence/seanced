@@ -10,6 +10,7 @@ use axum::http::{Request, StatusCode, header};
 use slsk_testserver::TestServer;
 
 use super::UiState;
+use crate::db;
 
 /// A form posted from a page of `site`, by a browser that has not run Datastar.
 fn form(at: &str, fields: &[(&str, &str)], site: &str) -> Request<Body> {
@@ -218,6 +219,42 @@ async fn an_action_says_why_it_was_refused_and_leads_back_when_it_was_not() {
         event.contains("to /profile") && event.contains("text Profile saved."),
         "{event}"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// "Mark complete" comes to stand before "Cancel" once a file has arrived. Whoever has "Cancel" focused then still has.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_step_is_known_by_what_it_does() {
+    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
+    let server = TestServer::start().await;
+    let app = super::fixture::app(&server, &root, "listener").await;
+    let router = super::routes(UiState::new(app.clone()));
+
+    let source = db::Source::Soulseek {
+        username: "ann".into(),
+        folder: "Album".into(),
+        folder_raw: b"Album".to_vec(),
+    };
+    let job = db::Job::new("listener".into(), "Album".into(), source, vec![]);
+    let file = |name: &str, state: &str| db::JobFile {
+        job_id: job.id,
+        peer: "ann".into(),
+        remote: format!("Album\\{name}.flac").into_bytes(),
+        size: 1,
+        subdir: String::new(),
+        state: state.into(),
+        error: None,
+    };
+    let files = [file("1", "completed"), file("2", "queued")];
+    db::insert_job(&app.db, &job, &files).await.unwrap();
+    let (_, page) = get(&router, "/", false, Duration::from_secs(5)).await;
+    let steps = page.split("<button").skip(1).filter_map(|button| {
+        let (tag, _) = button.split_once('>')?;
+        let (_, step) = tag.split_once(&format!("id=\"/jobs/{}/", job.id))?;
+        step.split('"').next()
+    });
+    let steps: Vec<_> = steps.collect();
+    assert_eq!(steps, ["finish", "cancel", "scam", "remove"]);
     let _ = std::fs::remove_dir_all(&root);
 }
 

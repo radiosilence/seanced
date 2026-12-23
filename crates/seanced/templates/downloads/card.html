@@ -75,32 +75,11 @@
   {% match self.advice() %}{% when Some with (a) %}{% filter kit::wrap(kit::Notice::new("").class("mt-2.5")) %}<strong>suggested:</strong> {{ a.why }}{% endfilter %}{% when None %}{% endmatch %}
   {% match self.as_is_blocker_line() %}{% when Some with (b) %}{% if j.status == "review" %}<p class="my-0.5 text-meta text-muted">Import as-is won't work: {{ b }}</p>{% endif %}{% when None %}{% endmatch %}
   <div class="mt-2.5 flex flex-wrap items-center gap-2">
-    {% match self.advice() %}{% when Some with (a) %}{{ kit::Button::primary(a.label).busy_key(j.id.as_str()).post(self.take(a)) }}{% when None %}{% endmatch %}
-    {% if self.offer(Step::Approve) %}{{
-        kit::Button::bordered("Import anyway")
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Approve))
-    }}{% endif %}
-    {% if self.offer(Step::Next) %}{{
-        kit::Button::bordered("Try another copy")
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Next))
-    }}{% endif %}
-    {% if self.offer(Step::AsIs) %}{{ kit::Button::bordered("Import as-is").busy_key(j.id.as_str()).post(self.step(Step::AsIs)) }}{% endif %}
-    {% if self.offer(Step::Retry) %}{{ kit::Button::bordered("Retry").busy_key(j.id.as_str()).post(self.step(Step::Retry)) }}{% endif %}
-    {% if self.offer(Step::Finish) %}{{
-        kit::Button::bordered("Mark complete")
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Finish))
-            .attr("title", "Stop waiting for the files still to come and import what has arrived")
-    }}{% endif %}
-    {% if self.offer(Step::Cancel) %}{{ kit::Button::bordered("Cancel").busy_key(j.id.as_str()).post(self.step(Step::Cancel)) }}{% endif %}
+    {% if let Some(a) = self.advice() %}{{ self.press(kit::Button::primary(a.label), self.take(a)) }}{% endif %}
+    {% for step in self.steps() %}{{ step }}{% endfor %}
     <span class="flex-1 max-sm:hidden"></span>
     {% if self.offer(Step::Scam) %}{{
-        kit::Button::quiet("Scam")
-            .bad()
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Scam))
+        self.press(kit::Button::quiet("Scam").bad(), self.step(Step::Scam))
             .confirm("Mark this download as a scam?", "Mark as scam")
             .detail(
                 "Its peer is banned, everything downloaded from them is deleted, and each album is fetched from another peer.",
@@ -108,18 +87,13 @@
             .attr("title", "The peer sent something other than what it listed")
     }}{% endif %}
     {% if on.is_none() %}{% if let Some(u) = j.username %}{{ crate::web::peer::ban_button(u, *banned) }}{% endif %}{% endif %}
-    {% if j.status == "review" %}{{ kit::Button::quiet("Match again").busy_key(j.id.as_str()).post(self.step(Step::Retry)) }}{% endif %}
+    {% if j.status == "review" %}{{ self.press(kit::Button::quiet("Match again"), self.step(Step::Retry)) }}{% endif %}
     {% if j.status == "imported" %}{{
-        kit::Button::quiet("Clear")
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Remove))
+        self.press(kit::Button::quiet("Clear"), self.step(Step::Remove))
             .attr("title", "Forget this entry; the album stays in the library")
     }}
     {% else if j.status != "importing" %}{{
-        kit::Button::quiet("Remove")
-            .bad()
-            .busy_key(j.id.as_str())
-            .post(self.step(Step::Remove))
+        self.press(kit::Button::quiet("Remove").bad(), self.step(Step::Remove))
             .confirm("Remove this album and delete its downloaded files?", "Remove")
     }}{% endif %}
   </div>
