@@ -20,8 +20,8 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::Request;
 use axum::middleware::Next;
-use axum::response::Response;
 use axum::response::sse::Event;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use koan_kit_web as kit;
 
@@ -87,7 +87,6 @@ impl UiState {
 
 fn routes(state: UiState) -> Router {
     use axum::extract::DefaultBodyLimit;
-    use axum::routing::post;
     use page::{
         activity::Activity, bans, bans::Bans, browse, browse::Browse, chat, chat::Chat, downloads,
         downloads::Downloads, downloads::job::Job, library, library::Library, profile,
@@ -109,20 +108,13 @@ fn routes(state: UiState) -> Router {
         .page::<Settings>()
         .page::<Triage>()
         .page::<Wishlist>();
-    // Files are sent as multipart, which askamastar does not read, so these have the check it would make made for them.
-    let uploads = Router::new()
-        .route(
-            "/profile",
-            post(profile::save).layer(DefaultBodyLimit::max(profile::MAX_UPLOAD)),
-        )
-        .route(
-            "/library/art/preview",
-            post(library::art_preview)
-                .layer(DefaultBodyLimit::max(crate::art::MAX_BYTES + (1 << 20))),
-        )
-        .layer(axum::middleware::from_fn(
-            askama_datastar::require_datastar_on_post,
-        ));
+    // These take a picture, which may be larger than what is posted otherwise.
+    let save = Router::new()
+        .handle(profile::save)
+        .layer(DefaultBodyLimit::max(profile::MAX_UPLOAD));
+    let art_preview = Router::new()
+        .handle(library::art_preview)
+        .layer(DefaultBodyLimit::max(crate::art::MAX_BYTES + (1 << 20)));
     let actions = Router::new()
         .handle(layout::account)
         .handle(layout::reconnect)
@@ -181,7 +173,8 @@ fn routes(state: UiState) -> Router {
         .handle(settings::forget);
     let protected = pages
         .merge(actions)
-        .merge(uploads)
+        .merge(save)
+        .merge(art_preview)
         .layer(axum::middleware::map_response(unstored))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -331,21 +324,30 @@ fn unread(e: impl Into<anyhow::Error>) -> Response {
         http::StatusCode::SERVICE_UNAVAILABLE,
         "This could not be read. Try again.",
     );
-    axum::response::IntoResponse::into_response(answer)
+    answer.into_response()
 }
 
-/// An action taken: any earlier error cleared and the page's question
-/// closed.
-fn accepted() -> Response {
-    askama_datastar::events([
-        kit::Flash::region().patch().into(),
-        kit::Confirm::close().into(),
-    ])
+/// Why an action was not done. The page it was sent from says so: in the
+/// question the action was asked by, or else as a flash.
+struct Refused(anyhow::Error);
+
+impl Refused {
+    fn because(words: impl std::fmt::Display) -> Self {
+        Self(anyhow::anyhow!("{words}"))
+    }
 }
 
-/// An error, as the flash over the page.
-fn failed(e: &anyhow::Error) -> Response {
-    one(kit::Flash::bad(format!("{e:#}")).html())
+impl<E: Into<anyhow::Error>> From<E> for Refused {
+    fn from(e: E) -> Self {
+        Self(e.into())
+    }
+}
+
+impl IntoResponse for Refused {
+    fn into_response(self) -> Response {
+        let words = format!("{:#}", self.0);
+        (http::StatusCode::UNPROCESSABLE_ENTITY, words).into_response()
+    }
 }
 
 /// A form body whose fields may repeat (checkboxes, several hidden paths),

@@ -8,12 +8,12 @@ use askama::Template;
 use askama_datastar::Html;
 use askamastar::{Back, Changes, Live, Part, every, post, view};
 use axum::extract::State;
-use axum::response::{IntoResponse as _, Response, Result};
+use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 
 use super::page::Tab;
 use super::page::downloads::Downloads;
-use super::{APP_CSS, Draw, ICON_32, ICON_192, TOUCH_ICON, UiState, accepted, failed};
+use super::{APP_CSS, Draw, ICON_32, ICON_192, Refused, TOUCH_ICON, UiState};
 use crate::App;
 use crate::live::{self, Topic};
 
@@ -245,28 +245,24 @@ pub(super) async fn account(
     State(s): State<UiState>,
     back: Back,
     Account { username, password }: Account,
-) -> Response {
+) -> Result<Redirect, Refused> {
     let username = username.trim();
     if username.is_empty() || password.is_empty() {
-        return failed(&anyhow::anyhow!("Give both the username and the password."));
+        return Err(Refused::because("Give both the username and the password."));
     }
-    match s.app.session.use_account(username, &password).await {
-        Ok(_) => {
-            let _ = s.app.jobs.resume().await;
-            back.or(&Downloads::at()).into_response()
-        }
-        Err(e) => failed(&e),
-    }
+    s.app.session.use_account(username, &password).await?;
+    let _ = s.app.jobs.resume().await;
+    Ok(back.or(&Downloads::at()))
 }
 
 #[post("/reconnect")]
 pub(super) struct Reconnect {}
 
-pub(super) async fn reconnect(State(s): State<UiState>, _: Reconnect) -> Response {
+pub(super) async fn reconnect(State(s): State<UiState>, back: Back, _: Reconnect) -> Back {
     if let Some(e) = s.app.session.engine() {
         e.reconnect();
     }
-    accepted()
+    back
 }
 
 #[cfg(test)]

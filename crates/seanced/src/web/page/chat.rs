@@ -5,7 +5,7 @@
 
 use askamastar::{Address as _, Back, Changes, Live, Page, Part, get, post, view};
 use axum::extract::State;
-use axum::response::{IntoResponse as _, Response, Result};
+use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +14,7 @@ use super::profile::status_word;
 use crate::live::{self, Topic};
 use crate::social::RoomLine;
 use crate::web::layout::Frame;
-use crate::web::{UiState, accepted, failed, unread};
+use crate::web::{Refused, UiState, unread};
 
 /// The conversation open, if any.
 #[get("/chat")]
@@ -351,26 +351,23 @@ pub(in crate::web) async fn say(
         name,
         message,
     }: Say,
-) -> Response {
+) -> Result<Redirect, Refused> {
     let message = message.trim();
     if message.is_empty() {
-        return failed(&anyhow::anyhow!("Nothing to send."));
+        return Err(Refused::because("Nothing to send."));
     }
     let social = &s.app.social;
-    let result = match kind {
+    match kind {
         Kind::Pm => {
             let token = social.preview("pm", &name, message);
-            social.send_message(&token, &name, message).await
+            social.send_message(&token, &name, message).await?;
         }
         Kind::Room => {
             let token = social.preview("room", &name, message);
-            social.say(&token, &name, message)
+            social.say(&token, &name, message)?;
         }
-    };
-    match result {
-        Ok(()) => back.or(&Chat::with(kind, &name)).into_response(),
-        Err(e) => failed(&e),
     }
+    Ok(back.or(&Chat::with(kind, &name)))
 }
 
 /// Joins a room, and opens it.
@@ -379,11 +376,12 @@ pub(in crate::web) struct Join {
     room: String,
 }
 
-pub(in crate::web) async fn join(State(s): State<UiState>, Join { room }: Join) -> Response {
-    match s.app.social.join_room(&room).await {
-        Ok(()) => Chat::with(Kind::Room, &room).redirect().into_response(),
-        Err(e) => failed(&e),
-    }
+pub(in crate::web) async fn join(
+    State(s): State<UiState>,
+    Join { room }: Join,
+) -> Result<Redirect, Refused> {
+    s.app.social.join_room(&room).await?;
+    Ok(Chat::with(Kind::Room, &room).redirect())
 }
 
 #[post("/chat/leave")]
@@ -391,11 +389,12 @@ pub(in crate::web) struct Leave {
     room: String,
 }
 
-pub(in crate::web) async fn leave(State(s): State<UiState>, Leave { room }: Leave) -> Response {
-    match s.app.social.leave_room(&room).await {
-        Ok(()) => Chat::at().redirect().into_response(),
-        Err(e) => failed(&e),
-    }
+pub(in crate::web) async fn leave(
+    State(s): State<UiState>,
+    Leave { room }: Leave,
+) -> Result<Redirect, Refused> {
+    s.app.social.leave_room(&room).await?;
+    Ok(Chat::at().redirect())
 }
 
 #[post("/buddies")]
@@ -409,15 +408,13 @@ pub(in crate::web) async fn add_buddy(
     State(s): State<UiState>,
     back: Back,
     AddBuddy { username, note }: AddBuddy,
-) -> Response {
+) -> Result<Redirect, Refused> {
     let username = username.trim();
     if username.is_empty() {
-        return failed(&anyhow::anyhow!("Say who to add."));
+        return Err(Refused::because("Say who to add."));
     }
-    match s.app.social.add_buddy(username, note.trim()).await {
-        Ok(()) => back.or(&Chat::at()).into_response(),
-        Err(e) => failed(&e),
-    }
+    s.app.social.add_buddy(username, note.trim()).await?;
+    Ok(back.or(&Chat::at()))
 }
 
 /// Makes a peer a buddy, or no longer one, from wherever they are shown.
@@ -429,17 +426,15 @@ pub(in crate::web) struct SetBuddy {
 
 pub(in crate::web) async fn set_buddy(
     State(s): State<UiState>,
+    back: Back,
     SetBuddy { username, buddy }: SetBuddy,
-) -> Response {
-    let done = if buddy {
-        s.app.social.add_buddy(&username, "").await
+) -> Result<Back, Refused> {
+    if buddy {
+        s.app.social.add_buddy(&username, "").await?;
     } else {
-        s.app.social.remove_buddy(&username).await
-    };
-    match done {
-        Ok(()) => accepted(),
-        Err(e) => failed(&e),
+        s.app.social.remove_buddy(&username).await?;
     }
+    Ok(back)
 }
 
 /// The button that makes `username` a buddy, or no longer one.

@@ -17,7 +17,7 @@ use koan_kit_web as kit;
 use super::{Dismiss, Dup, Part, Row, key, rel, selection, slot_in, slot_of, stashed};
 use crate::art::{ArtRemoved, ArtSet, Image, Target};
 use crate::library::{CreditWrite, LibraryAlbum, Preview as Refiled, TagEdits, by_path};
-use crate::web::{Draw, UiState, failed, field, fields, insert};
+use crate::web::{Draw, Refused, UiState, field, fields, insert};
 
 /// What can be done to the albums ticked in the list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
@@ -725,9 +725,9 @@ pub(in crate::web) async fn preview(
     Preview { action }: Preview,
     State(s): State<UiState>,
     body: Bytes,
-) -> Response {
+) -> Result<Response, Refused> {
     if matches!(action, Action::Convert | Action::Doubles) {
-        return failed(&anyhow::anyhow!("no such action"));
+        return Err(Refused::because("no such action"));
     }
     previewed(s, action, fields(&body)).await
 }
@@ -736,21 +736,15 @@ pub(in crate::web) async fn previewed(
     s: UiState,
     action: Action,
     form: Vec<(String, String)>,
-) -> Response {
-    let rows = match selection(&s, &form).await {
-        Ok(r) => r,
-        Err(e) => return failed(&e),
-    };
+) -> Result<Response, Refused> {
+    let rows = selection(&s, &form).await?;
     if rows.is_empty() {
-        return failed(&anyhow::anyhow!("nothing selected"));
+        return Err(Refused::because("nothing selected"));
     }
     let root = s.app.library.root().to_string_lossy().into_owned();
-    let ask = match ask(&s, action, &form, &rows).await {
-        Ok(a) => a,
-        Err(e) => return failed(&e),
-    };
+    let ask = ask(&s, action, &form, &rows).await?;
     let slot = slot_in(&form);
-    askama_datastar::stream(async_stream::stream! {
+    Ok(askama_datastar::stream(async_stream::stream! {
         let selected = rows.len();
         let shown = action.cap().map_or(selected, |c| selected.min(c));
         let split = field(&form, "split").unwrap_or_default().trim().to_string();
@@ -819,7 +813,7 @@ pub(in crate::web) async fn previewed(
         .into();
         yield ApplyRow { slot: &slot, action: (applicable > 0).then_some(action) }.draw().patch().into();
     })
-    .into_response()
+    .into_response())
 }
 
 /// How far a preview has got, and then what it found.
@@ -1306,17 +1300,26 @@ pub(in crate::web) async fn edit_form(
     State(s): State<UiState>,
     EditForm { path }: EditForm,
 ) -> Response {
-    match s.app.library.tracks(&path).await {
-        Ok(tracks) => crate::web::one(
-            EditView {
-                slot: slot_of(&path),
-                path: &path,
-                tracks,
-            }
-            .draw(),
-        ),
-        Err(e) => failed(&e),
-    }
+    let slot = slot_of(&path);
+    crate::web::one(match s.app.library.tracks(&path).await {
+        Ok(tracks) => {
+            let path = &path;
+            EditView { slot, path, tracks }.draw()
+        }
+        Err(e) => Unread {
+            slot,
+            error: format!("{e:#}"),
+        }
+        .draw(),
+    })
+}
+
+/// Why an album's tags could not be read, where the form would be.
+#[derive(Template)]
+#[template(path = "library/unread.html")]
+struct Unread {
+    slot: String,
+    error: String,
 }
 
 #[derive(Template)]
@@ -1355,13 +1358,10 @@ pub(in crate::web) async fn batch_form(
     _: BatchForm,
     State(s): State<UiState>,
     body: Bytes,
-) -> Response {
-    let rows = match selection(&s, &fields(&body)).await {
-        Ok(r) => r,
-        Err(e) => return failed(&e),
-    };
+) -> Result<Response, Refused> {
+    let rows = selection(&s, &fields(&body)).await?;
     if rows.is_empty() {
-        return failed(&anyhow::anyhow!("nothing selected"));
+        return Err(Refused::because("nothing selected"));
     }
-    crate::web::one(BatchView { rows: &rows }.draw())
+    Ok(crate::web::one(BatchView { rows: &rows }.draw()))
 }

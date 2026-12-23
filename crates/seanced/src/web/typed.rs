@@ -149,7 +149,7 @@ async fn an_open_album_is_acted_on_and_the_open_list_follows() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     let convert = form("/library/convert", &one, "same-origin");
     let (status, sent) = open_during(&router, &open, convert).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::NO_CONTENT, "it stays where it is");
     assert!(sent.contains("1 file converted"), "the run: {sent}");
     assert!(
         sent.contains("01 Archangel.flac"),
@@ -172,6 +172,55 @@ async fn an_open_album_is_acted_on_and_the_open_list_follows() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// An action that is not done says why, and one that is leads back to the page it was sent from.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_action_says_why_it_was_refused_and_leads_back_when_it_was_not() {
+    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
+    let server = TestServer::start().await;
+    let app = super::fixture::app(&server, &root, "listener").await;
+    let router = super::routes(UiState::new(app.clone()));
+    let wait = Duration::from_secs(5);
+
+    let nothing = || form("/wishlist/add", &[("q", " ")], "same-origin");
+    let (status, words) = send(&router, nothing(), wait).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(words, "Say what to look for.");
+    let mut in_place = nothing();
+    let headers = in_place.headers_mut();
+    headers.insert("datastar-request", "true".parse().unwrap());
+    let (_, event) = send(&router, in_place, wait).await;
+    assert!(event.contains("text Say what to look for."), "{event}");
+
+    // The profile comes as multipart, for its picture.
+    let profile = |site: &str, in_place: bool| {
+        let part = "--b\r\ncontent-disposition: form-data; name=\"description\"\r\n\r\nDub and dubstep\r\n--b--\r\n";
+        let request = Request::post("/profile")
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=b")
+            .header(header::REFERER, "http://seanced.test/profile")
+            .header("sec-fetch-site", site);
+        let request = if in_place {
+            request.header("datastar-request", "true")
+        } else {
+            request
+        };
+        request.body(Body::from(part)).unwrap()
+    };
+    let engine = app.session.engine().unwrap();
+    let before = engine.profile().description;
+    let (status, _) = send(&router, profile("cross-site", true), wait).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(engine.profile().description, before);
+    let (status, _) = send(&router, profile("same-origin", false), wait).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(engine.profile().description, "Dub and dubstep");
+    let (_, event) = send(&router, profile("same-origin", true), wait).await;
+    assert!(
+        event.contains("to /profile") && event.contains("text Profile saved."),
+        "{event}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A name completed by a phone's keyboard ends in a space, and a download removed from its own page has no history.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_page_for_somebody_misspelt_or_something_gone_is_still_a_page() {
@@ -188,7 +237,7 @@ async fn a_page_for_somebody_misspelt_or_something_gone_is_still_a_page() {
 
     let gone = format!("/jobs/{}", uuid::Uuid::new_v4());
     let (status, job) = get(&router, &gone, false, wait).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(
         job.contains("Nothing is known of this job") && job.contains("← Downloads"),
         "{job}"

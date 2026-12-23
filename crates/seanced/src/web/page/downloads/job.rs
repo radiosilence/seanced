@@ -2,8 +2,9 @@
 //! then where its files come from, what has happened to it, and the log of
 //! its import.
 
-use askamastar::{Changes, Live, Page, Part as _, get, view};
+use askamastar::{Changes, Live, Page, Part as _, get, instead, view};
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::response::Result;
 use koan_kit_web as kit;
 use uuid::Uuid;
@@ -61,12 +62,17 @@ impl Page for Job {
             None if known => sources.title(),
             None => "Removed download".into(),
         };
-        Ok(JobView {
+        let view = JobView {
             frame: Frame::of(app, Tab::Downloads).await?.heading(heading),
             card: card.map(|card| card.into_live(app)),
             sources: known.then_some(sources),
             import_log,
-        })
+        };
+        if known {
+            Ok(view)
+        } else {
+            Err(instead(StatusCode::NOT_FOUND, view).into())
+        }
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {

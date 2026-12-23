@@ -91,11 +91,14 @@ and load it. One a page has read with others, in one query, is made with
 page has, with `live`.
 
 An action is a struct too (`#[post("/wishlist/add")]`), registered with
-`.handle()`. It redirects to the page, which shows the change, and answers with
-an error flash when it fails. It works without scripts and checks for itself
-that the POST came from this site. Two routes take a file and so are plain axum
-ones, behind `require_datastar_on_post`: the profile's picture and an album's
-art. An action whose fields are not known ahead, as the tags of each file of an
+`.handle()`. It redirects to a page or answers `Back`, to the one it was asked
+for on, which shows the change; where nothing there would, it says what it did
+with `said`. One that is not done answers `web::Refused`, whose words the page
+says in the question the action was asked by, or else as a flash. Handlers
+write no flash and close no question themselves, except at the end of a stream,
+as a run over the library is. It works without scripts and checks for itself
+that the POST came from this site. The profile's picture and an album's art
+come as multipart, which the handler reads itself. An action whose fields are not known ahead, as the tags of each file of an
 album are not, has its path alone in its struct and reads the body itself; so
 does one a list's selection is sent to. A kit button posts signals and not a
 form, so what it posts to has every field in its path, or it `sends` a form. An
@@ -128,10 +131,11 @@ only the results on the page follow.
 
 What askamastar cannot express is fixed there and released, not worked around here.
 
-Text that no form holds, such as the answer to an error, is said by
-`web::failed` as a flash. A request that fails outright (an error status, a
-server that cannot be reached, a session that has ended) is said by the frame's
-flash region.
+Only a POST's answer brings its words to the page, so what a `#[get]` loads
+into a page draws its own error, where it would have been. The frame's flash
+region says that a request failed when its answer does not say why, that the
+server cannot be reached, and sends an ended session to the sign-in page. A page
+for something that is not there answers with `instead`, as a job's does.
 
 ### Templates and markup
 

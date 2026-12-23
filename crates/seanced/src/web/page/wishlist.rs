@@ -3,7 +3,7 @@
 
 use askamastar::{Address as _, Changes, Page, get, post, view};
 use axum::extract::State;
-use axum::response::{Redirect, Response, Result};
+use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 use uuid::Uuid;
 
@@ -12,7 +12,7 @@ use crate::App;
 use crate::live::{self, Topic};
 use crate::social::Wish;
 use crate::web::layout::Frame;
-use crate::web::{UiState, failed};
+use crate::web::{Refused, UiState};
 
 #[get("/wishlist")]
 pub(in crate::web) struct Wishlist;
@@ -114,23 +114,19 @@ impl Wishes {
 pub(in crate::web) async fn add(
     State(s): State<UiState>,
     Add { q, lossless, grab }: Add,
-) -> Result<Redirect, Response> {
+) -> Result<Redirect, Refused> {
     let q = q.trim();
     if q.is_empty() {
-        return Err(failed(&anyhow::anyhow!("Say what to look for.")));
+        return Err(Refused::because("Say what to look for."));
     }
-    match s.app.social.add_wish(q, lossless, grab).await {
-        Ok(_) => Ok(Wishlist::at().redirect()),
-        Err(e) => Err(failed(&e)),
-    }
+    s.app.social.add_wish(q, lossless, grab).await?;
+    Ok(Wishlist::at().redirect())
 }
 
 pub(in crate::web) async fn remove(
     State(s): State<UiState>,
     Remove { id }: Remove,
-) -> Result<Redirect, Response> {
-    match s.app.social.remove_wish(id).await {
-        Ok(()) => Ok(Wishlist::at().redirect()),
-        Err(e) => Err(failed(&e)),
-    }
+) -> Result<Redirect, Refused> {
+    s.app.social.remove_wish(id).await?;
+    Ok(Wishlist::at().redirect())
 }

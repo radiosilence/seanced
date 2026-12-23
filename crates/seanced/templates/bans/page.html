@@ -1,8 +1,8 @@
 {% extends "frame.html" %}
 {% block main %}
 <div class="grid min-w-0 gap-3 *:min-w-0">
-  {#- Banning asks first, once the name is filled; the question's yes posts the form. -#}
-  <form id="ban" class="flex flex-wrap items-center gap-2">
+  {#- Banning asks first, once the name is filled; the question's yes posts the form, and empties it once that is done. -#}
+  <form id="ban" class="flex flex-wrap items-center gap-2" data-on:kit-confirmed="$_banuser = ''">
     {{
         kit::Input::text(Ban::USERNAME)
             .label("Username to ban")

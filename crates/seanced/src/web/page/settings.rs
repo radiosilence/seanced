@@ -3,14 +3,14 @@
 
 use askamastar::{Address as _, Changes, Page, get, post, view};
 use axum::extract::State;
-use axum::response::{Redirect, Response, Result};
+use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 
 use super::Tab;
 use crate::App;
 use crate::live::{self, Topic};
 use crate::web::layout::Frame;
-use crate::web::{UiState, failed};
+use crate::web::{Refused, UiState};
 
 #[get("/settings")]
 pub(in crate::web) struct Settings;
@@ -117,54 +117,48 @@ impl Panel {
     }
 }
 
-/// Back to the page, which shows what was set, or why it was not.
-fn settled(result: anyhow::Result<()>) -> Result<Redirect, Response> {
-    match result {
-        Ok(()) => Ok(Settings::at().redirect()),
-        Err(e) => Err(failed(&e)),
-    }
-}
-
 pub(in crate::web) async fn slots(
     State(s): State<UiState>,
     Slots { slots }: Slots,
-) -> Result<Redirect, Response> {
-    let engine = s.app.session.require();
-    settled(engine.map(|e| e.set_upload_slots(slots.max(1))))
+) -> Result<Redirect, Refused> {
+    s.app.session.require()?.set_upload_slots(slots.max(1));
+    Ok(Settings::at().redirect())
 }
 
 pub(in crate::web) async fn limits(
     State(s): State<UiState>,
     Limits { up, down }: Limits,
-) -> Result<Redirect, Response> {
-    let engine = s.app.session.require();
-    settled(engine.map(|e| e.set_limits(up.saturating_mul(1024), down.saturating_mul(1024))))
+) -> Result<Redirect, Refused> {
+    let engine = s.app.session.require()?;
+    engine.set_limits(up.saturating_mul(1024), down.saturating_mul(1024));
+    Ok(Settings::at().redirect())
 }
 
 pub(in crate::web) async fn rescan(
     State(s): State<UiState>,
     _: Rescan,
-) -> Result<Redirect, Response> {
-    settled(s.app.session.require().map(|e| {
-        let e = e.clone();
-        tokio::spawn(async move { e.rescan().await });
-    }))
+) -> Result<Redirect, Refused> {
+    let engine = s.app.session.require()?.clone();
+    tokio::spawn(async move { engine.rescan().await });
+    Ok(Settings::at().redirect())
 }
 
 pub(in crate::web) async fn interest(
     State(s): State<UiState>,
     Interest { item, liked }: Interest,
-) -> Result<Redirect, Response> {
+) -> Result<Redirect, Refused> {
     let item = item.trim();
     if item.is_empty() {
-        return Err(failed(&anyhow::anyhow!("Say what the interest is.")));
+        return Err(Refused::because("Say what the interest is."));
     }
-    settled(s.app.social.set_interest(item, Some(liked)).await)
+    s.app.social.set_interest(item, Some(liked)).await?;
+    Ok(Settings::at().redirect())
 }
 
 pub(in crate::web) async fn forget(
     State(s): State<UiState>,
     Forget { item }: Forget,
-) -> Result<Redirect, Response> {
-    settled(s.app.social.set_interest(&item, None).await)
+) -> Result<Redirect, Refused> {
+    s.app.social.set_interest(&item, None).await?;
+    Ok(Settings::at().redirect())
 }

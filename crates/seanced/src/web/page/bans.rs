@@ -1,10 +1,9 @@
 //! The Bans tab: who gets nothing from us, banned by name or by a pattern
 //! their name matches.
 
-use askama_datastar::PatchSignals;
 use askamastar::{Address as _, Changes, Page, get, post, view};
 use axum::extract::State;
-use axum::response::{Redirect, Response, Result};
+use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 
 use super::Tab;
@@ -12,7 +11,7 @@ use crate::App;
 use crate::live::{self, Topic};
 use crate::social::bans::{BanPattern, set_ban, set_ban_pattern};
 use crate::web::layout::Frame;
-use crate::web::{UiState, failed};
+use crate::web::{Refused, UiState};
 
 #[get("/bans")]
 pub(in crate::web) struct Bans;
@@ -88,46 +87,38 @@ impl List {
     }
 }
 
-/// The name typed on the page, posted once the page's question is answered.
-pub(in crate::web) async fn ban(State(s): State<UiState>, Ban { username }: Ban) -> Response {
+pub(in crate::web) async fn ban(
+    State(s): State<UiState>,
+    Ban { username }: Ban,
+) -> Result<Redirect, Refused> {
     let user = username.trim();
     if user.is_empty() {
-        return failed(&anyhow::anyhow!("Say who."));
+        return Err(Refused::because("Say who."));
     }
-    match set_ban(&s.app, user, true).await {
-        Ok(_) => askama_datastar::events([
-            PatchSignals::new(r#"{"_banuser": ""}"#).into(),
-            kit::Confirm::close().into(),
-        ]),
-        Err(e) => failed(&e),
-    }
-}
-
-/// Back to the page, which shows who is banned now, or why it could not be done.
-fn settled(result: anyhow::Result<bool>) -> Result<Redirect, Response> {
-    match result {
-        Ok(_) => Ok(Bans::at().redirect()),
-        Err(e) => Err(failed(&e)),
-    }
+    set_ban(&s.app, user, true).await?;
+    Ok(Bans::at().redirect())
 }
 
 pub(in crate::web) async fn unban(
     State(s): State<UiState>,
     Unban { username }: Unban,
-) -> Result<Redirect, Response> {
-    settled(set_ban(&s.app, &username, false).await)
+) -> Result<Redirect, Refused> {
+    set_ban(&s.app, &username, false).await?;
+    Ok(Bans::at().redirect())
 }
 
 pub(in crate::web) async fn ban_matching(
     State(s): State<UiState>,
     BanMatching { pattern }: BanMatching,
-) -> Result<Redirect, Response> {
-    settled(set_ban_pattern(&s.app, &pattern, true).await)
+) -> Result<Redirect, Refused> {
+    set_ban_pattern(&s.app, &pattern, true).await?;
+    Ok(Bans::at().redirect())
 }
 
 pub(in crate::web) async fn unban_matching(
     State(s): State<UiState>,
     UnbanMatching { pattern }: UnbanMatching,
-) -> Result<Redirect, Response> {
-    settled(set_ban_pattern(&s.app, &pattern, false).await)
+) -> Result<Redirect, Refused> {
+    set_ban_pattern(&s.app, &pattern, false).await?;
+    Ok(Bans::at().redirect())
 }

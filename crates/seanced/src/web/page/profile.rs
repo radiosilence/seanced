@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use askamastar::{Address as _, Changes, Live, Page, Part, get, post, view};
+use askamastar::{Address as _, Back, Changes, Live, Page, Part, Said, get, post, said, view};
 use axum::extract::{Multipart, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response, Result};
@@ -22,7 +22,7 @@ use slsk_engine::{Engine, Event};
 use super::Tab;
 use crate::live::{self, Topic};
 use crate::web::layout::Frame;
-use crate::web::{UiState, accepted, failed};
+use crate::web::{Refused, UiState};
 
 /// The largest picture accepted for upload, before it is scaled down.
 pub(in crate::web) const MAX_UPLOAD: usize = 16 << 20;
@@ -96,11 +96,12 @@ pub(in crate::web) struct Refresh {
 
 pub(in crate::web) async fn refresh(
     State(s): State<UiState>,
+    back: Back,
     Refresh { username }: Refresh,
-) -> Response {
+) -> Back {
     s.peers.info.forget(&username);
     s.peers.server.forget(&username);
-    accepted()
+    back
 }
 
 /// `username`'s profile as it stands: this account's own, or a peer's from
@@ -400,37 +401,35 @@ pub(in crate::web) async fn own(s: &UiState, engine: &Engine, server: Server) ->
     }
 }
 
-/// Save this account's description and picture. The picture is kept as it
-/// was unless a new one is uploaded or `clear` is ticked.
-pub(in crate::web) async fn save(State(s): State<UiState>, mut multipart: Multipart) -> Response {
-    let Some(engine) = s.app.session.engine().cloned() else {
-        return failed(&anyhow::anyhow!("Sign in to Soulseek first."));
-    };
+/// Saves this account's description and picture, which come as multipart.
+#[post("/profile")]
+pub(in crate::web) struct Save {}
+
+/// The picture is kept as it was unless a new one is uploaded or `clear` is
+/// ticked.
+pub(in crate::web) async fn save(
+    _: Save,
+    State(s): State<UiState>,
+    back: Back,
+    mut multipart: Multipart,
+) -> Result<(Said, Back), Refused> {
+    let engine = s.app.session.engine().cloned();
+    let engine = engine.ok_or_else(|| Refused::because("Sign in to Soulseek first."))?;
     let mut description = None;
     let mut upload = Vec::new();
     let mut clear = false;
-    let read: anyhow::Result<()> = async {
-        while let Some(field) = multipart.next_field().await? {
-            match field.name().unwrap_or_default() {
-                "description" => description = Some(field.text().await?),
-                "picture" => upload = field.bytes().await?.to_vec(),
-                "clear" => clear = !field.text().await?.is_empty(),
-                _ => {}
-            }
+    while let Some(field) = multipart.next_field().await? {
+        match field.name().unwrap_or_default() {
+            "description" => description = Some(field.text().await?),
+            "picture" => upload = field.bytes().await?.to_vec(),
+            "clear" => clear = !field.text().await?.is_empty(),
+            _ => {}
         }
-        Ok(())
-    }
-    .await;
-    if let Err(e) = read {
-        return failed(&e);
     }
     let current = engine.profile();
     let picture = if !upload.is_empty() {
-        match tokio::task::spawn_blocking(move || crate::art::avatar(&upload)).await {
-            Ok(Ok(p)) => Some(p.into()),
-            Ok(Err(e)) => return failed(&e),
-            Err(e) => return failed(&e.into()),
-        }
+        let read = tokio::task::spawn_blocking(move || crate::art::avatar(&upload));
+        Some(read.await??.into())
     } else if clear {
         None
     } else {
@@ -442,19 +441,16 @@ pub(in crate::web) async fn save(State(s): State<UiState>, mut multipart: Multip
             .unwrap_or(current.description),
         picture,
     };
-    if let Err(e) = crate::db::save_profile(
+    crate::db::save_profile(
         &s.app.db,
         &engine.username(),
         &profile.description,
         profile.picture.as_deref(),
     )
-    .await
-    {
-        return failed(&e.into());
-    }
+    .await?;
     engine.set_profile(profile);
     live::changed([Topic::Profile]);
-    askama_datastar::events([kit::Flash::ok("Profile saved.").patch().into()])
+    Ok((said("Profile saved."), back))
 }
 
 pub(in crate::web) async fn picture(

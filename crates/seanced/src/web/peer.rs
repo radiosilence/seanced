@@ -5,9 +5,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use askamastar::post;
+use askamastar::{Back, Said, post, said};
 use axum::extract::State;
-use axum::response::Response;
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::peer::UserInfo;
 use slsk_engine::slsk_proto::server::{FromServer, ToServer, UserStatus};
@@ -16,7 +15,7 @@ use slsk_engine::{Engine, Event};
 use super::asked::{Asked, Lapse, Outcome};
 use super::page::browse::{Info, Listing};
 use super::page::profile::Server;
-use super::{UiState, failed};
+use super::{Refused, UiState};
 
 /// A peer's whole share list and what they say of themselves.
 pub(super) type Shares = (Listing, Option<Info>);
@@ -165,29 +164,18 @@ pub(super) fn ban_button(username: &str, banned: bool) -> kit::Button<'static> {
 
 pub(super) async fn set_ban(
     State(s): State<UiState>,
+    back: Back,
     SetBan { username, banned }: SetBan,
-) -> Response {
-    if let Err(e) = crate::social::bans::set_ban(&s.app, &username, banned).await {
-        return failed(&e);
+) -> Result<(Said, Back), Refused> {
+    crate::social::bans::set_ban(&s.app, &username, banned).await?;
+    if banned {
+        return Ok((said(format!("Banned {username}")), back));
     }
-    if !banned
-        && let Some(pattern) = s
-            .app
-            .session
-            .engine()
-            .and_then(|e| e.ban_pattern_for(&username))
-    {
-        return failed(&anyhow::anyhow!(
+    let engine = s.app.session.engine();
+    if let Some(pattern) = engine.and_then(|e| e.ban_pattern_for(&username)) {
+        return Err(Refused::because(format!(
             "{username} is still banned by the pattern {pattern}; remove it on the Bans page"
-        ));
+        )));
     }
-    let said = if banned {
-        format!("Banned {username}")
-    } else {
-        format!("Unbanned {username}")
-    };
-    askama_datastar::events([
-        kit::Flash::ok(&said).patch().into(),
-        kit::Confirm::close().into(),
-    ])
+    Ok((said(format!("Unbanned {username}")), back))
 }

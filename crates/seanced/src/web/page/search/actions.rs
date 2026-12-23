@@ -1,9 +1,8 @@
 //! What can be done to a search, and to a folder it found.
 
-use askamastar::{Address as _, Back, post};
+use askamastar::{Address as _, Back, post, said};
 use axum::extract::State;
-use axum::response::{IntoResponse as _, Response};
-use koan_kit_web as kit;
+use axum::response::{IntoResponse as _, Redirect, Response};
 use uuid::Uuid;
 
 use super::results::{Found, folder_id};
@@ -11,7 +10,7 @@ use super::{Search, run};
 use crate::db;
 use crate::search;
 use crate::web::page::browse::confirm_download;
-use crate::web::{UiState, accepted, failed};
+use crate::web::{Refused, UiState};
 
 #[post("/search/tabs/{id}/pin")]
 pub(in crate::web) struct Pin {
@@ -19,16 +18,15 @@ pub(in crate::web) struct Pin {
 }
 
 /// Pins the tab, or unpins it.
-pub(in crate::web) async fn pin(State(s): State<UiState>, Pin { id }: Pin) -> Response {
-    let pinned = match db::search_tab(&s.app.db, id).await {
-        Ok(Some(t)) => !t.pinned,
-        Ok(None) => return accepted(),
-        Err(e) => return failed(&e.into()),
-    };
-    match db::pin_search_tab(&s.app.db, id, pinned).await {
-        Ok(()) => accepted(),
-        Err(e) => failed(&e.into()),
+pub(in crate::web) async fn pin(
+    State(s): State<UiState>,
+    back: Back,
+    Pin { id }: Pin,
+) -> Result<Back, Refused> {
+    if let Some(tab) = db::search_tab(&s.app.db, id).await? {
+        db::pin_search_tab(&s.app.db, id, !tab.pinned).await?;
     }
+    Ok(back)
 }
 
 #[post("/search/tabs/{id}/close")]
@@ -42,44 +40,32 @@ pub(in crate::web) async fn close(
     State(s): State<UiState>,
     back: Back,
     Close { id }: Close,
-) -> Response {
+) -> Result<Redirect, Refused> {
     let tabs = db::search_tabs(&s.app.db).await.unwrap_or_default();
-    if let Err(e) = db::close_search_tabs(&s.app.db, Some(id)).await {
-        return failed(&e.into());
-    }
+    db::close_search_tabs(&s.app.db, Some(id)).await?;
     if back.at::<Search>().is_none_or(|at| at.tab != Some(id)) {
-        return accepted();
+        return Ok(back.or(&Search::at()));
     }
     let i = tabs.iter().position(|t| t.id == id);
     let neighbour = i.and_then(|i| tabs.get(i + 1).or(tabs.get(i.checked_sub(1)?)));
-    Search::at()
-        .tab(neighbour.map(|t| t.id))
-        .redirect()
-        .into_response()
+    Ok(Search::at().tab(neighbour.map(|t| t.id)).redirect())
 }
 
 #[post("/search/close-unpinned")]
 pub(in crate::web) struct CloseUnpinned {}
 
-/// Asked first, in the page's question, which closes once it is done.
 pub(in crate::web) async fn close_unpinned(
     State(s): State<UiState>,
     back: Back,
     _: CloseUnpinned,
-) -> Response {
-    if let Err(e) = db::close_search_tabs(&s.app.db, None).await {
-        return failed(&e.into());
-    }
+) -> Result<Redirect, Refused> {
+    db::close_search_tabs(&s.app.db, None).await?;
     let open = db::search_tabs(&s.app.db).await.unwrap_or_default();
     let shown = back.at::<Search>().and_then(|at| at.tab);
     if shown.is_none_or(|id| open.iter().any(|t| t.id == id)) {
-        return accepted();
+        return Ok(back.or(&Search::at()));
     }
-    let to = Search::at().tab(open.first().map(|t| t.id)).to_string();
-    askama_datastar::events([
-        kit::Confirm::close().into(),
-        askama_datastar::go(&to).into(),
-    ])
+    Ok(Search::at().tab(open.first().map(|t| t.id)).redirect())
 }
 
 #[post("/search/tabs/{id}/again")]
@@ -87,18 +73,17 @@ pub(in crate::web) struct Again {
     id: Uuid,
 }
 
-pub(in crate::web) async fn again(State(s): State<UiState>, Again { id }: Again) -> Response {
-    let tab = match db::search_tab(&s.app.db, id).await {
-        Ok(Some(t)) => t,
-        Ok(None) => return failed(&anyhow::anyhow!("That search is closed.")),
-        Err(e) => return failed(&e.into()),
-    };
-    if let Err(e) = db::rerun_search_tab(&s.app.db, id).await {
-        return failed(&e.into());
-    }
+pub(in crate::web) async fn again(
+    State(s): State<UiState>,
+    back: Back,
+    Again { id }: Again,
+) -> Result<Back, Refused> {
+    let tab = db::search_tab(&s.app.db, id).await?;
+    let tab = tab.ok_or_else(|| Refused::because("That search is closed."))?;
+    db::rerun_search_tab(&s.app.db, id).await?;
     search::forget_answers(&tab.query);
     run(&s, id, tab.query, tab.lossless);
-    accepted()
+    Ok(back)
 }
 
 /// A folder a tab found, downloaded.
@@ -114,39 +99,29 @@ pub(in crate::web) struct Download {
 /// will not list the folder.
 pub(in crate::web) async fn download(
     State(s): State<UiState>,
+    back: Back,
     Download {
         id,
         folder,
         confirmed,
     }: Download,
-) -> Response {
-    let found = async {
-        let tab = db::search_tab(&s.app.db, id).await?;
-        let tab = tab.ok_or_else(|| anyhow::anyhow!("That search is closed."))?;
-        let folders = Found::by(&s, &tab).await?.folders;
-        let folder = folders.into_iter().find(|f| folder_id(f) == folder);
-        let folder =
-            folder.ok_or_else(|| anyhow::anyhow!("The search no longer finds that folder."))?;
-        let files = s.app.jobs.folder_files(&folder).await?;
-        anyhow::Ok((tab, folder, files))
-    };
-    let (tab, folder, files) = match found.await {
-        Ok(found) => found,
-        Err(e) => return failed(&e),
-    };
+) -> Result<Response, Refused> {
+    let tab = db::search_tab(&s.app.db, id).await?;
+    let tab = tab.ok_or_else(|| Refused::because("That search is closed."))?;
+    let folders = Found::by(&s, &tab).await?.folders;
+    let folder = folders.into_iter().find(|f| folder_id(f) == folder);
+    let folder =
+        folder.ok_or_else(|| Refused::because("The search no longer finds that folder."))?;
+    let jobs = &s.app.jobs;
+    let files = jobs.folder_files(&folder).await?;
     let action = Download::at(id, folder_id(&folder));
     let sizes = files.iter().map(|f| f.1);
     if let Some(asked) = confirm_download(&action, Vec::new(), confirmed, sizes) {
-        return asked;
+        return Ok(asked);
     }
-    let queued = &s.app.jobs;
-    let queued = queued.queue_folder(&folder, Some(tab.query), Vec::new(), &files);
-    match queued.await {
-        Ok(_) => {
-            let name = crate::web::folder_heading(&folder.path).unwrap_or(folder.path);
-            let said = format!("Downloading {name} from {}", folder.username);
-            askama_datastar::events([kit::Flash::ok(said).patch().into()])
-        }
-        Err(e) => failed(&e),
-    }
+    jobs.queue_folder(&folder, Some(tab.query), Vec::new(), &files)
+        .await?;
+    let name = crate::web::folder_heading(&folder.path).unwrap_or(folder.path);
+    let words = format!("Downloading {name} from {}", folder.username);
+    Ok((said(words), back).into_response())
 }

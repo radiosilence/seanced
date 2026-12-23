@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use askama::Template;
 use askama_datastar::Html;
-use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
+use askamastar::{Address as _, Changes, Live, Page, Part as _, get, post, view};
 use axum::extract::State;
 use axum::response::{IntoResponse, Response, Result};
 use koan_kit_web as kit;
@@ -23,7 +23,7 @@ use crate::art::{AlbumArt, Image};
 use crate::library::{AlbumMove, Doubled, LibraryAlbum, Overview, by_path};
 use crate::live::{self, Topic};
 use crate::web::layout::Frame;
-use crate::web::{Draw, UiState, failed, field};
+use crate::web::{Draw, Refused, UiState, field};
 
 pub(in crate::web) mod plan;
 pub(in crate::web) mod run;
@@ -1205,49 +1205,38 @@ pub(in crate::web) async fn pending_art(
     }
 }
 
-/// New art for the album open in detail, from an uploaded image or a URL:
-/// read and checked, kept for applying, and previewed as any other action.
+/// New art for the album open in detail, from an uploaded image or a URL,
+/// which come as multipart.
+#[post("/library/art/preview")]
+pub(in crate::web) struct ArtPreview {}
+
+/// It is read and checked, kept for applying, and previewed as any other
+/// action.
 pub(in crate::web) async fn art_preview(
+    _: ArtPreview,
     State(s): State<UiState>,
     mut multipart: axum::extract::Multipart,
-) -> Response {
+) -> Result<Response, Refused> {
     let mut form = Vec::new();
     let mut upload = Vec::new();
-    let read: anyhow::Result<()> = async {
-        while let Some(field) = multipart.next_field().await? {
-            let name = field.name().unwrap_or_default().to_string();
-            if name == "image" {
-                upload = field.bytes().await?.to_vec();
-            } else {
-                let value = field.text().await?;
-                form.push((name, value));
-            }
+    while let Some(field) = multipart.next_field().await? {
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "image" {
+            upload = field.bytes().await?.to_vec();
+        } else {
+            form.push((name, field.text().await?));
         }
-        Ok(())
     }
-    .await;
-    if let Err(e) = read {
-        return failed(&e);
-    }
-    let url = field(&form, "url")
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_string();
+    let url = field(&form, "url").map(str::trim).unwrap_or_default();
     let image = if !upload.is_empty() {
-        s.app.library.prepare_art(&upload)
+        s.app.library.prepare_art(&upload)?
     } else if !url.is_empty() {
-        s.app.library.fetch_art(&url).await
+        s.app.library.fetch_art(url).await?
     } else {
-        Err(anyhow::anyhow!("choose an image file or give its URL"))
+        return Err(Refused::because("choose an image file or give its URL"));
     };
-    match image {
-        Ok(image) => {
-            let token = stash(&s.art, image);
-            form.push(("art".into(), token));
-            previewed(s, Action::SetArt, form).await
-        }
-        Err(e) => failed(&e),
-    }
+    form.push(("art".into(), stash(&s.art, image)));
+    previewed(s, Action::SetArt, form).await
 }
 
 /// A picture embedded in a file, as a person reads it.

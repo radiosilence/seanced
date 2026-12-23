@@ -1,0 +1,1 @@
+- **An action that is refused says why where it was asked for.** The reason shows in the question the action was asked by, or else as a flash, and without scripts it is the answer itself. The profile can be saved without scripts too, and a page for a job nothing is known of answers 404.

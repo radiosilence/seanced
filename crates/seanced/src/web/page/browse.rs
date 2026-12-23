@@ -14,11 +14,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use anyhow::Context as _;
 use askama::Template;
 use askama_datastar::Html;
-use askamastar::{Action, Address as _, Changes, Page, get, post, view};
+use askamastar::{Action, Address as _, Back, Changes, Page, get, post, said, view};
 use axum::extract::State;
-use axum::response::{Response, Result};
+use axum::response::{IntoResponse as _, Response, Result};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
@@ -28,7 +29,7 @@ use slsk_engine::slsk_proto::peer::Directory;
 use super::Tab;
 use crate::live::{self, Topic};
 use crate::web::layout::Frame;
-use crate::web::{Draw, UiState, accepted, failed};
+use crate::web::{Draw, Refused, UiState};
 
 pub(in crate::web) type Listing = Arc<Vec<Directory>>;
 
@@ -701,8 +702,9 @@ pub(in crate::web) struct Refresh {
 
 pub(in crate::web) async fn refresh(
     State(s): State<UiState>,
+    back: Back,
     Refresh { username }: Refresh,
-) -> Response {
+) -> Back {
     match s.app.session.engine() {
         Some(engine) if engine.username() == username => {
             s.own.listing(engine, true);
@@ -710,7 +712,7 @@ pub(in crate::web) async fn refresh(
         }
         _ => s.peers.shares.forget(&username),
     }
-    accepted()
+    back
 }
 
 /// Files of one folder on a peer, downloaded as an album of their own.
@@ -724,13 +726,14 @@ pub(in crate::web) struct DownloadFiles {
 
 pub(in crate::web) async fn download_files(
     State(s): State<UiState>,
+    back: Back,
     DownloadFiles {
         username,
         f,
         confirmed,
     }: DownloadFiles,
-) -> Response {
-    download_album(&s, &username, f, confirmed).await
+) -> Result<Response, Refused> {
+    download_album(&s, back, &username, f, confirmed).await
 }
 
 /// One file on a peer, from its own row.
@@ -742,29 +745,32 @@ pub(in crate::web) struct DownloadFile {
 
 pub(in crate::web) async fn download_file(
     State(s): State<UiState>,
+    back: Back,
     DownloadFile { username, key }: DownloadFile,
-) -> Response {
-    download_album(&s, &username, vec![key], None).await
+) -> Result<Response, Refused> {
+    download_album(&s, back, &username, vec![key], None).await
 }
+
+/// What is said when a peer's listing has lapsed since the page showed it.
+const EXPIRED: &str = "That listing has expired; browse the folder again.";
 
 /// `wanted`, all in one folder. Sizes come from the listing the page was drawn
 /// from, not from the form.
 async fn download_album(
     s: &UiState,
+    back: Back,
     username: &str,
     wanted: Vec<Key>,
     confirmed: Option<String>,
-) -> Response {
+) -> Result<Response, Refused> {
     let Some(at) = wanted.first().map(|f| parent(&f.0).to_vec()) else {
-        return failed(&anyhow::anyhow!("Tick the files to download."));
+        return Err(Refused::because("Tick the files to download."));
     };
     let Some(Ok((listing, _))) = s.peers.shares.answer(username) else {
-        return failed(&anyhow::anyhow!(
-            "That listing has expired; browse the folder again."
-        ));
+        return Err(Refused::because(EXPIRED));
     };
     let Some(dir) = listing.iter().find(|d| d.name.as_bytes() == at.as_slice()) else {
-        return failed(&anyhow::anyhow!("That folder is no longer in the listing."));
+        return Err(Refused::because("That folder is no longer in the listing."));
     };
     let files: Vec<(RawStr, u64)> = dir
         .files
@@ -780,15 +786,15 @@ async fn download_album(
         })
         .collect();
     if files.is_empty() {
-        return failed(&anyhow::anyhow!(
-            "Those files are no longer in the listing."
+        return Err(Refused::because(
+            "Those files are no longer in the listing.",
         ));
     }
     let fields = wanted.iter().map(|f| (DownloadFiles::F, f.to_string()));
     let action = DownloadFiles::at(username);
     let sizes = files.iter().map(|f| f.1);
     if let Some(asked) = confirm_download(&action, fields.collect(), confirmed, sizes) {
-        return asked;
+        return Ok(asked);
     }
     let title = dir
         .name
@@ -797,12 +803,8 @@ async fn download_album(
         .next()
         .unwrap_or_default()
         .to_string();
-    match s.app.jobs.from_files(username, files, title).await {
-        Ok(job) => askama_datastar::events([kit::Flash::ok(format!("Downloading {}", job.title))
-            .patch()
-            .into()]),
-        Err(e) => failed(&e),
-    }
+    let job = s.app.jobs.from_files(username, files, title).await?;
+    Ok((said(format!("Downloading {}", job.title)), back).into_response())
 }
 
 #[derive(Template)]
@@ -943,57 +945,48 @@ pub(in crate::web) struct DownloadTree {
 /// Files and sizes come from the listing the page was drawn from.
 pub(in crate::web) async fn download_tree(
     State(s): State<UiState>,
+    back: Back,
     DownloadTree {
         username,
         key,
         confirmed,
     }: DownloadTree,
-) -> Response {
+) -> Result<Response, Refused> {
     let Some(Ok((listing, _))) = s.peers.shares.answer(&username) else {
-        return failed(&anyhow::anyhow!(
-            "That listing has expired; browse the folder again."
-        ));
+        return Err(Refused::because(EXPIRED));
     };
     let albums = albums(&listing, &key.0);
     if albums.is_empty() {
-        return failed(&anyhow::anyhow!("There is no music under that folder."));
+        return Err(Refused::because("There is no music under that folder."));
     }
     if albums.len() > MAX_ALBUMS {
-        return failed(&anyhow::anyhow!(
+        return Err(Refused::because(format!(
             "That is {} albums; open a folder with at most {MAX_ALBUMS}.",
             albums.len()
-        ));
+        )));
     }
     let action = DownloadTree::at(&username, &key);
     let sizes = albums.values().flatten().map(|f| f.1);
     if let Some(asked) = confirm_download(&action, Vec::new(), confirmed, sizes) {
-        return asked;
+        return Ok(asked);
     }
     let count = albums.len();
     let mut started = Vec::new();
     for (root, files) in albums {
         let folder = RawStr(root.into()).to_string_lossy();
         let title = folder.rsplit('\\').next().unwrap_or_default().to_string();
-        match s
-            .app
-            .jobs
-            .from_listing(&username, Some(folder), files, title)
+        let jobs = &s.app.jobs;
+        let job = jobs.from_listing(&username, Some(folder), files, title);
+        let job = job
             .await
-        {
-            Ok(job) => started.push(job.title),
-            Err(e) => {
-                return failed(&e.context(format!("started {} of {count} albums", started.len())));
-            }
-        }
+            .with_context(|| format!("started {} of {count} albums", started.len()))?;
+        started.push(job.title);
     }
-    let msg = match started.as_slice() {
+    let words = match started.as_slice() {
         [one_title] => format!("Downloading {one_title}"),
         _ => format!("Downloading {count} albums"),
     };
-    askama_datastar::events([
-        kit::Flash::ok(&msg).patch().into(),
-        kit::Confirm::close().into(),
-    ])
+    Ok((said(words), back).into_response())
 }
 
 #[cfg(test)]

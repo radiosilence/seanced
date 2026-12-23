@@ -2,17 +2,14 @@
 //! the job and says nothing more: the open page shows the change, which is the
 //! confirmation.
 
-use askamastar::{Address as _, Back, post};
+use askamastar::{Address as _, Back, post, said};
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Redirect, Response, Result};
-use koan_kit_web as kit;
 use uuid::Uuid;
 
 use super::Downloads;
-use crate::App;
 use crate::jobs::views;
-use crate::web::{UiState, accepted, failed};
+use crate::web::{Refused, UiState};
 
 #[post("/import-url")]
 pub(in crate::web) struct ImportUrl {
@@ -23,11 +20,9 @@ pub(in crate::web) struct ImportUrl {
 pub(in crate::web) async fn import_url(
     State(s): State<UiState>,
     ImportUrl { url }: ImportUrl,
-) -> Result<Redirect, Response> {
-    match s.app.jobs.from_url(&url).await {
-        Ok(_) => Ok(Downloads::at().redirect()),
-        Err(e) => Err(failed(&e)),
-    }
+) -> Result<Redirect, Refused> {
+    s.app.jobs.from_url(&url).await?;
+    Ok(Downloads::at().redirect())
 }
 
 /// What can be done to a job.
@@ -50,43 +45,35 @@ pub(in crate::web) struct Act {
     step: Step,
 }
 
-pub(in crate::web) async fn act(State(s): State<UiState>, Act { id, step }: Act) -> Response {
+pub(in crate::web) async fn act(
+    State(s): State<UiState>,
+    back: Back,
+    Act { id, step }: Act,
+) -> Result<Response, Refused> {
     let jobs = &s.app.jobs;
-    let result = match step {
-        Step::Retry => jobs.retry(id).await,
-        Step::Cancel => jobs.cancel(id).await,
-        Step::Remove => jobs.remove(id).await,
-        Step::Approve => jobs.import_soon(id, true, None).await,
-        Step::Next => jobs.next_source(id, crate::jobs::cause::REQUESTED).await,
+    match step {
+        Step::Retry => jobs.retry(id).await?,
+        Step::Cancel => jobs.cancel(id).await?,
+        Step::Remove => jobs.remove(id).await?,
+        Step::Approve => jobs.import_soon(id, true, None).await?,
+        Step::Next => jobs.next_source(id, crate::jobs::cause::REQUESTED).await?,
         // Not waited for: filing waits behind any other import. The card
         // shows it importing, then filed, or back in review with the reason
         // it was refused.
-        Step::AsIs => jobs.import_as_is_soon(id, sift::Edits::default()).await,
-        Step::Finish => jobs.finish(id).await,
-        Step::Scam => return scam(&s.app, id).await,
-    };
-    match result {
-        Ok(()) => accepted(),
-        Err(e) => failed(&e),
-    }
-}
-
-async fn scam(app: &App, id: Uuid) -> Response {
-    match views::mark_scam(app, id).await {
-        Ok(scam) => {
+        Step::AsIs => jobs.import_as_is_soon(id, sift::Edits::default()).await?,
+        Step::Finish => jobs.finish(id).await?,
+        Step::Scam => {
+            let scam = views::mark_scam(&s.app, id).await?;
             let moved = scam.jobs.iter().filter(|j| j.moved_to.is_some()).count();
-            let msg = format!(
+            let words = format!(
                 "Banned {}; {moved} of {} albums moved to another peer",
                 scam.peer,
                 scam.jobs.len()
             );
-            askama_datastar::events([
-                kit::Flash::ok(&msg).patch().into(),
-                kit::Confirm::close().into(),
-            ])
+            return Ok((said(words), back).into_response());
         }
-        Err(e) => failed(&e),
     }
+    Ok(back.into_response())
 }
 
 #[post("/jobs/{id}/resolve/{release}")]
@@ -98,15 +85,13 @@ pub(in crate::web) struct Resolve {
 /// One of the job's candidate releases, applied.
 pub(in crate::web) async fn resolve(
     State(s): State<UiState>,
+    back: Back,
     Resolve { id, release }: Resolve,
-) -> Response {
-    let Some(release) = crate::library::release_id(&release) else {
-        return StatusCode::BAD_REQUEST.into_response();
-    };
-    match s.app.jobs.import_soon(id, false, Some(release)).await {
-        Ok(()) => accepted(),
-        Err(e) => failed(&e),
-    }
+) -> Result<Back, Refused> {
+    let release = crate::library::release_id(&release);
+    let release = release.ok_or_else(|| Refused::because("That is not a release."))?;
+    s.app.jobs.import_soon(id, false, Some(release)).await?;
+    Ok(back)
 }
 
 #[post("/jobs/{id}/release")]
@@ -121,14 +106,9 @@ pub(in crate::web) async fn use_release(
     State(s): State<UiState>,
     back: Back,
     UseRelease { id, release }: UseRelease,
-) -> Result<Redirect, Response> {
+) -> Result<Redirect, Refused> {
     let jobs = &s.app.jobs;
-    let applied = async {
-        let release = jobs.release_from(id, &release).await?;
-        jobs.import_soon(id, false, Some(release)).await
-    };
-    match applied.await {
-        Ok(()) => Ok(back.or(&Downloads::at())),
-        Err(e) => Err(failed(&e)),
-    }
+    let release = jobs.release_from(id, &release).await?;
+    jobs.import_soon(id, false, Some(release)).await?;
+    Ok(back.or(&Downloads::at()))
 }
