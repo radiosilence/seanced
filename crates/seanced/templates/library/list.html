@@ -8,7 +8,7 @@
         {#- Every action submits the selection's fields to its own URL, the albums ticked in it, as one busy group. -#}
         {% filter kit::wrap(self.selection(list)) %}
         {% include "library/filter.html" %}
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pt-1 pb-2">
+        <div id="lib-head" class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule pt-1 pb-2">
           {{ kit::Selection::select_all("select all {}"|format(total)) }}
           <span id="lib-total" class="text-meta text-muted">{{ total }} album{{ total|pluralize }}, {% if filter.show == "converted" %}latest change first{% else %}newest import first{% endif %}</span>
         </div>
