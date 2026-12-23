@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.49.0
+
+### Changed
+
+- **An open page costs less to keep current.** Whatever changed, an open page was read from the database and drawn whole, once a second while anything moved. A job that changes is now read and drawn alone, as are the results of a search that is running, a run over the library redraws its own panel and not the list, and transfers either way and the status line are drawn from memory. The nav is drawn only when what it counts changes. A page is loaded once as it opens, where its stream loaded all of it again.
+- **A link pressed while the service is away leaves the page as it is.** The browser went to a page of its own that said the site could not be reached, and what was typed was gone. The page now stays and says that the server could not be reached, as it does during a deploy.
+- **An action that is refused says why where it was asked for.** The reason shows in the question the action was asked by, or else as a flash, and without scripts it is the answer itself. The profile can be saved without scripts too, and a page for a job nothing is known of answers 404.
+
+### Fixed
+
+- **A download keeps its line between two files.** On a phone the line with its rate went as each file ended and came back with the next, which moved the buttons below it. It now stays, and says "waiting" while nothing arrives. A file being sent on Uploads says so too while its peer takes nothing.
+- **Unticking every file is answered in words.** Choosing the files of a download, or of a folder on a peer, with none ticked was refused as a "missing field". It now says to remove the job instead, or to tick the files to download.
+- **Search results keep their place while a search runs.** Folders that scored the same were put in a different order each time an answer came in, which moved them about on the page and had it sent the whole list again.
+- **A job's buttons stay the ones they were.** "Mark complete", which appears once a file has arrived, used to take over a "Cancel" that had the focus, so that the next press of Enter imported the album. It also came where "Cancel" was, under the pointer, and now comes where no button is.
+- **Stopping no longer waits for whoever has a page open.** Once the import in progress was done, the service still waited up to a minute for each open page. The pages are let go at once and find the service again by themselves. A change to the library asked for over MCP or GraphQL is finished first, also when its caller has gone, and any other request still under way has five seconds.
+- **What is typed stays on its page.** Text in a field of no form could follow a link to another page that draws the field the same. Forms on Chat and Browse are sent in place, where they used to load the page again.
+- **Albums without tags are not called copies of each other.** Any two with the same number of tracks and neither an album nor a track title were marked as identical, whatever was in them, and one was offered for the bin.
+
 ## 0.48.1
 
 ### Changed
