@@ -192,7 +192,11 @@ koan-kit-web component, as is the top bar; templates add layout
 utilities only. Instants are `kit::Time`, drawn by the browser in the
 reader's zone, with relative times kept current there.
 Buttons that send requests are busy for exactly as long as their own request
-runs, grouped by `busy_key` where several act on one thing. Disclosures that
+runs, grouped by `busy_key` where several act on one thing. A link shows only
+that it is pressed, but for those in the top bar, the tabs among them: they show
+a wait once their page has taken a quarter of a second. A link elsewhere whose
+page can be slow goes in an element with the kit's class `waits`; no page needs
+one, since none waits for a peer before it is drawn. Disclosures that
 read their content when opened use `kit::Disclosure::loads` and are answered
 with `kit::Disclosure::fill`. What the kit cannot yet express is tracked on
 radiosilence/koan#2365.

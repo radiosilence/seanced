@@ -1,0 +1,1 @@
+- **Going back shows the page at once.** The page you were leaving stayed in sight until the server had answered. The one you go back to is there straight away now, where it was scrolled to, as long as it had grown and with its pictures, and what has changed on it follows.
