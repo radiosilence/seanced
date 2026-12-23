@@ -22,7 +22,7 @@
         {{ kit::Input::hidden(Browse::KEY, at.key.to_string()) }}
         {# Carried so that emptying the filter gives the tree back as it was. #}
         {% for o in at.open %}{{ kit::Input::hidden(Browse::OPEN, o) }}{% endfor %}
-        {% if *at.shown > ROWS %}{{ kit::Input::hidden(Browse::SHOWN, at.shown.to_string()) }}{% endif %}
+        {% if at.shown > ROWS %}{{ kit::Input::hidden(Browse::SHOWN, at.shown.to_string()) }}{% endif %}
         {{
             kit::FilterField::new(
                 kit::Input::search(Browse::FILTER)
