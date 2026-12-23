@@ -195,16 +195,6 @@ impl LibraryRun {
             format!("{did} of {} {albums}", self.total)
         }
     }
-    /// The results, newest first, those that did not wholly work before the rest.
-    fn listed(&self) -> Vec<&Outcome> {
-        let (bad, good): (Vec<_>, Vec<_>) = self
-            .results
-            .iter()
-            .map(Arc::as_ref)
-            .rev()
-            .partition(|r| r.trouble());
-        bad.into_iter().chain(good).collect()
-    }
     fn ended(&self) -> Ended {
         let mut words = format!("{} {}", self.verb(), self.tally());
         if self.failed() > 0 {
@@ -276,6 +266,12 @@ impl Part for RunPanel {
 }
 
 impl RunPanel {
+    /// The results, newest first, those that did not wholly work before the rest.
+    fn listed(&self) -> impl Iterator<Item = &Outcome> {
+        let results = self.run.results.iter().map(Arc::as_ref).rev();
+        let (bad, good): (Vec<_>, Vec<_>) = results.partition(|r| r.trouble());
+        bad.into_iter().chain(good).take(self.at.ran)
+    }
     /// How many albums done are not listed.
     fn left(&self) -> usize {
         self.run.results.len().saturating_sub(self.at.ran)

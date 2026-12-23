@@ -103,7 +103,7 @@ impl Place {
     }
 
     /// The same tree with more of its rows drawn.
-    pub(super) fn more(&self) -> Browse {
+    pub(in crate::web) fn more(&self) -> Browse {
         self.address().shown(self.shown.saturating_add(ROWS))
     }
 

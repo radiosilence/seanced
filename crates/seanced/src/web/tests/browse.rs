@@ -1,6 +1,7 @@
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::{Directory, FileEntry};
 
+use crate::web::Draw as _;
 use crate::web::page::browse::downloads::*;
 use crate::web::page::browse::place::*;
 use crate::web::page::browse::tree::*;
