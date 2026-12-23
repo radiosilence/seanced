@@ -409,3 +409,53 @@ fn a_change_to_a_job_reads_and_sends_that_job_alone() {
         let _ = std::fs::remove_dir_all(&root);
     });
 }
+
+/// What a running search hears, and whether a peer behind what it found is online, leave the tabs and the form alone.
+#[test]
+fn what_a_search_hears_reads_its_results_alone() {
+    alone("what_a_search_hears_reads_its_results_alone", async {
+        let (root, _server, _peers, app) = busy(0).await;
+        let mut tabs = Vec::new();
+        for words in ["Some Album", "another"] {
+            let tab = db::open_search_tab(&app.db, words, true).await.unwrap();
+            let found = db::finish_search_tab(&app.db, tab, 1, 1, vec![folder("sharer")], None);
+            found.await.unwrap();
+            tabs.push(tab);
+        }
+        let state = UiState::new(app.clone());
+        // Known, so that opening the page asks the server nothing.
+        let known = async |status| {
+            state.peers.status.forget("sharer");
+            state.peers.status.ask("sharer", async move { Ok(status) });
+            while state.peers.status.answer("sharer").is_none() {
+                tokio::task::yield_now().await;
+            }
+        };
+        known("offline").await;
+        let router = super::routes(state.clone());
+        let mut page = Open::at(&router, &format!("/search?tab={}", tabs[0])).await;
+        page.sent(Duration::from_secs(1)).await;
+
+        asked(&app);
+        crate::live::changed([crate::live::Topic::Heard("some album".into())]);
+        let sent = page.sent(Duration::from_secs(1)).await;
+        assert_eq!(elements(&sent), [""; 0], "{sent}");
+        let read = asked(&app);
+        let id = tabs[0].simple().to_string();
+        assert_eq!(read.len(), 2, "the tab and its folders: {read:?}");
+        for asked in &read {
+            assert!(asked.with.to_lowercase().contains(&id), "{}", asked.with);
+        }
+
+        known("online").await;
+        let sent = page.sent(Duration::from_secs(1)).await;
+        assert_eq!(asked(&app), []);
+        let sent_ids = elements(&sent);
+        assert!(!sent_ids.is_empty());
+        assert!(
+            sent_ids.iter().all(|id| id.starts_with("online-")),
+            "{sent}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    });
+}

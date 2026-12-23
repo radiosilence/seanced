@@ -685,7 +685,11 @@ impl Page for Browse {
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([Topic::Account, Topic::Peers, Topic::Bans]))
+        Some(live::follow([
+            Topic::Account,
+            Topic::Peer(Place::of(self).username),
+            Topic::Bans,
+        ]))
     }
 }
 
@@ -702,7 +706,7 @@ pub(in crate::web) async fn refresh(
     match s.app.session.engine() {
         Some(engine) if engine.username() == username => {
             s.own.listing(engine, true);
-            live::changed([Topic::Peers]);
+            live::changed([Topic::Peer(username)]);
         }
         _ => s.peers.shares.forget(&username),
     }

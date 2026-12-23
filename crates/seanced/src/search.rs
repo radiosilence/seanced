@@ -166,7 +166,7 @@ where
                     error: Some(format!("{e:#}").into()),
                     ..Default::default()
                 });
-                live::changed([Topic::Searches]);
+                live::changed([Topic::Heard(key.clone())]);
                 return;
             }
         };
@@ -203,7 +203,7 @@ where
                     finished: done.then(chrono::Utc::now),
                     error: None,
                 });
-                live::changed([Topic::Searches]);
+                live::changed([Topic::Heard(key.clone())]);
             }
             if done {
                 break;

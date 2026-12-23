@@ -56,14 +56,18 @@ pub enum Topic {
     Bans,
     /// This account's description and picture.
     Profile,
-    /// Search tabs, and what a running search has heard.
+    /// Which search tabs there are, and how each stands.
     Searches,
+    /// What one search tab keeps of what it found.
+    Search(Uuid),
+    /// What a running search has heard, by its words in lower case.
+    Heard(String),
     /// The library's index, what is worked out from it, and a run over it.
     Library,
     /// Other users browsing, searching or downloading from our shares.
     Activity,
-    /// An answer a page asked a peer or the server for: a share list, a profile, whether a user is online.
-    Peers,
+    /// What a page asked of a user, or of the server about them: their share list, their profile, whether they are online.
+    Peer(String),
 }
 
 static TOPICS: LazyLock<Topics<Topic>> = LazyLock::new(Topics::default);
@@ -95,6 +99,7 @@ pub fn note_writes(conn: &Connection) -> rusqlite::Result<()> {
             "wishes" => Topic::Wishes,
             "interests" => Topic::Interests,
             "searches" => Topic::Searches,
+            "search" => Topic::Search(about.get(1)?),
             other => return Err(Error::UserFunctionError(format!("no topic {other}").into())),
         };
         WRITTEN.with_borrow_mut(|written| written.insert(topic));
@@ -215,8 +220,12 @@ mod tests {
                 vec![Topic::Interests],
             ),
             (
-                "INSERT INTO search_tabs (id, query, lossless, opened_at) VALUES (randomblob(16), 'album', TRUE, '')",
+                "INSERT INTO search_tabs (id, query, lossless, opened_at) VALUES (unhex('00000000000000000000000000000001'), 'album', TRUE, '')",
                 vec![Topic::Searches],
+            ),
+            (
+                "UPDATE search_tabs SET pinned = TRUE",
+                vec![Topic::Searches, Topic::Search(Uuid::from_u128(1))],
             ),
             (
                 "INSERT INTO uploads (username, filename, size, bytes, state) VALUES ('ann', 'a', 1, 1, 'completed')",

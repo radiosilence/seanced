@@ -40,7 +40,7 @@
     }}{% endif %}
   </div>
   {% if let Some(r) = results %}
-    {{ r.draw() }}
+    {{ r }}
   {% else %}{{
       kit::Empty::new("No search open.")
           .detail(

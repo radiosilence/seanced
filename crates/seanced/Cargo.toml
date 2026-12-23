@@ -10,7 +10,7 @@ publish = false
 anyhow = "1.0.104"
 askama = "0.16"
 askama_datastar = "0.3"
-askamastar = { git = "https://github.com/radiosilence/askamastar", rev = "f3958a1" }
+askamastar = { git = "https://github.com/radiosilence/askamastar", rev = "91600a4" }
 async-graphql = { version = "7", features = ["uuid", "chrono"] }
 async-stream = "0.3.6"
 axum = { version = "0.8", features = ["macros", "multipart"] }

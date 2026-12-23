@@ -1,21 +1,23 @@
 //! What a search has found: the folders peers hold, best first.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use askama::Template;
+use askamastar::{Changes, Live, Part, view};
+use axum::http::StatusCode;
+use axum::response::Result;
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::SearchResponse;
 use uuid::Uuid;
 
 use super::actions::{Again, Download};
-use super::{FOUND, KEEP, Search, stale};
+use super::{FOUND, KEEP, Search, run, stale};
 use crate::db::{self, SearchTab};
 use crate::folders::{Filter, Folder};
+use crate::live::{self, Topic};
 use crate::search;
-use crate::web::UiState;
 use crate::web::page::browse;
+use crate::web::{UiState, unread};
 
 /// The answers as albums, best first.
 pub(super) fn best(responses: &[Arc<SearchResponse>], query: &str, lossless: bool) -> Vec<Folder> {
@@ -73,52 +75,112 @@ impl Found {
     }
 }
 
-/// The folders a tab found, the first `shown` of them.
-#[derive(Template)]
-#[template(path = "search/results.html")]
-pub(super) struct Results {
+/// Which search's folders, and how many of them.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) struct Shown {
     tab: Uuid,
     query: String,
+    folders: usize,
+}
+
+impl Shown {
+    pub(super) fn of(tab: &SearchTab, folders: usize) -> Self {
+        Self {
+            tab: tab.id,
+            query: tab.query.clone(),
+            folders: folders.clamp(1, KEEP),
+        }
+    }
+}
+
+/// The folders a tab found. They come in by the second while it searches, and
+/// the tabs and the form around them stay as they are.
+#[view("search/results.html")]
+pub(super) struct Results {
+    at: Shown,
     stale: bool,
     /// What it found, with the folders beyond those shown left out.
     found: Found,
     /// How many were.
     more: usize,
-    shown: usize,
-    /// Whether the peers behind the folders are online, as far as the
-    /// server has said.
-    statuses: HashMap<String, &'static str>,
+    /// Whether the peer behind each folder is online.
+    online: Vec<Live<Online>>,
+}
+
+impl Part for Results {
+    type Key = Shown;
+    type Cx = UiState;
+
+    fn key(&self) -> Shown {
+        self.at.clone()
+    }
+
+    async fn load(at: Shown, s: &UiState) -> Result<Self> {
+        let tab = db::search_tab(&s.app.db, at.tab).await.map_err(unread)?;
+        let tab = tab.ok_or(StatusCode::NOT_FOUND)?;
+        // A search lost to a restart starts again here; one running is joined.
+        if tab.searched_at.is_none() {
+            run(s, tab.id, tab.query.clone(), tab.lossless);
+        }
+        let mut found = Found::by(s, &tab).await.map_err(unread)?;
+        let more = found.folders.len().saturating_sub(at.folders);
+        found.folders.truncate(at.folders);
+        let mut online = Vec::new();
+        for f in &found.folders {
+            // Kept results can be hours old: who is online is asked anew.
+            if let Some(engine) = s.app.session.engine().filter(|_| !found.searching) {
+                s.peers.ask_status(engine, &f.username);
+            }
+            online.push(Online::live((folder_id(f), f.username.clone()), s).await?);
+        }
+        Ok(Self {
+            at,
+            stale: stale(&tab),
+            found,
+            more,
+            online,
+        })
+    }
+
+    fn changes(at: Shown, _: &UiState) -> Changes {
+        live::follow([
+            Topic::Search(at.tab),
+            Topic::Heard(at.query.trim().to_lowercase()),
+            Topic::Bans,
+        ])
+    }
+}
+
+/// Whether the peer behind a folder is online, as far as the server has said.
+#[view("search/online.html")]
+struct Online {
+    folder: u64,
+    username: String,
+    status: Option<&'static str>,
+}
+
+impl Part for Online {
+    type Key = (u64, String);
+    type Cx = UiState;
+
+    fn key(&self) -> Self::Key {
+        (self.folder, self.username.clone())
+    }
+
+    async fn load((folder, username): Self::Key, s: &UiState) -> Result<Self> {
+        Ok(Self {
+            folder,
+            status: s.peers.status.answer(&username).and_then(Result::ok),
+            username,
+        })
+    }
+
+    fn changes((_, username): Self::Key, _: &UiState) -> Changes {
+        live::follow([Topic::Peer(username)])
+    }
 }
 
 impl Results {
-    pub(super) async fn of(s: &UiState, tab: &SearchTab, shown: usize) -> anyhow::Result<Self> {
-        let mut found = Found::by(s, tab).await?;
-        let shown = shown.clamp(1, KEEP);
-        let more = found.folders.len().saturating_sub(shown);
-        found.folders.truncate(shown);
-        let mut results = Self {
-            tab: tab.id,
-            query: tab.query.clone(),
-            stale: stale(tab),
-            found,
-            more,
-            shown,
-            statuses: HashMap::new(),
-        };
-        results.statuses = results
-            .users()
-            .into_iter()
-            .filter_map(|u| Some((u.to_string(), s.peers.status.answer(u)?.ok()?)))
-            .collect();
-        Ok(results)
-    }
-
-    /// The peers behind the folders shown.
-    pub(super) fn users(&self) -> HashSet<&str> {
-        let folders = self.found.folders.iter();
-        folders.map(|f| f.username.as_str()).collect()
-    }
-
     /// A folder's card: what it is called, and whether its peer can send it
     /// now. A lossless one is marked along its edge.
     fn card(&self, f: &Folder) -> kit::Card<'static> {
@@ -136,10 +198,6 @@ impl Results {
         } else {
             card
         }
-    }
-
-    fn status(&self, f: &Folder) -> Option<&'static str> {
-        self.statuses.get(&f.username).copied()
     }
 
     fn crumbs(&self, f: &Folder) -> Vec<browse::Child> {

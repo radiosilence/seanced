@@ -1,15 +1,15 @@
 <div id="results">
   <p class="text-meta text-muted">
-    {% if let Some(e) = found.error %}<span class="text-bad">{{ e }}</span>{% else %}{% if found.searching %}{{ kit::Spinner::new() }} Searching “{{ query }}”… {% endif %}{{ found.responses }} peers answered, {{ found.found }} folders.{% endif %}
+    {% if let Some(e) = found.error %}<span class="text-bad">{{ e }}</span>{% else %}{% if found.searching %}{{ kit::Spinner::new() }} Searching “{{ at.query }}”… {% endif %}{{ found.responses }} peers answered, {{ found.found }} folders.{% endif %}
     {% if !found.searching %}{% if let Some(t) = found.finished %}Last searched {{ crate::web::ago(**t) }}{% if stale %}, so these may be out of date{% endif %}.{% endif %}
-      {{ kit::Button::bordered("Search again").class("ms-1").post(Again::at(*tab).to_string()) }}{% endif %}
+      {{ kit::Button::bordered("Search again").class("ms-1").post(Again::at(at.tab).to_string()) }}{% endif %}
   </p>
   <div class="grid gap-3">
-    {% for f in found.folders %}
+    {% for (f, online) in found.folders.iter().zip(online) %}
       {% filter kit::wrap(self.card(f)) %}
         <nav class="about flex flex-wrap items-baseline gap-x-1 gap-y-0.5" title="Browse {{ f.username }} from here">{% for c in self.crumbs(f) %}{% if !loop.first %}<span>/</span>{% endif %}<a class="wrap-anywhere" target="_blank" rel="noopener" href="{{ self.folder(f, c) }}">{{ c.name }}</a>{% else %}<a class="wrap-anywhere" target="_blank" rel="noopener" href="{{ crate::web::browse_href(f.username) }}">top</a>{% endfor %}</nav>
         <div class="about">
-          <a class="wrap-anywhere" target="_blank" rel="noopener" href="{{ crate::web::profile_href(f.username) }}">{{ f.username }}</a> {% if let Some(st) = self.status(f) %}{{ crate::web::state(st, st) }}{% endif %} · {{ f.audio_files }} tracks · {{ self.quality(f) }} · {{ self.size(f.total_size) }} · {{ kit::rate(f.speed as u64) }}
+          <a class="wrap-anywhere" target="_blank" rel="noopener" href="{{ crate::web::profile_href(f.username) }}">{{ f.username }}</a> {{ online }} · {{ f.audio_files }} tracks · {{ self.quality(f) }} · {{ self.size(f.total_size) }} · {{ kit::rate(f.speed as u64) }}
         </div>
         {%
             filter kit::wrap(
@@ -21,7 +21,7 @@
       </ul>
     {% endfilter %}
         <div class="mt-2.5 flex flex-wrap items-center gap-2">
-          <form{{ Download::at(*tab, self.id(f)).form() }}>{{ kit::Button::primary("Download").submit() }}</form>
+          <form{{ Download::at(at.tab, self.id(f)).form() }}>{{ kit::Button::primary("Download").submit() }}</form>
           <span class="flex-1 max-sm:hidden"></span>
           {{ crate::web::peer::ban_button(f.username, false) }}
         </div>
@@ -30,7 +30,7 @@
   </div>
   {% if more > 0 %}{{
       kit::Button::quiet("Show more ({} hidden)"|format(more))
-          .href(Search::at().tab(Some(*tab)).shown(shown + FOUND))
+          .href(Search::at().tab(Some(at.tab)).shown(at.folders + FOUND))
           .more()
   }}
   {% else if !found.searching && found.found > found.folders.len() %}<p class="text-meta text-muted">The best {{ KEEP }} folders are kept.</p>{% endif %}

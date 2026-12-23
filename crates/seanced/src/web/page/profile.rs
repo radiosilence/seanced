@@ -10,10 +10,9 @@
 
 use std::time::Duration;
 
-use askama::Template;
-use askama_datastar::Html;
-use askamastar::{Address as _, Changes, Page, get, post, view};
+use askamastar::{Address as _, Changes, Live, Page, Part, get, post, view};
 use axum::extract::{Multipart, State};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response, Result};
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::peer::UserInfo;
@@ -23,7 +22,7 @@ use slsk_engine::{Engine, Event};
 use super::Tab;
 use crate::live::{self, Topic};
 use crate::web::layout::Frame;
-use crate::web::{Draw, UiState, accepted, failed};
+use crate::web::{UiState, accepted, failed};
 
 /// The largest picture accepted for upload, before it is scaled down.
 pub(in crate::web) const MAX_UPLOAD: usize = 16 << 20;
@@ -38,7 +37,7 @@ pub(in crate::web) struct Profile {
 pub(in crate::web) struct ProfileView {
     frame: Frame,
     username: String,
-    card: Option<Html>,
+    card: Option<Live<Card>>,
     /// This account's description and whether it has a picture, for the
     /// form that edits them.
     edit: Option<(String, bool)>,
@@ -72,31 +71,20 @@ impl Page for Profile {
         };
         let me = engine.username();
         let user = if view.username.is_empty() {
-            &me
+            me.clone()
         } else {
-            &view.username
+            view.username.clone()
         };
-        // Both take seconds, and the page is drawn again as each answers.
-        s.peers.ask_server(engine, user);
-        if *user == me {
+        if user == me {
             let profile = engine.profile();
             view.edit = Some((profile.description, profile.picture.is_some()));
-        } else {
-            s.peers.ask_info(engine, user);
         }
-        view.card = Some(card(s, engine, user).await.draw());
+        view.card = Some(Card::live(user, s).await?);
         Ok(view)
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([
-            Topic::Account,
-            Topic::Peers,
-            Topic::Buddies,
-            Topic::Bans,
-            Topic::Profile,
-            Topic::Shares,
-        ]))
+        Some(live::follow([Topic::Account, Topic::Profile]))
     }
 }
 
@@ -153,8 +141,9 @@ pub(in crate::web) async fn card(s: &UiState, engine: &Engine, username: &str) -
     }
 }
 
-#[derive(Template)]
-#[template(path = "profile/card.html")]
+/// Who a user is, as they and the server say. Both take seconds to answer, and
+/// the card is loaded again as each does.
+#[view("profile/card.html")]
 pub(in crate::web) struct Card {
     username: String,
     mine: bool,
@@ -171,6 +160,34 @@ pub(in crate::web) struct Card {
     note: Option<String>,
     /// The note says the peer's own part is on its way.
     asking: bool,
+}
+
+impl Part for Card {
+    type Key = String;
+    type Cx = UiState;
+
+    fn key(&self) -> String {
+        self.username.clone()
+    }
+
+    async fn load(username: String, s: &UiState) -> Result<Self> {
+        let engine = s.app.session.engine().ok_or(StatusCode::NOT_FOUND)?;
+        s.peers.ask_server(engine, &username);
+        if username != engine.username() {
+            s.peers.ask_info(engine, &username);
+        }
+        Ok(card(s, engine, &username).await)
+    }
+
+    fn changes(username: String, _: &UiState) -> Changes {
+        live::follow([
+            Topic::Peer(username),
+            Topic::Buddies,
+            Topic::Bans,
+            Topic::Profile,
+            Topic::Shares,
+        ])
+    }
 }
 
 impl Card {

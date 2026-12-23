@@ -3,7 +3,7 @@
 //! the same moment, and the answer, a refusal included, is remembered for a
 //! while: an open page is drawn again several times a second at worst, and
 //! none of that may ask a peer again. An answer arriving announces
-//! [`Topic::Peers`], which is how the pages that show it learn of it.
+//! [`Topic::Peer`], which is how the pages that show it learn of it.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -130,10 +130,11 @@ impl<V: Clone + Send + 'static> Asked<V> {
             }
             known.remove(key);
         }
-        crate::live::changed([Topic::Peers]);
+        crate::live::changed([Topic::Peer(key.to_string())]);
     }
 
     fn settle(&self, key: String, outcome: Outcome<V>) {
+        let about = Topic::Peer(key.clone());
         {
             let mut known = self.known.lock();
             known.retain(|_, k| {
@@ -177,7 +178,7 @@ impl<V: Clone + Send + 'static> Asked<V> {
                 },
             );
         }
-        crate::live::changed([Topic::Peers]);
+        crate::live::changed([about]);
     }
 }
 

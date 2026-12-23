@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use askamastar::{Address as _, Changes, Page, get, view};
+use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
 use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
@@ -21,13 +21,13 @@ use crate::db::{self, SearchTab};
 use crate::live::{self, Topic};
 use crate::search;
 use crate::web::layout::Frame;
-use crate::web::{Draw as _, UiState, unread};
+use crate::web::{UiState, unread};
 
 pub(in crate::web) mod actions;
 mod results;
 
 use actions::{Close, CloseUnpinned, Pin};
-use results::{Results, best};
+use results::{Results, Shown, best};
 
 /// Folders shown at first, and added by each "Show more". A generic query is
 /// answered with thousands, and a page drawing them all every second stops
@@ -70,7 +70,7 @@ pub(in crate::web) struct SearchView {
     blank: bool,
     tabs: Vec<SearchTab>,
     /// The tab's results, as kept or as heard so far.
-    results: Option<Results>,
+    results: Option<Live<Results>>,
 }
 
 impl Page for Search {
@@ -85,22 +85,11 @@ impl Page for Search {
         }
         let tabs = db::search_tabs(&s.app.db).await.map_err(unread)?;
         let tab = tabs.iter().find(|t| Some(t.id) == self.tab);
-        let engine = s.app.session.engine();
-        let results = match (tab, engine) {
-            (Some(t), _) if t.searched_at.is_some() => {
-                let results = Results::of(s, t, self.shown).await.map_err(unread)?;
-                // Kept results can be hours old: who is online is asked anew.
-                for user in results.users().into_iter().filter(|_| engine.is_some()) {
-                    s.peers.ask_status(engine.expect("signed in"), user);
-                }
-                Some(results)
-            }
-            // A search lost to a restart starts again here; one running is joined.
-            (Some(t), Some(_)) => {
-                run(s, t.id, t.query.clone(), t.lossless);
-                Some(Results::of(s, t, self.shown).await.map_err(unread)?)
-            }
-            _ => None,
+        // A search has nothing to show until it can be sent.
+        let sent = |t: &&SearchTab| t.searched_at.is_some() || s.app.session.engine().is_some();
+        let results = match tab.filter(sent) {
+            Some(t) => Some(Results::live(Shown::of(t, self.shown), s).await?),
+            None => None,
         };
         let frame = Frame::of(&s.app, Tab::Search).await?;
         Ok(SearchView {
@@ -118,12 +107,7 @@ impl Page for Search {
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        Some(live::follow([
-            Topic::Account,
-            Topic::Searches,
-            Topic::Peers,
-            Topic::Bans,
-        ]))
+        Some(live::follow([Topic::Account, Topic::Searches]))
     }
 }
 
@@ -173,15 +157,14 @@ fn title_ago(at: chrono::DateTime<chrono::Utc>) -> String {
     }
 }
 
-/// Search for the tab in the background and keep what it finds, then ask
-/// whether the peers behind the best of it are online. A tab already
-/// searching is left to the search it has.
+/// Search for the tab in the background and keep what it finds. A tab
+/// already searching is left to the search it has.
 fn run(s: &UiState, id: Uuid, query: String, lossless: bool) {
     static RUNNING: LazyLock<parking_lot::Mutex<HashSet<Uuid>>> = LazyLock::new(Default::default);
     if !RUNNING.lock().insert(id) {
         return;
     }
-    let (app, peers) = (s.app.clone(), s.peers.clone());
+    let app = s.app.clone();
     tokio::spawn(async move {
         // It may have finished between the page reading the tab and asking for this.
         let tab = db::search_tab(&app.db, id).await;
@@ -204,16 +187,6 @@ fn run(s: &UiState, id: Uuid, query: String, lossless: bool) {
             }
             Err(e) => (0, 0, Vec::new(), Some(e)),
         };
-        if let Some(engine) = app.session.engine() {
-            let users: HashSet<&str> = folders
-                .iter()
-                .take(FOUND)
-                .map(|f| f.username.as_str())
-                .collect();
-            for user in users {
-                peers.ask_status(engine, user);
-            }
-        }
         if let Err(e) = db::finish_search_tab(&app.db, id, responses, found, folders, error).await {
             tracing::warn!(%id, error = %e, "could not keep a search's results");
         }
