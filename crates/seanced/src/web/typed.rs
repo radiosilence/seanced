@@ -182,7 +182,8 @@ async fn a_preview_is_applied_as_it_is_drawn() {
         let asked = [one.as_slice(), typed].concat();
         let preview = form(&format!("/library/preview/{action}"), &asked, "same-origin");
         let (_, preview) = send(&router, preview, wait).await;
-        let mut pressed = presses(&preview);
+        // What comes after the form is put into it.
+        let mut pressed = presses(&preview.replace("</form>", ""));
         let apply = format!("/library/apply/{action}");
         let press = pressed.iter_mut().find(|press| press.to == apply).unwrap();
         // The only copy of an album is left for a person to tick.

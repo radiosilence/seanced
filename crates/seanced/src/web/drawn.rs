@@ -46,8 +46,8 @@ fn unescaped(text: &str) -> String {
     text.replace("&#38;", "&")
 }
 
-/// What each button in `html` posts, with the fields of its form as they are drawn. One whose form is not there is left
-/// out, and so is what takes a file.
+/// What each button in `html` posts: the fields of its form as they are drawn and its own, or none where it asks for an
+/// address by itself. One whose form is not there is left out, and so is what takes a file.
 pub(super) fn presses(html: &str) -> Vec<Press> {
     let mut forms: HashMap<String, Form> = HashMap::new();
     let mut buttons = Vec::new();
@@ -82,21 +82,26 @@ pub(super) fn presses(html: &str) -> Vec<Press> {
                     add(says(tag, "value").unwrap_or_default());
                 }
             }
-            "button" if !tag.contains("type=\"button\"") || tag.contains("@post(") => {
-                let to = says(tag, "formaction").or_else(|| says(tag, "data-url"));
-                buttons.push((of, to.filter(|_| tag.contains("@post("))));
+            "button" => {
+                let own = says(tag, "name").zip(says(tag, "value"));
+                if let Some((_, how)) = tag.split_once("@post(el.dataset.url") {
+                    let of = of.filter(|_| how.contains("contentType"));
+                    buttons.push((of, says(tag, "data-url"), own));
+                } else if says(tag, "type").as_deref() != Some("button") {
+                    buttons.push((of, says(tag, "formaction"), own));
+                }
             }
             _ => {}
         }
     }
-    let press = |(of, to): (Option<String>, Option<String>)| {
+    let press = |(of, to, own): (Option<String>, Option<String>, _)| {
         let form = match of {
             Some(of) => forms.get(&of)?,
             None => &Form::default(),
         };
         Some(Press {
             to: to.or_else(|| form.posts_to.clone())?,
-            fields: form.fields.clone(),
+            fields: form.fields.iter().cloned().chain(own).collect(),
         })
     };
     buttons.into_iter().filter_map(press).collect()
@@ -113,7 +118,7 @@ pub(super) async fn lacking(router: &Router, pages: &[String]) -> Vec<String> {
             each.insert((press.to.clone(), names), press);
         }
     }
-    assert!(each.len() > 30, "only {} to press", each.len());
+    assert!(each.len() > 20, "only {} to press", each.len());
     let pressed = each.values().map(async |press| {
         let (_, said) = send(router, press.request(), Duration::from_secs(2)).await;
         said.contains("missing field")
