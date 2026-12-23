@@ -1,0 +1,24 @@
+<div id="uploads-peers">
+  <p id="uploads-now" class="text-meta text-muted">{{ sending }} sending · {{ queued }} queued · {{ sent }} sent recently · sharing {{ shared }} files</p>
+  {% if peers.is_empty() %}{{ kit::Empty::new("Nobody is taking anything from you right now.") }}{% endif %}
+  <div id="uploads-to" class="grid gap-3">
+    {% for p in peers %}
+      {% filter kit::wrap(self.card(p)) %}
+        <ul class="mt-2">
+          {% for t in p.files %}
+            <li class="flex min-w-0 items-center gap-2 py-1">
+              <span class="min-w-0 flex-auto truncate" title="{{ t.filename }}">{{ self.leaf(t.filename) }}</span>
+              <span class="flex-none text-meta text-muted">{{ self.label(t) }}</span>
+              <form{{ Cancel::at().form() }} class="flex-none">{{ kit::Input::hidden(Cancel::USERNAME, t.username) }}{{ kit::Input::hidden(Cancel::FILENAME, t.filename) }}{{ kit::Button::quiet("Cancel").submit() }}</form>
+            </li>
+            {% if t.state == "transferring" %}<li class="pb-1">{{ self.transfer(t) }}</li>{% endif %}
+          {% endfor %}
+        </ul>
+        <div class="mt-2.5 flex flex-wrap items-center gap-2">
+          <span class="flex-1 max-sm:hidden"></span>
+          {{ crate::web::peer::ban_button(p.username, false) }}
+        </div>
+      {% endfilter %}
+    {% endfor %}
+  </div>
+</div>

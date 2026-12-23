@@ -1,6 +1,6 @@
 //! The Uploads tab: who is taking what from us now, then what has been sent.
 
-use askamastar::{Address as _, Back, Changes, Page, get, post, view};
+use askamastar::{Address as _, Back, Changes, Live, Page, Part, get, post, view};
 use axum::extract::State;
 use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
@@ -33,7 +33,7 @@ pub(in crate::web) struct Cancel {
 pub(in crate::web) struct UploadsView {
     frame: Frame,
     at: Uploads,
-    peers: Peers,
+    sending: Live<Sending>,
     history: History,
 }
 
@@ -45,19 +45,20 @@ impl Page for Uploads {
         Ok(UploadsView {
             frame: Frame::of(&s.app, Tab::Uploads).await?,
             at: self.clone(),
-            peers: Peers::now(&s.app),
+            sending: Sending::live((), s).await?,
             history: History::newest(&s.app, self.shown, &self.filter).await,
         })
     }
 
     fn changes(&self, _: &State<UiState>) -> Option<Changes> {
-        let shown = [Topic::Account, Topic::Uploads, Topic::Sent, Topic::Shares];
-        Some(live::follow(shown).or(askamastar::watch(slsk_engine::changes())))
+        Some(live::follow([Topic::Sent]))
     }
 }
 
-/// Who is taking what from us, grouped by person: the fastest first.
-struct Peers {
+/// Who is taking what from us, grouped by person: the fastest first. It is
+/// read from the engine's memory each time one of the files has moved on.
+#[view("uploads/sending.html")]
+struct Sending {
     peers: Vec<Peer>,
     sending: usize,
     queued: usize,
@@ -73,7 +74,32 @@ struct Peer {
     speed: u64,
 }
 
-impl Peers {
+impl Part for Sending {
+    type Key = ();
+    type Cx = UiState;
+
+    fn key(&self) {}
+
+    async fn load((): (), s: &UiState) -> Result<Self> {
+        Ok(Self::now(&s.app))
+    }
+
+    fn changes((): (), _: &UiState) -> Changes {
+        live::follow([Topic::Account, Topic::Shares, Topic::Sending])
+    }
+}
+
+impl Sending {
+    /// A person's card, which is sent alone while only their files move.
+    fn card(&self, p: &Peer) -> kit::Card<'static> {
+        let id = crate::web::fingerprint(p.username.as_bytes());
+        kit::Card::new(p.username.clone())
+            .id(format!("to-{id}"))
+            .href(crate::web::profile_href(&p.username))
+            .trailing(self.speed(p))
+            .about(self.about(p))
+    }
+
     /// How fast the peer is taking files, empty while nothing moves.
     fn speed(&self, p: &Peer) -> String {
         if p.speed > 0 {

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use slsk_engine::{Engine, Reading, Status};
+use slsk_engine::{Engine, Reading, Status, TransferView};
 
 use super::Topic;
 use crate::session::Session;
@@ -35,8 +35,7 @@ struct Seen {
     /// What the status line says beyond those: the speeds, the searches made this hour, and the place in the distributed
     /// network.
     line: ((u64, u64), usize, (Option<String>, usize)),
-    /// The state of each upload, by its id.
-    uploads: HashMap<u64, &'static str>,
+    uploads: Vec<Moving>,
     /// What each peer sends.
     downloads: HashMap<String, Vec<Moving>>,
 }
@@ -51,18 +50,25 @@ struct Moving {
     error: Option<String>,
 }
 
+impl From<TransferView> for Moving {
+    fn from(t: TransferView) -> Self {
+        Self {
+            id: t.id,
+            state: t.state,
+            place: t.place,
+            reading: t.reading,
+            error: t.error,
+        }
+    }
+}
+
 impl Seen {
     fn of(engine: &Engine) -> Self {
         let (parent, _, _, children) = engine.distributed();
         let mut downloads: HashMap<_, Vec<_>> = HashMap::new();
         for t in engine.downloads() {
-            downloads.entry(t.username).or_default().push(Moving {
-                id: t.id,
-                state: t.state,
-                place: t.place,
-                reading: t.reading,
-                error: t.error,
-            });
+            let from = downloads.entry(t.username.clone()).or_default();
+            from.push(Moving::from(t));
         }
         Self {
             account: (engine.username(), engine.status().borrow().clone()),
@@ -73,13 +79,17 @@ impl Seen {
                 engine.search_budget().0,
                 (parent, children),
             ),
-            uploads: engine.uploads().iter().map(|t| (t.id, t.state)).collect(),
+            uploads: engine.uploads().into_iter().map(Moving::from).collect(),
             downloads,
         }
     }
 
     /// What is not as it was `before`, which is everything the first time.
     fn differs(&self, before: Option<&Self>) -> Vec<Topic> {
+        let states = |seen: &Self| -> Vec<_> {
+            let uploads = seen.uploads.iter();
+            uploads.map(|t| (t.id, t.state)).collect()
+        };
         let differs = [
             (
                 Topic::Account,
@@ -96,6 +106,10 @@ impl Seen {
             (Topic::Network, before.is_none_or(|b| b.line != self.line)),
             (
                 Topic::Uploads,
+                before.is_none_or(|b| states(b) != states(self)),
+            ),
+            (
+                Topic::Sending,
                 before.is_none_or(|b| b.uploads != self.uploads),
             ),
         ];

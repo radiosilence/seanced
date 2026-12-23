@@ -34,6 +34,8 @@ pub enum Topic {
     Fetched(Uuid),
     /// The files being sent to others, and those waiting to be.
     Uploads,
+    /// How far each of those has got, and how fast.
+    Sending,
     /// Uploads recorded once they ended.
     Sent,
     /// Who is signed in to Soulseek, and whether they are connected.

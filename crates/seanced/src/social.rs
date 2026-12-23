@@ -856,6 +856,19 @@ impl Social {
             .await?)
     }
 
+    /// The albums wishes have become: each one's title and status, by its id.
+    pub async fn granted(&self) -> Result<HashMap<Uuid, (String, String)>> {
+        let account = self.engine()?.username();
+        let jobs = self.db.run(move |c| {
+            c.prepare_cached(
+                "SELECT jobs.id, title, status FROM wishes JOIN jobs ON jobs.id = job_id WHERE wishes.account = ?1",
+            )?
+            .query_map(params![account], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
+            .collect()
+        });
+        Ok(jobs.await?)
+    }
+
     /// One wish per server-set interval, least recently searched first — the
     /// same pace the official client keeps, which is what the server expects
     /// of a wishlist.

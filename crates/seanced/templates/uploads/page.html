@@ -1,37 +1,7 @@
 {% extends "frame.html" %}
 {% block main %}
 <div class="grid min-w-0 gap-6 *:min-w-0">
-  <div id="uploads-peers">
-    <p class="text-meta text-muted">{{ peers.sending }} sending · {{ peers.queued }} queued · {{ peers.sent }} sent recently · sharing {{ peers.shared }} files</p>
-    {% if peers.peers.is_empty() %}{{ kit::Empty::new("Nobody is taking anything from you right now.") }}{% endif %}
-    <div class="grid gap-3">
-      {% for p in peers.peers %}
-        {%
-            filter kit::wrap(
-                kit::Card::new(p.username.as_str())
-                    .href(crate::web::profile_href(p.username))
-                    .trailing(peers.speed(p))
-                    .about(peers.about(p)),
-            )
-        %}
-          <ul class="mt-2">
-            {% for t in p.files %}
-              <li class="flex min-w-0 items-center gap-2 py-1">
-                <span class="min-w-0 flex-auto truncate" title="{{ t.filename }}">{{ peers.leaf(t.filename) }}</span>
-                <span class="flex-none text-meta text-muted">{{ peers.label(t) }}</span>
-                <form{{ Cancel::at().form() }} class="flex-none">{{ kit::Input::hidden(Cancel::USERNAME, t.username) }}{{ kit::Input::hidden(Cancel::FILENAME, t.filename) }}{{ kit::Button::quiet("Cancel").submit() }}</form>
-              </li>
-              {% if t.state == "transferring" %}<li class="pb-1">{{ peers.transfer(t) }}</li>{% endif %}
-            {% endfor %}
-          </ul>
-          <div class="mt-2.5 flex flex-wrap items-center gap-2">
-            <span class="flex-1 max-sm:hidden"></span>
-            {{ crate::web::peer::ban_button(p.username, false) }}
-          </div>
-        {% endfilter %}
-      {% endfor %}
-    </div>
-  </div>
+  {{ sending }}
   <section class="min-w-0">
     <h2 class="section-title">History</h2>
     <form{{ at.live_form() }} class="mt-2 flex">
@@ -58,11 +28,7 @@
           </li>
         {% endfor %}
       </ul>
-      {% if history.more %}{{
-          kit::Button::quiet("Show more")
-              .href(at.shown(at.shown + crate::web::PAGE).to_string())
-              .data("visit", "more")
-      }}{% endif %}
+      {% if history.more %}{{ kit::Button::quiet("Show more").href(at.shown(at.shown + crate::web::PAGE)).more() }}{% endif %}
     </div>
   </section>
 </div>

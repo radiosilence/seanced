@@ -69,8 +69,9 @@ struct Wishes {
 
 impl Wishes {
     async fn of(app: &App) -> Self {
-        let wishes = match app.social.wishes().await {
-            Ok(w) => w,
+        let social = &app.social;
+        let (wishes, granted) = match tokio::try_join!(social.wishes(), social.granted()) {
+            Ok(read) => read,
             Err(e) => {
                 return Self {
                     rows: Vec::new(),
@@ -79,18 +80,11 @@ impl Wishes {
                 };
             }
         };
-        let mut rows = Vec::with_capacity(wishes.len());
-        for wish in wishes {
-            let job = match wish.job_id {
-                Some(id) => crate::db::job(&app.db, id)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|j| (j.title, j.status)),
-                None => None,
-            };
-            rows.push(Row { wish, job });
-        }
+        let row = |wish: Wish| Row {
+            job: wish.job_id.and_then(|id| granted.get(&id).cloned()),
+            wish,
+        };
+        let rows: Vec<_> = wishes.into_iter().map(row).collect();
         // The wish the loop picks: unfilled, least recently searched.
         let next = rows
             .iter()
