@@ -206,9 +206,9 @@ impl Shares {
     }
 }
 
-/// Rows of a folder drawn at first, and added as the last of them comes near. A peer can
-/// have thousands of folders in one, and a phone that is given them all at
-/// once hears no tap for seconds.
+/// Rows of a folder drawn at first, and added as the last of them comes near.
+/// A peer can have thousands of folders in one, and a phone that is given them
+/// all at once hears no tap for seconds.
 pub(in crate::web) const ROWS: usize = 200;
 
 /// A tree as its address names it: see [`Place`].

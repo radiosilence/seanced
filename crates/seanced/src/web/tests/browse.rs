@@ -275,7 +275,7 @@ fn a_filter_grows_by_itself_and_gives_the_tree_back_as_long_as_it_was() {
     assert!(!more(&p));
     // The form that narrows it names the tree's length, and not its own.
     let html = Shares::tree(&p, &dirs, None, false, false).draw();
-    assert!(html.contains("name=\"shown\" value=\"600\""), "{html}");
+    assert!(html.contains("value=\"600\" name=\"shown\""), "{html}");
     assert!(!html.contains("name=\"found\""));
 }
 
