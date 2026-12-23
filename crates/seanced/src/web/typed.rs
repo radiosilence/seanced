@@ -248,6 +248,26 @@ async fn an_action_says_why_it_was_refused_and_leads_back_when_it_was_not() {
     );
 }
 
+/// askamastar keeps what somebody types, while another window changes the same thing, in the forms of its actions alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_two_windows_can_change_is_in_the_form_of_an_action() {
+    let router = Service::start().await.router();
+    for at in ["/profile", "/settings"] {
+        let (_, page) = get(&router, at, false, Duration::from_secs(5)).await;
+        let forms = page
+            .split("<form")
+            .skip(1)
+            .map(|form| form.split('>').next().unwrap());
+        let posts: Vec<_> = forms
+            .filter(|form| form.contains("method=\"post\""))
+            .collect();
+        assert!(!posts.is_empty(), "{page}");
+        for form in posts {
+            assert!(form.contains("data-preserve-attr"), "{at}: <form{form}>");
+        }
+    }
+}
+
 /// "Mark complete" comes once a file has arrived. Whoever has another button focused then still has.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_is_known_by_what_it_does() {
