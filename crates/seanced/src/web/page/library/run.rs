@@ -493,6 +493,8 @@ mod tests {
         let drawn = |at| {
             let run = LibraryRun {
                 action: Some(Action::Convert),
+                total: 500,
+                done: 500,
                 results: (0..500).map(done).collect(),
                 ..Default::default()
             };
