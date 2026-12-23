@@ -84,11 +84,17 @@ impl Arriving {
     }
 
     /// The download as it arrives, moved on from the engine's reading until
-    /// the next.
+    /// the next. Before any of it has arrived, `wait` says what for.
     fn transfer(&self) -> kit::Transfer<'static> {
         let all = &self.all;
+        let still = match all {
+            Progress { bytes: 0, .. } => "",
+            Progress { next: true, .. } => "next file",
+            _ => "waiting",
+        };
         kit::Transfer::new(all.bytes, all.total)
             .rate(all.rate, all.measured_at.timestamp_millis())
+            .still(still)
             .label("download")
             .id(format!("got-{}", self.fetch.job))
             .class("mt-2")
@@ -146,5 +152,43 @@ impl Part for Importing {
     fn changes(job: Uuid, _: &Arc<App>) -> Changes {
         // Nothing tells of a request made to MusicBrainz.
         live::follow([Topic::Job(job)]).or(every(Duration::from_secs(1)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_that_stands_still_says_what_for() {
+        let line = |bytes, rate, next| {
+            let fetch = Fetch {
+                job: Uuid::nil(),
+                from: Origin::Peer("peer".into()),
+                files: Arc::default(),
+            };
+            let all = Progress {
+                bytes,
+                total: 2,
+                rate,
+                next,
+                ..Progress::default()
+            };
+            let (shows, files) = (Shows::Total, Vec::new());
+            let arriving = Arriving {
+                fetch,
+                shows,
+                all,
+                files,
+            };
+            let html = arriving.transfer().to_string();
+            let (_, rate) = html.split_once("<span data-kit-rate>").unwrap();
+            rate.split('<').next().unwrap().to_string()
+        };
+        assert_eq!(line(1, 0, true), "next file");
+        assert_eq!(line(1, 0, false), "waiting");
+        assert_eq!(line(1, 1, true), "1 B/s");
+        assert_eq!(line(0, 0, false), "", "`wait` says it");
+        assert_eq!(line(2, 0, false), "", "all of it is here");
     }
 }

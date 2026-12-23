@@ -38,6 +38,8 @@ pub(crate) struct Progress {
     pub measured_at: DateTime<Utc>,
     /// The first of its places in the peer's queue, while none of it is arriving.
     pub place: Option<u32>,
+    /// The peer has the next file in hand, so what stands still is only between two files.
+    pub next: bool,
     /// Some of it has arrived that is worth importing.
     pub landed: bool,
 }
@@ -71,9 +73,15 @@ impl Fetch {
                 all.measured_at = all.measured_at.max(instant(t.reading.at));
                 all.place = all.place.into_iter().chain(place(&t)).min();
                 arriving |= t.state == "transferring";
+                all.next |= match t.state {
+                    "remote" | "starting" => t.error.is_none(),
+                    "transferring" => bytes == 0,
+                    _ => false,
+                };
             }
         }
         all.place = all.place.filter(|_| !arriving);
+        all.next &= all.place.is_none();
         all
     }
 
