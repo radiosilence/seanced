@@ -7,7 +7,6 @@
 //! fragment spliced in as text, which shows a page of raw HTML.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use askama_datastar::escaping::{Guard, escaped, get};
@@ -16,7 +15,7 @@ use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::{Engine, EngineConfig, Profile, Status};
 use slsk_testserver::TestServer;
 
-use super::UiState;
+use super::fixture::Service;
 use crate::folders::{File, Folder};
 
 /// Text shaped like markup, with every character escaping changes.
@@ -90,10 +89,9 @@ fn folder() -> Folder {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
-    let root = std::env::temp_dir().join(format!("slsk-escaping-{}", uuid::Uuid::new_v4()));
-    let server = TestServer::start().await;
-    let peer = peer(&server, &root).await;
-    let app: Arc<crate::App> = super::fixture::app(&server, &root.join("app"), "listener").await;
+    let service = Service::start().await;
+    let peer = peer(&service.server, &service.root).await;
+    let app = &service.app;
 
     // Everything a person types, or a peer sends, that a page shows.
     let tab = crate::db::open_search_tab(&app.db, HOSTILE, true)
@@ -108,10 +106,10 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         .await
         .unwrap();
     app.social.add_wish(HOSTILE, true, false).await.unwrap();
-    crate::social::bans::set_ban(&app, HOSTILE, true)
+    crate::social::bans::set_ban(app, HOSTILE, true)
         .await
         .unwrap();
-    crate::social::bans::set_ban_pattern(&app, HOSTILE, true)
+    crate::social::bans::set_ban_pattern(app, HOSTILE, true)
         .await
         .unwrap();
     app.social.set_interest(HOSTILE, Some(true)).await.unwrap();
@@ -142,7 +140,7 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     crate::flac::tests::float_wav(&album_dir.join(format!("02 {album}.wav")));
     app.library.rescan().await.unwrap();
 
-    let router = super::routes(UiState::new(app.clone()));
+    let router = service.router();
     let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
     let job_url = format!("/jobs/{}", job.id);
     let search_url = format!("/search?tab={tab}");
@@ -259,6 +257,5 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
         }
     }
     found.extend(missing);
-    let _ = std::fs::remove_dir_all(&root);
     assert!(found.is_empty(), "{}", found.join("\n"));
 }

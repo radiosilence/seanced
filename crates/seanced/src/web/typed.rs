@@ -7,9 +7,8 @@ use askama_datastar::escaping::{get, send};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use slsk_testserver::TestServer;
 
-use super::UiState;
+use super::fixture::Service;
 use crate::db;
 
 /// A form posted from a page of `site`, by a browser that has not run Datastar.
@@ -45,10 +44,9 @@ async fn open_during(router: &Router, at: &str, action: Request<Body>) -> (Statu
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_form_works_without_scripts_from_this_site_alone_and_shows_on_an_open_page() {
-    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
-    let server = TestServer::start().await;
-    let app = super::fixture::app(&server, &root, "listener").await;
-    let router = super::routes(UiState::new(app.clone()));
+    let service = Service::start().await;
+    let app = &service.app;
+    let router = service.router();
     let wait = Duration::from_secs(5);
 
     let wish = |site| form("/wishlist/add", &[("q", "Burial Untrue")], site);
@@ -95,20 +93,18 @@ async fn a_form_works_without_scripts_from_this_site_alone_and_shows_on_an_open_
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert!(sent.contains("^spam$</code>"), "{sent}");
     assert!(!sent.contains("</body>"), "only what changed: {sent}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Every form an album in the library opens onto, and what an action over it leaves on an open page.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_open_album_is_acted_on_and_the_open_list_follows() {
-    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
-    let server = TestServer::start().await;
-    let app = super::fixture::app(&server, &root, "listener").await;
+    let service = Service::start().await;
+    let app = &service.app;
     let album = app.library.root().join("Burial").join("Untrue & more");
     std::fs::create_dir_all(&album).unwrap();
     crate::flac::tests::wav(&album.join("01 Archangel.wav"), 16, 2, 20_000);
     app.library.rescan().await.unwrap();
-    let router = super::routes(UiState::new(app.clone()));
+    let router = service.router();
     let wait = Duration::from_secs(5);
     let path = album.to_string_lossy().into_owned();
     let open = super::page::library::Library::showing(&path).to_string();
@@ -170,16 +166,14 @@ async fn an_open_album_is_acted_on_and_the_open_list_follows() {
     std::fs::write(album.join("cover.jpg"), "other").unwrap();
     assert!(before != with && with != super::page::library::shelf::folder(&path).await);
     assert!(!sent.contains("</body>"), "only what changed: {sent}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// An action that is not done says why, and one that is leads back to the page it was sent from.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_action_says_why_it_was_refused_and_leads_back_when_it_was_not() {
-    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
-    let server = TestServer::start().await;
-    let app = super::fixture::app(&server, &root, "listener").await;
-    let router = super::routes(UiState::new(app.clone()));
+    let service = Service::start().await;
+    let app = &service.app;
+    let router = service.router();
     let wait = Duration::from_secs(5);
 
     let nothing = || form("/wishlist/add", &[("q", " ")], "same-origin");
@@ -219,16 +213,14 @@ async fn an_action_says_why_it_was_refused_and_leads_back_when_it_was_not() {
         event.contains("to /profile") && event.contains("text Profile saved."),
         "{event}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// "Mark complete" comes to stand before "Cancel" once a file has arrived. Whoever has "Cancel" focused then still has.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_step_is_known_by_what_it_does() {
-    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
-    let server = TestServer::start().await;
-    let app = super::fixture::app(&server, &root, "listener").await;
-    let router = super::routes(UiState::new(app.clone()));
+    let service = Service::start().await;
+    let app = &service.app;
+    let router = service.router();
 
     let source = db::Source::Soulseek {
         username: "ann".into(),
@@ -236,17 +228,19 @@ async fn a_step_is_known_by_what_it_does() {
         folder_raw: b"Album".to_vec(),
     };
     let job = db::Job::new("listener".into(), "Album".into(), source, vec![]);
-    let file = |name: &str, state: &str| db::JobFile {
+    let file = |name: &str| db::JobFile {
         job_id: job.id,
         peer: "ann".into(),
         remote: format!("Album\\{name}.flac").into_bytes(),
         size: 1,
         subdir: String::new(),
-        state: state.into(),
+        state: "queued".into(),
         error: None,
     };
-    let files = [file("1", "completed"), file("2", "queued")];
+    let files = [file("1"), file("2")];
     db::insert_job(&app.db, &job, &files).await.unwrap();
+    let arrived = db::set_file_state(&app.db, job.id, "ann", &files[0].remote, "completed", None);
+    arrived.await.unwrap();
     let (_, page) = get(&router, "/", false, Duration::from_secs(5)).await;
     let steps = page.split("<button").skip(1).filter_map(|button| {
         let (tag, _) = button.split_once('>')?;
@@ -255,16 +249,14 @@ async fn a_step_is_known_by_what_it_does() {
     });
     let steps: Vec<_> = steps.collect();
     assert_eq!(steps, ["finish", "cancel", "scam", "remove"]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A name completed by a phone's keyboard ends in a space, and a download removed from its own page has no history.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_page_for_somebody_misspelt_or_something_gone_is_still_a_page() {
-    let root = std::env::temp_dir().join(format!("slsk-typed-{}", uuid::Uuid::new_v4()));
-    let server = TestServer::start().await;
-    let app = super::fixture::app(&server, &root, "listener").await;
-    let router = super::routes(UiState::new(app));
+    let service = Service::start().await;
+    let _app = &service.app;
+    let router = service.router();
     let wait = Duration::from_secs(5);
 
     let (_, chat) = get(&router, "/chat?kind=pm&name=alice+", false, wait).await;
@@ -279,5 +271,4 @@ async fn a_page_for_somebody_misspelt_or_something_gone_is_still_a_page() {
         job.contains("Nothing is known of this job") && job.contains("← Downloads"),
         "{job}"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }

@@ -1,6 +1,6 @@
 //! What an open page asks of the database, and what it is sent, as things change.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use askama_datastar::escaping::get;
@@ -14,6 +14,7 @@ use slsk_testserver::TestServer;
 use tower::ServiceExt as _;
 
 use super::UiState;
+use super::fixture::Service;
 use crate::db;
 use crate::folders::{File, Folder};
 
@@ -121,14 +122,20 @@ impl Open {
 }
 
 /// The service with `jobs` albums moving, and what keeps them so.
-async fn busy(jobs: usize) -> (PathBuf, TestServer, Vec<Engine>, std::sync::Arc<crate::App>) {
-    let root: PathBuf = std::env::temp_dir().join(format!("slsk-cost-{}", uuid::Uuid::new_v4()));
-    let server = TestServer::start().await;
+async fn busy(jobs: usize) -> (Service, Vec<Engine>) {
+    let service = Service::start().await;
+    let app = &service.app;
     let mut peers = Vec::new();
     for i in 0..jobs {
-        peers.push(peer(&server, &format!("peer{i:02}"), &root.join("peers")).await);
+        peers.push(
+            peer(
+                &service.server,
+                &format!("peer{i:02}"),
+                &service.root.join("peers"),
+            )
+            .await,
+        );
     }
-    let app = super::fixture::app(&server, &root, "listener").await;
     for i in 0..jobs {
         app.jobs
             .from_folder(&folder(&format!("peer{i:02}")), None, Vec::new())
@@ -155,7 +162,7 @@ async fn busy(jobs: usize) -> (PathBuf, TestServer, Vec<Engine>, std::sync::Arc<
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    (root, server, peers, app)
+    (service, peers)
 }
 
 /// The ids of the elements a page was sent, in order.
@@ -199,7 +206,8 @@ fn asked(app: &crate::App) -> Vec<db::Asked> {
 #[test]
 fn a_moving_download_is_sent_alone_and_asks_nothing() {
     alone("a_moving_download_is_sent_alone_and_asks_nothing", async {
-        let (root, _server, _peers, app) = busy(1).await;
+        let (service, _peers) = busy(1).await;
+        let app = &service.app;
         // What moves is written down once, by the next look at the job.
         let job = app
             .db
@@ -212,16 +220,15 @@ fn a_moving_download_is_sent_alone_and_asks_nothing() {
         while !moving().await {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        let router = super::routes(UiState::new(app.clone()));
+        let router = service.router();
         let mut page = Open::at(&router, "/").await;
-        asked(&app);
+        asked(app);
         let sent = page.sent(Duration::from_secs(4)).await;
-        assert_eq!(asked(&app), []);
+        assert_eq!(asked(app), []);
         let mut ids = elements(&sent);
         ids.retain(|id| *id != "status");
         ids.dedup();
         assert_eq!(ids, [format!("got-{job}")], "{sent}");
-        let _ = std::fs::remove_dir_all(&root);
     });
 }
 
@@ -229,7 +236,8 @@ fn a_moving_download_is_sent_alone_and_asks_nothing() {
 #[test]
 fn a_change_to_a_job_reads_and_sends_that_job_alone() {
     alone("a_change_to_a_job_reads_and_sends_that_job_alone", async {
-        let (root, _server, _peers, app) = busy(0).await;
+        let (service, _peers) = busy(0).await;
+        let app = &service.app;
         let mut jobs = Vec::new();
         for i in 0..5 {
             let url = "https://example.com/a.zip".into();
@@ -240,13 +248,13 @@ fn a_change_to_a_job_reads_and_sends_that_job_alone() {
             failed.await.unwrap();
             jobs.push(job.id);
         }
-        let router = super::routes(UiState::new(app.clone()));
+        let router = service.router();
         let mut page = Open::at(&router, "/").await;
         let full = db::set_status(&app.db, jobs[2], "failed", Some("the disk is full"));
         full.await.unwrap();
-        asked(&app);
+        asked(app);
         let sent = page.sent(Duration::from_secs(1)).await;
-        let asked = asked(&app);
+        let asked = asked(app);
         let sql: Vec<_> = asked.iter().map(|asked| &*asked.sql).collect();
         assert_eq!(sql, [db::JOB, db::JOB_FILES, db::LAST_MOVES]);
         let id = jobs[2].simple().to_string();
@@ -254,7 +262,6 @@ fn a_change_to_a_job_reads_and_sends_that_job_alone() {
             assert!(asked.with.to_lowercase().contains(&id), "{}", asked.with);
         }
         assert_eq!(elements(&sent), [format!("job-{}", jobs[2])], "{sent}");
-        let _ = std::fs::remove_dir_all(&root);
     });
 }
 
@@ -262,7 +269,8 @@ fn a_change_to_a_job_reads_and_sends_that_job_alone() {
 #[test]
 fn what_a_search_hears_reads_its_results_alone() {
     alone("what_a_search_hears_reads_its_results_alone", async {
-        let (root, _server, _peers, app) = busy(0).await;
+        let (service, _peers) = busy(0).await;
+        let app = &service.app;
         let mut tabs = Vec::new();
         for words in ["Some Album", "another"] {
             let tab = db::open_search_tab(&app.db, words, true).await.unwrap();
@@ -284,11 +292,11 @@ fn what_a_search_hears_reads_its_results_alone() {
         let mut page = Open::at(&router, &format!("/search?tab={}", tabs[0])).await;
         page.sent(Duration::from_secs(1)).await;
 
-        asked(&app);
+        asked(app);
         crate::live::changed([crate::live::Topic::Heard("some album".into())]);
         let sent = page.sent(Duration::from_secs(1)).await;
         assert_eq!(elements(&sent), [""; 0], "{sent}");
-        let read = asked(&app);
+        let read = asked(app);
         let id = tabs[0].simple().to_string();
         assert_eq!(read.len(), 2, "the tab and its folders: {read:?}");
         for asked in &read {
@@ -297,14 +305,13 @@ fn what_a_search_hears_reads_its_results_alone() {
 
         known("online").await;
         let sent = page.sent(Duration::from_secs(1)).await;
-        assert_eq!(asked(&app), []);
+        assert_eq!(asked(app), []);
         let sent_ids = elements(&sent);
         assert!(!sent_ids.is_empty());
         assert!(
             sent_ids.iter().all(|id| id.starts_with("online-")),
             "{sent}"
         );
-        let _ = std::fs::remove_dir_all(&root);
     });
 }
 
@@ -312,7 +319,8 @@ fn what_a_search_hears_reads_its_results_alone() {
 #[test]
 fn a_library_held_quiet_is_loaded_once_it_is_let_go() {
     alone("a_library_held_quiet_is_loaded_once_it_is_let_go", async {
-        let (root, _server, _peers, app) = busy(0).await;
+        let (service, _peers) = busy(0).await;
+        let app = &service.app;
         let add = async |name: &str| {
             let album = app.library.root().join(name);
             std::fs::create_dir_all(&album).unwrap();
@@ -320,7 +328,7 @@ fn a_library_held_quiet_is_loaded_once_it_is_let_go() {
             app.library.rescan().await.unwrap();
         };
         add("First").await;
-        let router = super::routes(UiState::new(app.clone()));
+        let router = service.router();
         let mut page = Open::at(&router, "/library").await;
         // The list is worked out beside the page.
         page.sent(Duration::from_secs(1)).await;
@@ -333,6 +341,5 @@ fn a_library_held_quiet_is_loaded_once_it_is_let_go() {
         drop(quiet);
         let sent = page.sent(Duration::from_secs(1)).await;
         assert!(sent.contains("Second"), "{sent}");
-        let _ = std::fs::remove_dir_all(&root);
     });
 }

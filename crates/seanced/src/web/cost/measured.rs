@@ -20,7 +20,6 @@ use askama_datastar::escaping::get;
 use axum::Router;
 use slsk_engine::slsk_proto::RawStr;
 
-use super::super::UiState;
 use super::{Open, asked, busy, elements};
 use crate::db;
 
@@ -59,9 +58,10 @@ async fn live_stream_cost() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(30);
     let window = Duration::from_secs(secs);
-    let (root, _server, _peers, app) = busy(JOBS).await;
+    let (service, _peers) = busy(JOBS).await;
+    let app = &service.app;
     let engine = app.session.engine().unwrap().clone();
-    let router = super::super::routes(UiState::new(app.clone()));
+    let router = service.router();
 
     let before = cpu();
     tokio::time::sleep(window).await;
@@ -91,7 +91,6 @@ async fn live_stream_cost() {
         pct(busy),
         pct(busy) - pct(idle)
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// What one load and one drawing of each page takes while albums move, which an open page on askamastar repeats at
@@ -99,7 +98,8 @@ async fn live_stream_cost() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "measures what a page costs to load; run explicitly"]
 async fn page_load_cost() {
-    let (root, _server, _peers, app) = busy(JOBS).await;
+    let (service, _peers) = busy(JOBS).await;
+    let app = &service.app;
     for i in 0..50 {
         let wish = format!("Artist {i} Album {i}");
         app.social.add_wish(&wish, true, false).await.unwrap();
@@ -136,7 +136,7 @@ async fn page_load_cost() {
     app.library.overview().await.unwrap();
     let open = library.join("Artist 1").join("Album 1");
     let open = super::super::page::library::Library::showing(&open.to_string_lossy()).to_string();
-    let router = super::super::routes(UiState::new(app.clone()));
+    let router = service.router();
     for at in [
         "/library",
         open.as_str(),
@@ -162,7 +162,6 @@ async fn page_load_cost() {
             at, took[100], took[190]
         );
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// What an open search page asks and is sent while twenty peers answer over eight seconds, and then as what they have is
@@ -172,7 +171,8 @@ async fn page_load_cost() {
 async fn search_cost() {
     use slsk_engine::slsk_proto::peer::{FileEntry, SearchResponse};
     const PEERS: usize = 20;
-    let (root, server, _peers, app) = busy(0).await;
+    let (service, _peers) = busy(0).await;
+    let app = &service.app;
     let (answers, heard) = tokio::sync::mpsc::channel(PEERS);
     crate::search::hear_from("album", super::super::page::search::LISTEN, heard);
     let answering = tokio::spawn(async move {
@@ -199,21 +199,21 @@ async fn search_cost() {
         answers
     });
     let tab = db::open_search_tab(&app.db, "album", true).await.unwrap();
-    let router = super::super::routes(UiState::new(app.clone()));
+    let router = service.router();
     let mut page = Open::at(&router, &format!("/search?tab={tab}")).await;
-    asked(&app);
+    asked(app);
     for (what, secs) in [("while peers answer", 9), ("as it is kept", 5)] {
-        let before = server.statuses();
+        let before = service.server.statuses();
         let sent = page.sent(Duration::from_secs(secs)).await;
         let mut of: std::collections::BTreeMap<String, usize> = Default::default();
-        for asked in asked(&app) {
+        for asked in asked(app) {
             let sql = asked.sql.split_whitespace().collect::<Vec<_>>().join(" ");
             *of.entry(sql.chars().take(90).collect()).or_default() += 1;
         }
         eprintln!(
             "{what}: {} statements, {} questions to the server, {} bytes in {} events",
             of.values().sum::<usize>(),
-            server.statuses() - before,
+            service.server.statuses() - before,
             sent.len(),
             sent.matches("event:").count()
         );
@@ -223,5 +223,4 @@ async fn search_cost() {
         eprintln!("  sent: {}", elements(&sent).join(" "));
     }
     let _ = answering.await;
-    let _ = std::fs::remove_dir_all(&root);
 }

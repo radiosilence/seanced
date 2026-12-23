@@ -1,16 +1,42 @@
 //! A service for the web UI's tests: a real `App` against the in-process
 //! test server, signed in, with its state under a directory of the test's own.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use slsk_engine::Status;
 use slsk_testserver::TestServer;
 
+/// The service signed in to a server of its own. Its directory goes with it.
+pub(super) struct Service {
+    pub app: Arc<crate::App>,
+    pub server: TestServer,
+    pub root: PathBuf,
+}
+
+impl Service {
+    pub async fn start() -> Self {
+        let root = std::env::temp_dir().join(format!("seanced-web-{}", uuid::Uuid::new_v4()));
+        let server = TestServer::start().await;
+        let app = app(&server, &root, "listener").await;
+        Self { app, server, root }
+    }
+
+    pub fn router(&self) -> axum::Router {
+        super::routes(super::UiState::new(self.app.clone()))
+    }
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
 /// The service as `main` builds it, signed in to `server` as `username`, its
 /// library, staging and state under `root`.
-pub(super) async fn app(server: &TestServer, root: &Path, username: &str) -> Arc<crate::App> {
+async fn app(server: &TestServer, root: &Path, username: &str) -> Arc<crate::App> {
     let dirs = ["library", "incomplete", "complete", "state", "share"];
     for d in dirs {
         std::fs::create_dir_all(root.join(d)).unwrap();
