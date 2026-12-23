@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.49.2
+
+### Fixed
+
+- **A long folder in Browse no longer freezes a phone.** A peer's folder of thousands was drawn all at once, and nothing could be tapped for seconds. It opens on 200 rows and grows as you scroll, as do the results of its filter, which used to stop at 500. The Library lists the 200 albums of a run that failed or were done last, with a button for more.
+- **A link shows that it was pressed.** What it says fades and the ensō turns over it until its page comes. On a slow connection nothing showed that a tap had been taken.
+- **Downloading a file no longer takes a long list back to its start.** On a slow connection, "Download" pressed in a list that had grown before the answer came cut the list back to its first rows and scrolled to the top.
+- **A press is taken once.** Where the connection failed after "Download" or an answered question, the same was asked for again, up to ten times: one press could start several downloads of one song, and nothing was said. It is asked for once, and the page says that the server could not be reached.
+
+### Internal
+
+- **Git hooks shared from repo-tools.** `hk.pkl` replaces `lefthook.yml` and amends the hooks every Rust repository uses, so a fix to them reaches this one without a pull request. Commits now set unstaged changes aside while formatting, and check staged workflows and scripts with actionlint and shellcheck. Run `mise run setup:hooks` to install them.
+
 ## 0.49.1
 
 ### Fixed
