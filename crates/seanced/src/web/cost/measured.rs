@@ -93,8 +93,8 @@ async fn live_stream_cost() {
     );
 }
 
-/// What one load and one drawing of each page takes while albums move, which an open page on askamastar repeats at
-/// every change.
+/// What each page takes to open while albums move: to be loaded and drawn, and with its stream begun, which is all that a
+/// browser waits for.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "measures what a page costs to load; run explicitly"]
 async fn page_load_cost() {
@@ -148,18 +148,23 @@ async fn page_load_cost() {
         "/activity",
         "/",
     ] {
-        let (mut took, mut bytes) = (Vec::new(), 0);
+        let (mut page, mut both, mut asks, mut bytes) = (Vec::new(), Vec::new(), Vec::new(), 0);
         for _ in 0..200 {
+            asked(app);
             let started = Instant::now();
-            let wait = Duration::from_secs(5);
-            let (_, page) = get(&router, at, false, wait).await;
-            took.push(started.elapsed());
-            bytes = page.len();
+            let (_, html) = get(&router, at, false, Duration::from_secs(5)).await;
+            page.push(started.elapsed());
+            let _open = Open::of(&router, at, &html).await;
+            both.push(started.elapsed());
+            asks.push(asked(app).len());
+            bytes = html.len();
         }
-        took.sort();
+        page.sort();
+        both.sort();
+        asks.sort();
         eprintln!(
-            "{:10.18} median {:>8.2?}  95th {:>8.2?}  {bytes} bytes",
-            at, took[100], took[190]
+            "{at:10.18} page {:>8.2?}  with its stream {:>8.2?}  95th {:>8.2?}  {} statements  {bytes} bytes",
+            page[100], both[100], both[190], asks[100]
         );
     }
 }

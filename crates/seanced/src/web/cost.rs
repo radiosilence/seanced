@@ -5,8 +5,7 @@ use std::time::{Duration, Instant};
 
 use askama_datastar::escaping::get;
 use axum::Router;
-use axum::body::{Body, BodyDataStream};
-use axum::http::Request;
+use axum::body::BodyDataStream;
 use futures_util::StreamExt as _;
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::{Engine, EngineConfig, Status};
@@ -14,7 +13,8 @@ use slsk_testserver::TestServer;
 use tower::ServiceExt as _;
 
 use super::UiState;
-use super::fixture::Service;
+use super::fixture::{Service, follow};
+use super::page::Tab;
 use crate::db;
 use crate::folders::{File, Folder};
 
@@ -100,13 +100,13 @@ struct Open(BodyDataStream);
 impl Open {
     async fn at(router: &Router, at: &str) -> Self {
         let (_, page) = get(router, at, false, Duration::from_secs(5)).await;
-        let (_, seen) = page.split_once("data-seen=\"").unwrap();
-        let open = Request::get(at)
-            .header("datastar-request", "true")
-            .header("last-event-id", seen.split('"').next().unwrap())
-            .body(Body::empty())
-            .unwrap();
-        let Ok(answer) = router.clone().oneshot(open).await;
+        Self::of(router, at, &page).await
+    }
+
+    /// The same for a `page` that was given.
+    async fn of(router: &Router, at: &str, page: &str) -> Self {
+        let Ok(answer) = router.clone().oneshot(follow(at, page)).await;
+        assert_eq!(answer.status(), 200);
         Self(answer.into_body().into_data_stream())
     }
 
@@ -200,6 +200,22 @@ fn asked(app: &crate::App) -> Vec<db::Asked> {
     let tick = [db::JOBS_OF_STATUS, db::FILES_OF_JOBS, db::DUE_WAITING];
     asked.retain(|asked| !tick.contains(&&*asked.sql));
     asked
+}
+
+/// Its stream goes on from what was loaded to show it.
+#[test]
+fn a_page_is_loaded_once_as_it_opens() {
+    alone("a_page_is_loaded_once_as_it_opens", async {
+        let (service, _peers) = busy(0).await;
+        let router = service.router();
+        for tab in Tab::ALL {
+            let at = tab.href();
+            let (_, page) = get(&router, at, false, Duration::from_secs(5)).await;
+            asked(&service.app);
+            let _open = Open::of(&router, at, &page).await;
+            assert_eq!(asked(&service.app), [], "{at}");
+        }
+    });
 }
 
 /// A download that moves is read from the engine's memory, and its page is sent what says how far it has got.

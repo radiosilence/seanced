@@ -5,8 +5,24 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::body::Body;
+use axum::http::Request;
 use slsk_engine::Status;
 use slsk_testserver::TestServer;
+
+/// What a browser asks that was just given `page` from `at`, to be sent what changes on it.
+pub(super) fn follow(at: &str, page: &str) -> Request<Body> {
+    let says = |name: &str| {
+        let (_, rest) = page.split_once(&format!(" {name}=\"")).unwrap();
+        rest.split_once('"').unwrap().0
+    };
+    Request::get(at)
+        .header("datastar-request", "true")
+        .header("last-event-id", says("data-seen"))
+        .header("askamastar-ticket", says("data-ticket"))
+        .body(Body::empty())
+        .unwrap()
+}
 
 /// The service signed in to a server of its own. Its directory goes with it.
 pub(super) struct Service {

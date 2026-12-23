@@ -8,7 +8,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 
-use super::fixture::Service;
+use super::fixture::{Service, follow};
 use crate::db;
 
 /// A form posted from a page of `site`, by a browser that has not run Datastar.
@@ -27,12 +27,7 @@ fn form(at: &str, fields: &[(&str, &str)], site: &str) -> Request<Body> {
 async fn open_during(router: &Router, at: &str, action: Request<Body>) -> (StatusCode, String) {
     let wait = Duration::from_secs(3);
     let (_, page) = get(router, at, false, wait).await;
-    let (_, seen) = page.split_once("data-seen=\"").unwrap();
-    let open = Request::get(at)
-        .header("datastar-request", "true")
-        .header("last-event-id", seen.split('"').next().unwrap())
-        .body(Body::empty())
-        .unwrap();
+    let open = follow(at, &page);
     let asked = async {
         // Once the page is being followed.
         tokio::time::sleep(Duration::from_secs(1)).await;
