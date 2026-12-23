@@ -146,7 +146,9 @@ Datastar expressions are constants. A value that differs per row goes in a
 
 An open page is sent the elements that differ by their `id`, so an element that
 comes, goes or changes on its own has one, named after what it shows
-(`job-<id>`, `wish-<id>`, `r<key>` for an album). An album's detail is a slot
+(`job-<id>`, `wish-<id>`, `r<key>` for an album). So does a line that changes
+above a long list, since what has no `id` is sent with everything in the element
+around it that has. An album's detail is a slot
 named after its path, `a<key>`, and what is read into it after the slot:
 `-art`, `-retag`, `-edit`, `-preview`. Forms carry an id where something outside
 them names them: `kit::Button::sends`, or an input's `form=`. The Library's list

@@ -1,0 +1,1 @@
+- **Search results keep their place while a search runs.** Folders that scored the same were put in a different order each time an answer came in, which moved them about on the page and had it sent the whole list again.

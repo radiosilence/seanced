@@ -98,6 +98,16 @@ pub(crate) fn listen(
     })
 }
 
+/// A search of `query` whose answers are those sent to `answers`.
+#[cfg(test)]
+pub(crate) fn hear_from(
+    query: &str,
+    wait: u64,
+    answers: tokio::sync::mpsc::Receiver<SearchResponse>,
+) {
+    hear(query, wait, move || async move { Ok(answers) });
+}
+
 /// What a search of `query` has heard, without sending another: `None` when
 /// those words were not searched for lately.
 pub(crate) fn heard(query: &str) -> Option<Heard> {

@@ -310,6 +310,67 @@ async fn page_load_cost() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What an open search page asks and is sent while twenty peers answer over eight seconds, and then as what they have is
+/// kept and the server says which of them are online.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "measures an open search page; run explicitly"]
+async fn search_cost() {
+    use slsk_engine::slsk_proto::peer::{FileEntry, SearchResponse};
+    const PEERS: usize = 20;
+    let (root, server, _peers, app) = busy(0).await;
+    let (answers, heard) = tokio::sync::mpsc::channel(PEERS);
+    crate::search::hear_from("album", super::page::search::LISTEN, heard);
+    let answering = tokio::spawn(async move {
+        for i in 0..PEERS {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            let file = |n| FileEntry {
+                name: RawStr::from(format!("music\\Artist {i}\\Album {i}\\{n:02} Track.flac")),
+                size: 30 << 20,
+                extension: "flac".into(),
+                attrs: Vec::new(),
+            };
+            let answer = SearchResponse {
+                username: format!("peer{i:02}"),
+                token: 1,
+                files: (1..=10).map(file).collect(),
+                slot_free: true,
+                avg_speed: 1 << 20,
+                queue_length: 0,
+                private_files: Vec::new(),
+            };
+            answers.send(answer).await.unwrap();
+        }
+        // Held open, so that the search listens for as long as it would.
+        answers
+    });
+    let tab = db::open_search_tab(&app.db, "album", true).await.unwrap();
+    let router = super::routes(UiState::new(app.clone()));
+    let mut page = Open::at(&router, &format!("/search?tab={tab}")).await;
+    asked(&app);
+    for (what, secs) in [("while peers answer", 9), ("as it is kept", 5)] {
+        let before = server.statuses();
+        let sent = page.sent(Duration::from_secs(secs)).await;
+        let mut of: std::collections::BTreeMap<String, usize> = Default::default();
+        for asked in asked(&app) {
+            let sql = asked.sql.split_whitespace().collect::<Vec<_>>().join(" ");
+            *of.entry(sql.chars().take(90).collect()).or_default() += 1;
+        }
+        eprintln!(
+            "{what}: {} statements, {} questions to the server, {} bytes in {} events",
+            of.values().sum::<usize>(),
+            server.statuses() - before,
+            sent.len(),
+            sent.matches("event:").count()
+        );
+        for (sql, times) in of {
+            eprintln!("  {times:3} {sql}");
+        }
+        eprintln!("  sent: {}", elements(&sent).join(" "));
+    }
+    let _ = answering.await;
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// The ids of the elements a page was sent, in order.
 fn elements(sent: &str) -> Vec<&str> {
     let patches = sent.lines().filter_map(|line| {
