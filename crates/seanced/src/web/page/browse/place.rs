@@ -48,7 +48,7 @@ pub(in crate::web) struct Place {
     pub(in crate::web) open: BTreeSet<Vec<u8>>,
     /// Words that narrow the open folder to what is named by all of them.
     pub(in crate::web) filter: String,
-    /// The most rows drawn of each folder of the tree.
+    /// The most rows drawn of the open folder.
     pub(in crate::web) shown: usize,
     /// The most drawn of what the filter finds.
     pub(in crate::web) found: usize,

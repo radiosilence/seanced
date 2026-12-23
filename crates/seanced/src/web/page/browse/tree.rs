@@ -8,9 +8,9 @@ use koan_kit_web as kit;
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::Directory;
 
-use super::Browse;
 use super::downloads::{DownloadFile, DownloadFiles, DownloadTree};
 use super::place::{Key, Place, under, within};
+use super::{Browse, ROWS};
 use crate::web::Draw;
 
 pub(in crate::web) struct Child {
@@ -106,16 +106,17 @@ pub(in crate::web) enum Node {
 }
 
 /// The rows of one folder in the tree: its folders, then its files. Folders
-/// expanded in the address are drawn with their own rows beneath them. Each
-/// has as many rows as the address says and says itself that it has more, so
-/// that expanding one takes no row, and no file that is ticked, off the page.
+/// expanded in the address are drawn with their own rows beneath them. The
+/// open folder has as many rows as the address says, and an expanded one the
+/// first [`ROWS`], with a link to open it for the rest: it takes no row off the
+/// page, and does not grow above what is being read.
 #[derive(Template)]
 #[template(path = "browse/nodes.html")]
 pub(in crate::web) struct Nodes {
     username: String,
     nodes: Vec<Node>,
-    /// The same with more rows, where there are more.
-    more: Option<Browse>,
+    /// The way to the rest, where there are more.
+    rest: Option<kit::Button<'static>>,
     /// They are the open folder's own, whose files can be ticked.
     top: bool,
     /// This client's own shares, which there is nothing to download from.
@@ -130,23 +131,22 @@ impl Nodes {
     pub(super) fn has_files(&self) -> bool {
         self.nodes.iter().any(|n| matches!(n, Node::File(_)))
     }
-    /// Followed as it comes near at the end of the page, and pressed above
-    /// other rows, or nobody would get past it.
-    fn show_more(&self) -> Option<kit::Button<'_>> {
-        let button = kit::Button::quiet("Show more").href(self.more.as_ref()?);
-        Some(if self.top {
-            button.more()
-        } else {
-            button.stay()
-        })
-    }
 }
 
 /// The rows of the folder at `at`.
 pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool) -> Nodes {
     let (children, here) = level(dirs, at);
     let files = here.map_or(&[][..], |d| &d.files);
-    let more = children.len() + files.len() > p.shown;
+    let count = children.len() + files.len();
+    let top = at == p.at.as_slice();
+    let rows = if top { p.shown } else { ROWS };
+    let rest = (count > rows).then(|| {
+        if top {
+            kit::Button::quiet("Show more").href(p.more()).more()
+        } else {
+            kit::Button::quiet(format!("Show all {count}")).href(p.go(at))
+        }
+    });
     let folders = children.into_iter().map(|c| {
         let inner = p.open.contains(&c.path);
         Node::Folder(Box::new(FolderRow {
@@ -171,9 +171,9 @@ pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool)
     });
     Nodes {
         username: p.username.clone(),
-        nodes: folders.chain(files).take(p.shown).collect(),
-        more: more.then(|| p.more()),
-        top: at == p.at.as_slice(),
+        nodes: folders.chain(files).take(rows).collect(),
+        rest,
+        top,
         mine,
     }
 }

@@ -5,4 +5,4 @@
       {#- The box joins the open folder's form by `form=`, so it is the box alone, named by the file. -#}
       <li class="min-w-0"><div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5 pl-[calc(1em+10px)]">{% if top && !mine %}{{ kit::Check::new(DownloadFiles::F, f.name).value(f.key.to_string()).bare().attr("form", "browse-files") }}<span class="min-w-0 flex-[1_1_60%] wrap-anywhere">{{ f.name }}</span>{% else %}<span class="min-w-0 flex-[1_1_50%] wrap-anywhere">{{ f.name }}</span>{% endif %}<span class="text-meta text-muted wrap-anywhere">{{ f.quality }} · {{ self.size(f.size) }}</span>{% if !mine %}{{ kit::Button::quiet("Download").class("flex-none").post(DownloadFile::at(username, f.key)) }}{% endif %}</div></li>
 {% endmatch %}{% endfor %}
-{% if let Some(button) = self.show_more() %}<li class="py-1.5">{{ button }}</li>{% endif %}
+{% if let Some(rest) = rest %}<li class="py-1.5">{{ rest }}</li>{% endif %}

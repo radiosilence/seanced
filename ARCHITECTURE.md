@@ -131,9 +131,9 @@ A list that can be thousands long is drawn as far as its address says, since a
 phone given thousands of rows at once hears no tap until it has laid them out: a
 peer's folder of 5,000 took a slowed one over four seconds. At the end of a page its
 "Show more" is a `more`, which is followed as it comes near. Above other things, as
-the albums of a run and a folder opened in place are, it is a `stay`, which is
-pressed, or nobody would get past it. In Browse the length counts for each folder by
-itself, so opening one in place takes no row, and no file that is ticked, off the page.
+the albums of a run are, it is a `stay`, which is pressed, or nobody would get past
+it. A folder opened in place in Browse has its first 200 rows and a link to open it:
+growing there would move what is being read beneath it.
 
 An open page holds about 2 MB once something on it has changed, more than half of
 it brotli's window over what it was sent; with gzip it would hold 1.1 MB. Few

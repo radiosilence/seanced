@@ -280,21 +280,28 @@ fn a_filter_grows_by_itself_and_gives_the_tree_back_as_long_as_it_was() {
 }
 
 #[test]
-fn a_folder_opened_in_place_takes_no_row_off_the_page() {
+fn a_folder_opened_in_place_has_its_first_rows_and_a_link_to_the_rest() {
     let dirs = [
-        dir("@@m\\A", 5),
+        dir("@@m\\A", 300),
         dir("@@m\\A\\in it", 1),
-        dir("@@m\\B", 1),
-        dir("@@m", 2),
+        dir("@@m\\B", ROWS),
+        dir("@@m", 300),
     ];
-    let drawn = |p: &Place| drawn(p, &dirs, [FOLDER, TICK, ".flac<", "Show more"]);
-    let mut p = place("@@m", &[]);
-    p.shown = 4;
-    assert_eq!(drawn(&p), [2, 2, 2, 0]);
-    // A's folder and three of its five files, and its own way to the rest.
-    let p = reread(&p.toggle(b"@@m\\A"));
-    assert_eq!((p.shown, drawn(&p)), (4, [3, 2, 5, 1]));
-    assert_eq!(reread(&p.go(b"@@m\\B")).shown, ROWS);
+    let drawn = |p: &Place| {
+        let what = [FOLDER, TICK, ".flac<", "Show more", "Show all 301"];
+        drawn(p, &dirs, what)
+    };
+    let p = place("@@m", &[]);
+    assert_eq!(drawn(&p), [2, 198, 198, 1, 0]);
+    // It takes no row off the page, nor grows with the folder it is in.
+    let mut p = reread(&p.toggle(b"@@m\\A"));
+    assert_eq!(drawn(&p), [3, 198, 198 + 199, 1, 1]);
+    p = reread(&p.more());
+    assert_eq!(drawn(&p), [3, 300, 300 + 199, 0, 1]);
+    // One that is drawn whole has no link.
+    p = reread(&p.toggle(b"@@m\\B"));
+    assert_eq!(drawn(&p), [3, 300, 300 + 199 + ROWS, 0, 1]);
+    assert_eq!(reread(&p.go(b"@@m\\A")).shown, ROWS);
 }
 
 #[test]
