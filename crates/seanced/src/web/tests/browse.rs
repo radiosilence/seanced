@@ -329,7 +329,8 @@ fn a_folder_expanded_in_place_leaves_every_other_row_as_it_was() {
     let dirs: Vec<Directory> = (0..300).map(|i| dir(&format!("@@m\\{i:05}"), 1)).collect();
     let rows = |p: &Place| -> Vec<String> {
         let html = Shares::tree(&whole(p), &dirs, None, false, false).draw();
-        let html = html.split_once("id=\"rest\"").unwrap().1.to_owned();
+        let html = html.split_once("id=\"rest\"").unwrap().1;
+        let html = html.split_once("id=\"browse-open\"").unwrap().0;
         let pieces = html.split("<ul class=\"[content").skip(1);
         pieces.map(str::to_owned).collect()
     };
