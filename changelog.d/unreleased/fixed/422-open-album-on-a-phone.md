@@ -1,1 +1,1 @@
-- **An open album fits a phone.** With its tags being edited it was wider than the screen, and what was past the edge could not be reached.
+- **An open album fits a phone.** With its tags being edited it was wider than the screen, and "Credit artists" was cut off at the edge.

@@ -44,7 +44,7 @@ impl<'a> Acts<'a> {
                 "on:keydown",
                 "evt.key == 'Enter' && (evt.preventDefault(), el.nextElementSibling.click())",
             );
-        kit::Combo::new(split, self.preview(Action::Credit))
+        kit::Combo::new(split, self.preview(Action::Credit)).class("max-w-full")
     }
 
     pub(super) fn convert(&self, question: &'a str) -> kit::Button<'a> {
