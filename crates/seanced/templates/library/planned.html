@@ -81,5 +81,5 @@
     {% if !reason.is_empty() %}<p class="text-meta text-muted wrap-anywhere">Spare: {{ reason }}. The copy kept is <span class="wrap-anywhere">{{ self.rel(keep) }}</span>.</p>{% endif %}
     {% endmatch %}
   {% endfilter %}
-  {% if let Some(n) = p.note %}<p class="my-0 {% if *slot == "lib" %}ml-[82px]{% else %}ml-[30px]{% endif %} basis-full text-meta {% if p.applicable %}text-warn{% else %}text-muted{% endif %}">{{ n }}</p>{% endif %}
+  {% if let Some(n) = p.note %}<p class="my-0 {% if self.slot == "lib" %}ml-[82px]{% else %}ml-[30px]{% endif %} basis-full text-meta {% if p.applicable %}text-warn{% else %}text-muted{% endif %}">{{ n }}</p>{% endif %}
 </li>

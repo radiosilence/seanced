@@ -87,7 +87,7 @@ pub(in crate::web) fn small(path: &str, changed: i64) -> kit::Artwork<'static> {
         .watched(false)
 }
 
-/// Named by the album's key, which its row has too: thousands of paths written once more would add a quarter to the list.
+/// Named by the album's key, which its row has too: thousands of paths written once more would add a fifth to the list.
 #[get("/library/cover/{album}")]
 pub(in crate::web) struct SmallCover {
     album: String,
@@ -117,7 +117,7 @@ pub(in crate::web) async fn small_cover(
     let picture = match s.small.kept(&album, stamp).await {
         Some(picture) => picture,
         None => {
-            // One scrolled past before its turn is not made: its request has been dropped.
+            // One whose page has been left before its turn is not made: its request was dropped.
             let _turn = s.small.0.making.acquire().await;
             let Ok(cover) = library.cover(&path).await else {
                 return StatusCode::NOT_FOUND.into_response();
