@@ -1,23 +1,46 @@
 {#- The rest of an address, for a form that says the one thing in it. -#}
 {% macro place(at) %}{{ kit::Input::hidden(Browse::USERNAME, at.username) }}{{ kit::Input::hidden(Browse::KEY, at.key.to_string()) }}{% for o in at.open %}{{ kit::Input::hidden(Browse::OPEN, o) }}{% endfor %}{% if at.shown > ROWS %}{{ kit::Input::hidden(Browse::SHOWN, at.shown.to_string()) }}{% endif %}{% endmacro %}
 <div id="browse">
-  {% match note %}{% when Some with (n) %}<p class="text-meta text-muted">{% if asking %}{{ kit::Spinner::new() }} {% endif %}{{ n }}</p>{% if !asking %}{{ kit::Button::quiet("Ask again").class("mt-2").post(Refresh::at(username)) }}{% endif %}{% when None %}
+  {% match note %}
+    {% when Some with (n) %}
+      <p class="text-meta text-muted">{% if asking %}{{ kit::Spinner::new() }} {% endif %}{{ n }}</p>
+      {% if !asking %}{{ kit::Button::quiet("Ask again").class("mt-2").post(Refresh::at(username)) }}{% endif %}
+    {% when None %}
       <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-        <strong class="min-w-0 flex-auto wrap-anywhere">{% if mine %}Your shares{% else %}<a href="{{ crate::web::profile_href(username) }}">{{ username }}</a>{% endif %}</strong>
+        <strong class="min-w-0 flex-auto wrap-anywhere">
+          {% if mine %}Your shares{% else %}<a href="{{ crate::web::profile_href(username) }}">{{ username }}</a>{% endif %}
+        </strong>
       </div>
       <div class="mt-2.5 flex flex-wrap items-center gap-2">
         {{ kit::Button::quiet("Refresh").post(Refresh::at(username)) }}
-        {% if !mine %}{{ kit::Button::quiet("Profile").href(crate::web::profile_href(username)) }}{{ kit::Button::quiet("Message").href(crate::web::message_href(username)) }}{{ crate::web::peer::ban_button(username, *banned) }}{% endif %}
+        {% if !mine %}
+          {{ kit::Button::quiet("Profile").href(crate::web::profile_href(username)) }}{{ kit::Button::quiet("Message").href(crate::web::message_href(username)) }}{{ crate::web::peer::ban_button(username, *banned) }}
+        {% endif %}
       </div>
-      <div class="text-meta text-muted wrap-anywhere">{{ folders }} folders{% match info %}{% when Some with (i) %} · {{ i.uploads }} uploads · queue {{ i.queue }} · {% if i.free %}{{ kit::Status::ok("free slot") }}{% else %}no free slot{% endif %}{% when None %}{% endmatch %}</div>
-      {% match info %}{% when Some with (i) %}{% if !i.description.is_empty() %}{% filter kit::wrap(kit::Disclosure::new("about").id("about")) %}<p class="whitespace-pre-wrap text-muted wrap-anywhere">{{ i.description }}</p>{% endfilter %}{% endif %}{% when None %}{% endmatch %}
+      <div class="text-meta text-muted wrap-anywhere">
+        {{ folders }} folders{% match info %}
+          {% when Some with (i) %} · {{ i.uploads }} uploads · queue {{ i.queue }} · {% if i.free %}{{ kit::Status::ok("free slot") }}
+            {% else %}no free slot
+            {% endif %}
+          {% when None %}
+        {% endmatch %}
+      </div>
+      {% match info %}
+        {% when Some with (i) %}
+          {% if !i.description.is_empty() %}
+            {% filter kit::wrap(kit::Disclosure::new("about").id("about")) %}<p class="whitespace-pre-wrap text-muted wrap-anywhere">{{ i.description }}</p>{% endfilter %}
+          {% endif %}
+        {% when None %}
+      {% endmatch %}
       <nav class="my-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
         {% if let Some(up) = up %}{{
             kit::Link::new("↑ Up", up)
                 .attr("title", "Up to the folder above")
                 .class("wrap-anywhere")
         }}{% endif %}
-        {% for c in crumbs %}{% if !loop.first %}<span class="text-meta text-muted">/</span>{% endif %}{{ kit::Link::new(c.name, c.to).current(loop.last).class("wrap-anywhere") }}{% endfor %}
+        {% for c in crumbs %}{% if !loop.first %}
+            <span class="text-meta text-muted">/</span>
+          {% endif %}{{ kit::Link::new(c.name, c.to).current(loop.last).class("wrap-anywhere") }}{% endfor %}
       </nav>
       <form{{ at.live_form() }} class="mt-2.5 flex flex-wrap items-center gap-2">
         {# Carried so that emptying the filter gives the tree back as it was. #}
@@ -36,18 +59,32 @@
       </form>
       {% if !mine && tree_files > 0 && at.filter.is_empty() %}
         <div class="mt-2.5 flex flex-wrap items-center gap-2">
-          <form{{ downloads::DownloadTree::at(username, at.key).form() }}>{{ kit::Button::primary("Download folder · {} files"|format(tree_files)).submit() }}</form>
+          <form{{ downloads::DownloadTree::at(username, at.key).form() }}>
+            {{ kit::Button::primary("Download folder · {} files"|format(tree_files)).submit() }}
+          </form>
           {% if has_files %}<form id="browse-files"{{ downloads::DownloadFiles::at(username).form() }}>
               {{ kit::Button::primary("Download ticked").submit() }}
           </form>{% endif %}
         </div>
       {% endif %}
       {% if let Some(rows) = rows %}
-        {% if !at.filter.is_empty() %}<p class="text-meta text-muted">{% if found == 0 %}Nothing here by that name.{% else if found > at.found %}The first {{ at.found }} of {{ found }}; more words narrow it.{% else %}{{ found }} found{% endif %}</p>{% endif %}
+        {% if !at.filter.is_empty() %}
+          <p class="text-meta text-muted">
+            {% if found == 0 %}
+              Nothing here by that name.
+            {% else if found > at.found %}
+              The first {{ at.found }} of {{ found }}; more words narrow it.
+            {% else %}
+              {{ found }} found
+            {% endif %}
+          </p>
+        {% endif %}
         {% if !rows.is_empty() %}{{ rows.draw() }}{% else if at.filter.is_empty() %}{{ kit::Empty::new("This folder is empty.") }}{% endif %}
       {% endif %}
       {#- What expands a folder and collapses it. They hold what else is expanded, for a row to be the same whatever that is. -#}
       <form id="browse-open"{{ Browse::at().form() }} data-visit="stay" hidden>{% call place(at) %}{% endcall %}</form>
-      {% for (key, to) in collapsed %}<form id="shut-{{ key }}"{{ Browse::at().form() }} data-visit="stay" hidden>{% call place(to) %}{% endcall %}</form>{% endfor %}
+      {% for (key, to) in collapsed %}<form id="shut-{{ key }}"{{ Browse::at().form() }} data-visit="stay" hidden>
+          {% call place(to) %}{% endcall %}
+      </form>{% endfor %}
   {% endmatch %}
 </div>

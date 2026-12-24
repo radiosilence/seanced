@@ -1,6 +1,10 @@
 <ul>{{ head }}</ul>
 <div{{ askamastar::rest(pieces::REST) }}>
-  {% for piece in pieces %}<ul class="[content-visibility:auto] [contain-intrinsic-block-size:auto_1600px] sm:[contain-intrinsic-block-size:auto_1250px]">{{ piece }}</ul>{% endfor %}
+  {% for piece in pieces %}
+    <ul
+      class="[content-visibility:auto] [contain-intrinsic-block-size:auto_1600px] sm:[contain-intrinsic-block-size:auto_1250px]"
+    >{{ piece }}</ul>
+  {% endfor %}
 </div>
 {% if let Some(rest) = rest %}<a class="mt-2 inline-flex min-h-11 items-center"{{ rest }} data-list="{{ list }}">All {{ total }}</a>{% endif %}
 {% if let Some(more) = more %}{{ kit::Button::quiet("Show more").href(more).stay().class("mt-2") }}{% endif %}

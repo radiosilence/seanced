@@ -3,17 +3,21 @@
   id="{{ slot }}-preview"
   class="panel empty:hidden{% if slot != "lib" %} mt-2{% endif %}"{% if slot == "lib" %}{{ kit::scrolls_into_view() }}{% endif %}
 >
-  <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5"><strong class="min-w-0 flex-auto wrap-anywhere">{{ action.name() }}: {{ shown }} album{{ shown|pluralize }}</strong>{{ kit::Status::neutral("preview") }}</div>
+  <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+    <strong class="min-w-0 flex-auto wrap-anywhere">{{ action.name() }}: {{ shown }} album{{ shown|pluralize }}</strong>
+    {{ kit::Status::neutral("preview") }}
+  </div>
   <p class="my-0.5 text-meta text-muted">{{ action.about() }} Nothing has changed yet.</p>
-  {% if selected > shown %}{{
-      kit::Notice::warn(
-          "Only the first {} of the {} selected are worked out here, and only those are applied. Apply these, then preview the rest."|format(
-              shown,
-              selected,
-          ),
-      )
-      .class("my-0.5")
-  }}{% endif %}
+  {% if selected > shown %}
+    {{
+        kit::Notice::warn(
+            "Only the first {} of the {} selected are worked out here, and only those are applied. Apply these, then preview the rest."|format(
+                shown,
+                selected,
+            ),
+        )
+        .class("my-0.5")
+    }}{% endif %}
   {#- Refuses to send none, and counts what is ticked beside its apply once that is drawn: none is while the rows stream
       in, or when nothing applies. -#}
   {%
