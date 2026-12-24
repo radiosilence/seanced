@@ -290,7 +290,7 @@ fn what_a_filter_finds_is_a_list_of_its_own_and_gives_the_tree_back_as_it_was() 
     let mut p = place("@@m", &[]);
     p.shown = 2 * ROWS;
     p.filter = "flac".into();
-    assert_eq!(drawn(&p, &dirs, what), [76, 1, 1]);
+    assert_eq!(drawn(&p, &dirs, what), [72, 1, 1]);
     assert_eq!(drawn(&whole(&p), &dirs, what), [700, 0, 1]);
     // The form that narrows it names the tree's length, and not its own.
     p.found = 3 * ROWS;
@@ -323,17 +323,30 @@ fn a_folder_expanded_in_place_has_its_first_rows_and_a_link_to_the_rest() {
     assert_eq!(drawn(&p), [3, 300, 300 + 199 + 200, 1, 1]);
 }
 
-/// What a page of the whole list asks again for is what differs from what it has.
+/// The pieces of the list at `p`. What an open page asks for is those that differ from what it has.
+fn pieces(p: &Place, dirs: &[Directory]) -> Vec<String> {
+    let html = Shares::tree(&whole(p), dirs, None, false, false).draw();
+    let html = html.split_once("id=\"rest\"").unwrap().1;
+    let html = html.split_once("id=\"browse-open\"").unwrap().0;
+    let pieces = html.split("<ul class=\"[content").skip(1);
+    pieces.map(str::to_owned).collect()
+}
+
+#[test]
+fn more_of_a_folder_leaves_the_rows_that_are_there_as_they_were() {
+    let dirs = [dir("@@m", ROWS + 300)];
+    let p = place("@@m", &[]);
+    let (was, is) = (pieces(&p, &dirs), pieces(&reread(&p.more()), &dirs));
+    assert!(is.len() > was.len());
+    // The last was not full, and has what follows the list beside it here.
+    let full = was.len() - 1;
+    assert!(was[..full] == is[..full]);
+}
+
 #[test]
 fn a_folder_expanded_in_place_leaves_every_other_row_as_it_was() {
     let dirs: Vec<Directory> = (0..300).map(|i| dir(&format!("@@m\\{i:05}"), 1)).collect();
-    let rows = |p: &Place| -> Vec<String> {
-        let html = Shares::tree(&whole(p), &dirs, None, false, false).draw();
-        let html = html.split_once("id=\"rest\"").unwrap().1;
-        let html = html.split_once("id=\"browse-open\"").unwrap().0;
-        let pieces = html.split("<ul class=\"[content").skip(1);
-        pieces.map(str::to_owned).collect()
-    };
+    let rows = |p: &Place| pieces(p, &dirs);
     let differ = |p: &Place, q: &Place| {
         let (was, is) = (rows(p), rows(q));
         assert_eq!(was.len(), is.len());
