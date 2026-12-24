@@ -222,7 +222,7 @@ async fn an_album_opened_far_down_the_library_changes_one_piece_of_it() {
     assert!(head_one.contains(&format!("<form id=\"{slot}-shut\"")));
 
     // One that is gone is so from its piece, and the rest of them stay in theirs.
-    std::fs::remove_dir_all(album(60)).unwrap();
+    std::fs::remove_dir_all(album(120)).unwrap();
     library.rescan().await.unwrap();
     let fewer = loop {
         let (_, fewer, _) = read("/library").await;

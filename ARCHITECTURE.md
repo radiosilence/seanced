@@ -131,19 +131,21 @@ A phone given thousands of rows at once hears no tap until it has laid them out:
 peer's folder of 5,000 took a slowed one over four seconds. So a long list is drawn
 in one of two ways.
 
-One that has an end is whole on its page: the Library's, and a folder in Browse or
-what a filter finds in it. The page opens on the head of it, and the rest follows by
-itself in pieces, put in between frames (`web::pieces`, askamastar's `rest`). The
-browser passes over the pieces out of sight, and goes by the height that the
-template gives them until it has drawn them. The link to all of the list has a
-version, made of all that is drawn in it, by which an open page asks again and is
-sent the pieces that differ. For few to differ, a row of the
-Library stays in its piece while others come and go, which also keeps what is ticked
-in it (`pieces::cut`), and it does not say what else is open: an album or a folder is opened by a button of a form outside the list, which
-holds the rest of the address. The link also names the list (`data-list`), by its
-address without what is open, for it to stay where it is as something opens. A peer's
-folder has as many rows as the peer says, so from 5,000 on Browse has a "Show more",
-and its pieces are counted from the start for those that are there to stay.
+One that has an end is whole on its page: the Library's, and a folder in Browse
+or what a filter finds in it. The page opens on the head of it, and the rest
+follows by itself in pieces, put in between frames (`web::pieces`, askamastar's
+`rest`). The browser passes over the pieces out of sight, and goes by the height
+that the template gives them until it has drawn them. The link to all of the
+list has a version, made of all that is drawn in it, by which an open page asks
+again and is sent the pieces that differ. For few to differ, a row of the
+Library stays in its piece while others come and go, which also keeps what is
+ticked in it (`pieces::cut`), and it does not say what else is open: an album or
+a folder is opened by a button of a form outside the list, which holds the rest
+of the address. The link also names the list (`data-list`), by its address
+without what is open, for it to stay where it is as something opens. A peer's
+folder has as many rows as the peer says, so from 5,000 on Browse has a "Show
+more", and its pieces are counted from the start for those that are there to
+stay.
 
 One without an end, or whose rows each cost a query, grows: the history of downloads
 and of uploads, and what a search finds. Its "Show more" is a `more`, which is
