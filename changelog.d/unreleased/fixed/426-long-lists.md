@@ -1,0 +1,1 @@
+- **A long list fills in sooner.** All of a library of 7,000 albums is there in about two seconds in Chrome, where it took about six, and a long folder in Browse is quicker in the same way. Opening an album or a folder in a list now needs scripts.

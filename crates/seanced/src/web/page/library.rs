@@ -32,6 +32,7 @@ pub(in crate::web) mod plan;
 pub(in crate::web) mod releases;
 pub(in crate::web) mod run;
 pub(in crate::web) mod shelf;
+pub(in crate::web) mod small;
 
 use acts::Acts;
 use album::{Opened, opened};
@@ -42,6 +43,7 @@ use plan::edit::BatchForm;
 use run::RunPanel;
 pub(in crate::web) use run::{Runs, resume};
 use shelf::{Listed, Row, Shelf};
+use small::small;
 
 /// What a re-file would change, from the album's directory and the one the
 /// rules give it. The first three only correct how the folder is written;
@@ -280,12 +282,11 @@ impl LibraryView {
     fn list(&self) -> Library {
         self.at.album(Vec::new()).ran(SHOWN).whole(false)
     }
-    /// Opens the album on `r` in its row, or closes it.
+    /// Opens the album on `r` in its row, or closes it. It is no submit until it is pressed, which the frame sees to.
     fn toggle(&self, r: &Row) -> kit::Button<'static> {
         let path = &r.album.path;
         let is_open = self.open.contains_key(path);
         let title = kit::Button::link(self.title(r))
-            .submit()
             .attr("aria-expanded", is_open.to_string())
             .class("min-w-0 text-left text-body font-semibold normal-case wrap-anywhere")
             .class("text-brand no-underline")
@@ -297,6 +298,9 @@ impl LibraryView {
                 .attr("form", "lib-open")
                 .named(Library::ALBUM, path.clone())
         }
+    }
+    fn cover(&self, r: &Row) -> kit::Artwork<'static> {
+        small(&r.album.path, r.art)
     }
     fn row_id(&self, r: &Row) -> String {
         format!("r{}", key(&r.album.path))

@@ -60,6 +60,7 @@
       <ul>
         {% for j in settled.jobs %}
           <li id="done-{{ j.id }}" class="flex min-w-0 items-center gap-2.5 py-2">
+            {{ j.cover.clone().class("size-10 flex-none") }}
             {% if let Some(href) = j.href %}<a class="min-w-0 truncate" href="{{ href }}">{{ j.title }}</a>{% else %}<span class="min-w-0 truncate{% if j.cancelled %} text-muted line-through{% endif %}">{{ j.title }}</span>{% endif %}
             {% if j.cancelled %}<span class="min-w-0 flex-1 truncate text-meta text-muted">cancelled</span>{% endif %}
             <a class="flex-none text-meta text-muted" href="{{ job::Job::at(j.id) }}">history</a>

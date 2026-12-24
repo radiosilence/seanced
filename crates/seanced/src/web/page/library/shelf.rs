@@ -67,6 +67,8 @@ fn marks(o: &Overview, root: &str) -> HashMap<String, Marks> {
 pub(in crate::web) struct Row {
     pub(super) album: LibraryAlbum,
     pub(super) marks: Option<Marks>,
+    /// When its art last changed.
+    pub(super) art: i64,
     /// The album's other copies, in a list of those.
     pub(super) others: Vec<String>,
     /// The first of its copies.
@@ -182,13 +184,28 @@ pub(super) struct Art {
 /// What the folder at `path` holds, as one number that differs once a file in
 /// it is added, removed or written.
 pub(in crate::web) async fn folder(path: &str) -> u64 {
+    stamp(path, true).await
+}
+
+/// The same of the files directly in it. Other albums may be beneath it, and
+/// beneath the root all of them are.
+pub(in crate::web) async fn files(path: &str) -> u64 {
+    stamp(path, false).await
+}
+
+async fn stamp(path: &str, deep: bool) -> u64 {
     fn read(
         dir: &std::path::Path,
+        deep: bool,
         found: &mut Vec<(std::path::PathBuf, u64, Option<std::time::SystemTime>)>,
     ) {
         for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             match entry.metadata() {
-                Ok(m) if m.is_dir() => read(&entry.path(), found),
+                Ok(m) if m.is_dir() => {
+                    if deep {
+                        read(&entry.path(), deep, found);
+                    }
+                }
                 Ok(m) => found.push((entry.path(), m.len(), m.modified().ok())),
                 Err(_) => {}
             }
@@ -197,7 +214,7 @@ pub(in crate::web) async fn folder(path: &str) -> u64 {
     let path = std::path::PathBuf::from(path);
     let mut found = Vec::new();
     let found = tokio::task::spawn_blocking(move || {
-        read(&path, &mut found);
+        read(&path, deep, &mut found);
         found.sort();
         found
     });
@@ -333,6 +350,7 @@ async fn listing(s: &UiState, filter: &Filter) -> anyhow::Result<Vec<Row>> {
     let marks = marks(&overview, &library.root_text());
     let row = |album: LibraryAlbum| Row {
         marks: marks.get(&album.path).cloned(),
+        art: library.art_changed(&album),
         album,
         others: Vec::new(),
         leads: false,
@@ -418,6 +436,7 @@ pub(super) async fn rows(s: &UiState, terms: &[String]) -> anyhow::Result<Vec<Ro
         .into_iter()
         .map(|album| Row {
             marks: marks.get(&album.path).cloned(),
+            art: library.art_changed(&album),
             album,
             others: Vec::new(),
             leads: false,

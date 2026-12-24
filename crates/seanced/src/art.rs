@@ -152,6 +152,18 @@ pub fn cover_files(root: &Path, dir: &Path) -> Vec<PathBuf> {
     found.into_iter().map(|(_, p)| p).collect()
 }
 
+/// The cover image at `path`, unless it is over [`MAX_BYTES`]: what is filed
+/// beside the music is whatever a peer named so.
+pub fn read_cover(path: &Path) -> anyhow::Result<Vec<u8>> {
+    let size = std::fs::metadata(path)?.len();
+    anyhow::ensure!(
+        size <= MAX_BYTES as u64,
+        "{} is {size} bytes, more than the {MAX_BYTES} an image may be",
+        path.display()
+    );
+    Ok(std::fs::read(path)?)
+}
+
 /// An image's type, from its first bytes.
 pub fn mime_of(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -249,13 +261,26 @@ pub fn prepare(bytes: &[u8], cfg: &sift::Config) -> anyhow::Result<Image> {
 /// and it travels whole in every answer to a peer asking about this user.
 const AVATAR_SIDE: u32 = 512;
 
-/// `bytes` as a profile picture: a JPEG or PNG, scaled down to fit
-/// [`AVATAR_SIDE`] and kept as a JPEG.
+/// `bytes` as a profile picture.
 pub fn avatar(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
-    let img = image::load_from_memory(bytes)
+    shrunk(bytes, AVATAR_SIDE)
+}
+
+/// The most memory an image being shrunk may take unpacked: that of 50
+/// megapixels. The covers in the library are whatever a peer put there.
+const MAX_UNPACKED: u64 = 150_000_000;
+
+/// `bytes`, a JPEG or PNG, scaled down to fit `side` and made a JPEG.
+pub fn shrunk(bytes: &[u8], side: u32) -> anyhow::Result<Vec<u8>> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(MAX_UNPACKED);
+    reader.limits(limits);
+    let img = reader
+        .decode()
         .map_err(|_| anyhow::anyhow!("not a JPEG or PNG image that can be read"))?;
-    let img = if img.width() > AVATAR_SIDE || img.height() > AVATAR_SIDE {
-        img.thumbnail(AVATAR_SIDE, AVATAR_SIDE)
+    let img = if img.width() > side || img.height() > side {
+        img.thumbnail(side, side)
     } else {
         img
     };

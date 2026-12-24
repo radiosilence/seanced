@@ -1,0 +1,1 @@
+- **A page left open no longer breaks signing in.** A picture asked for after the session had ended began the sign-in again, and one under way in another tab could then fail with “state mismatch”.

@@ -56,6 +56,8 @@ pub struct UiState {
     library: page::library::Runs,
     /// What pages show of the library.
     shelf: page::library::shelf::Shelf,
+    /// The small covers its lists show.
+    small: page::library::small::Small,
     /// Album art previewed and not yet applied.
     art: page::library::art::ArtStash,
     /// This account's own share listing, read from the index.
@@ -69,12 +71,21 @@ pub struct UiState {
 pub fn router(app: Arc<App>) -> Router {
     let state = UiState::new(app);
     page::library::resume(&state);
+    tokio::spawn({
+        let state = state.clone();
+        async move {
+            if let Err(e) = state.small.tidy(&state.app.library).await {
+                tracing::warn!(error = %e, "could not tidy the small covers");
+            }
+        }
+    });
     routes(state)
 }
 
 impl UiState {
     fn new(app: Arc<App>) -> Self {
         Self {
+            small: page::library::small::Small::at(app.cfg.state_dir.join("covers")),
             config: app.cfg.clone(),
             sessions: Sessions::new(app.db.clone()),
             app,
@@ -141,6 +152,7 @@ fn routes(state: UiState) -> Router {
         .handle(library::releases::find_releases)
         .handle(library::art::art_form)
         .handle(library::art::cover)
+        .handle(library::small::small_cover)
         .handle(library::art::pending_art)
         .handle(library::dismiss)
         .handle(library::plan::edit::edit_form)

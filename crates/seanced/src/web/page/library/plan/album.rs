@@ -8,6 +8,7 @@ use koan_kit_web as kit;
 
 use super::super::run::start::Apply;
 use super::super::shelf::{Dup, Row};
+use super::super::small::small;
 use super::super::{key, rel};
 use super::{Action, ArtChoice, title_of};
 use crate::art::{ArtRemoved, ArtSet, Image};
@@ -30,6 +31,7 @@ pub(super) struct Ask {
 pub(super) struct Planned {
     key: String,
     path: String,
+    cover: kit::Artwork<'static>,
     pub(super) title: String,
     /// Whether applying would do anything to it at all.
     pub(super) applicable: bool,
@@ -172,9 +174,19 @@ pub(super) struct PlannedView<'a> {
 }
 
 impl PlannedView<'_> {
-    /// A row with nothing to apply has no box, so its summary is indented to line up with those that do.
+    /// The album's cover, but in its own row, which has it already. A row with nothing to apply has no box, so what comes
+    /// first in it is indented to line up with those that do.
+    fn cover(&self) -> Option<kit::Artwork<'static>> {
+        let cover = self.p.cover.clone().class("size-10 flex-none");
+        let cover = if self.p.applicable {
+            cover
+        } else {
+            cover.class("ml-6")
+        };
+        (self.slot == "lib").then_some(cover)
+    }
     fn place(&self) -> &'static str {
-        if self.p.applicable {
+        if self.p.applicable || self.slot == "lib" {
             "min-w-0 flex-1"
         } else {
             "min-w-0 flex-1 pl-6"
@@ -241,6 +253,7 @@ pub(super) async fn plan_one(
     let path = row.album.path.clone();
     let mut p = Planned {
         key: key(&path),
+        cover: small(&path, row.art),
         title: title_of(&row.album),
         path: path.clone(),
         applicable: false,

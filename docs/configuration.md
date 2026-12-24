@@ -12,7 +12,7 @@ malformed value fails startup rather than the request that first needs it.
 | `SHARE_DIRS` | the library | Comma-separated. |
 | `STAGING_DIR` | `/data/incomplete` | Downloads in progress, one directory per job. |
 | `COMPLETE_DIR` | `/data/complete` | Finished downloads waiting for import, or for a person when the tagger could not place them. In the same mount as the library, where an import is a rename. |
-| `STATE_DIR` | `/data` | `slsk.db` (jobs, sealed credentials, bans, messages), the library index and the importer's cache. On a local disk: SQLite over a network filesystem loses its locking. |
+| `STATE_DIR` | `/data` | `slsk.db` (jobs, sealed credentials, bans, messages), the library index, the importer's cache and the small covers its lists of albums show (`covers`). On a local disk: SQLite over a network filesystem loses its locking. |
 | `LISTEN_PORT` | `2234` | The peer port. Must be reachable for peers behind NAT to connect. |
 | `UPLOAD_SLOTS`, `UPLOAD_LIMIT`, `DOWNLOAD_LIMIT` | `500`, `0`, `0` | Uploads at once, then limits in bytes per second (0 is unlimited). Each running upload holds a socket and a 256 KiB buffer; past what saturates the uplink, more slots split it more ways rather than send more. |
 | `OPTIONAL_EXTENSIONS` | `nfo,txt,sfv,md5,ffp,st5,m3u,m3u8,pls,log,accurip,url,ini,db,jpg,jpeg,png,gif,bmp,pdf` | Comma-separated. Files a download asks for first but does not wait on: once the music has arrived, any still queued or failed are dropped. Sharers often list an `.nfo` they never send, which would otherwise hold the album forever. Cue sheets are left out, since an album ripped to one file needs its cue. |
