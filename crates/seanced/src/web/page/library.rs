@@ -10,7 +10,6 @@
 
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher as _};
-use std::slice::Chunks;
 use std::sync::Arc;
 
 use askama_datastar::Html;
@@ -265,11 +264,12 @@ impl LibraryView {
         }
     }
     fn head<'a>(&self, list: &'a Listed) -> &'a [Row] {
-        &list.rows[..pieces::head(list.rows.len())]
+        list.pieces().next().unwrap_or_default()
     }
     /// What is after the head, where all of the list is drawn.
-    fn pieces<'a>(&self, list: &'a Listed) -> Chunks<'a, Row> {
-        pieces::rest(if self.at.whole { &list.rows } else { &[] })
+    fn pieces<'a>(&self, list: &'a Listed) -> impl Iterator<Item = &'a [Row]> {
+        let drawn = if self.at.whole { usize::MAX } else { 0 };
+        list.pieces().skip(1).take(drawn)
     }
     /// The link to all of the list, where that is longer than what is drawn.
     fn rest(&self, list: &Listed) -> Option<Html> {

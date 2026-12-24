@@ -118,6 +118,13 @@ fn routes(state: UiState) -> Router {
     let art_preview = Router::new()
         .handle(library::art::art_preview)
         .layer(DefaultBodyLimit::max(crate::art::MAX_BYTES + (1 << 20)));
+    // These take the path of each album ticked, of all in the library at most.
+    let ticked = Router::new()
+        .handle(library::plan::edit::batch_form)
+        .handle(library::plan::preview)
+        .handle(library::run::start::apply)
+        .handle(library::run::start::convert)
+        .layer(DefaultBodyLimit::max(32 << 20));
     let actions = Router::new()
         .handle(layout::account)
         .handle(layout::reconnect)
@@ -137,11 +144,7 @@ fn routes(state: UiState) -> Router {
         .handle(library::art::pending_art)
         .handle(library::dismiss)
         .handle(library::plan::edit::edit_form)
-        .handle(library::plan::edit::batch_form)
-        .handle(library::plan::preview)
-        .handle(library::run::start::apply)
         .handle(library::run::start::keep)
-        .handle(library::run::start::convert)
         .handle(library::run::start::doubles)
         .handle(library::run::start::clear)
         .handle(browse::downloads::download_files)
@@ -178,6 +181,7 @@ fn routes(state: UiState) -> Router {
         .merge(actions)
         .merge(save)
         .merge(art_preview)
+        .merge(ticked)
         .layer(axum::middleware::map_response(unstored))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),

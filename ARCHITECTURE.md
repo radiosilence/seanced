@@ -137,9 +137,9 @@ itself in pieces, put in between frames (`web::pieces`, askamastar's `rest`). Th
 browser passes over the pieces out of sight, and goes by the height that the
 template gives them until it has drawn them. The link to all of the list has a
 version, made of all that is drawn in it, by which an open page asks again and is
-sent the pieces that differ. For few to differ, the Library's are counted from the
-end of the list, since an import comes at its head, and a row does not say what else
-is open: an album or a folder is opened by a button of a form outside the list, which
+sent the pieces that differ. For few to differ, a row of the
+Library stays in its piece while others come and go, which also keeps what is ticked
+in it (`pieces::cut`), and it does not say what else is open: an album or a folder is opened by a button of a form outside the list, which
 holds the rest of the address. The link also names the list (`data-list`), by its
 address without what is open, for it to stay where it is as something opens. A peer's
 folder has as many rows as the peer says, so from 5,000 on Browse has a "Show more",

@@ -220,6 +220,32 @@ async fn an_album_opened_far_down_the_library_changes_one_piece_of_it() {
     assert_eq!(rows(&head_one), 78);
     assert!(head_one.contains(&format!("<form id=\"{slot}-one\">")));
     assert!(head_one.contains(&format!("<form id=\"{slot}-shut\"")));
+
+    // One that is gone is so from its piece, and the rest of them stay in theirs.
+    std::fs::remove_dir_all(album(60)).unwrap();
+    library.rescan().await.unwrap();
+    let fewer = loop {
+        let (_, fewer, _) = read("/library").await;
+        if rows(&fewer) == 149 {
+            break fewer;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(differ(&whole, &fewer), 1);
+}
+
+/// The path of each album in a large library is more than a form may hold elsewhere.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_album_can_be_ticked_at_once() {
+    let service = Service::start().await;
+    let router = service.router();
+    let path = "x".repeat(400);
+    let ticked = vec![("path", path.as_str()); 10_000];
+    for at in ["edit", "preview/refile", "apply/refile", "convert"] {
+        let asked = form(&format!("/library/{at}"), &ticked, "same-origin");
+        let (status, _) = send(&router, asked, Duration::from_secs(5)).await;
+        assert_ne!(status, StatusCode::PAYLOAD_TOO_LARGE, "{at}");
+    }
 }
 
 fn album_field(path: &str) -> String {
