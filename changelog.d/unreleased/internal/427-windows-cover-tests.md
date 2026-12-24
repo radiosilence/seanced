@@ -1,0 +1,1 @@
+- **The tests of the covers pass on Windows.** They named an album by a path that Windows spells otherwise.
