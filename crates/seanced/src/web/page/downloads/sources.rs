@@ -182,10 +182,8 @@ mod tests {
         );
         let found: Vec<_> = view.others.iter().map(|o| o.found).collect();
         assert_eq!(found, [None, Some((2, 15))]);
-        assert!(
-            askama::Template::render(&view)
-                .unwrap()
-                .contains("2 files · 15 B")
-        );
+        let html = askama::Template::render(&view).unwrap();
+        let words: Vec<_> = html.split_whitespace().collect();
+        assert!(words.join(" ").contains("2 files · 15 B"), "{html}");
     }
 }
