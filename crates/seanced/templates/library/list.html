@@ -44,7 +44,7 @@
         {#- What opens and closes an album. They hold what else is open, for a row to be the same whatever that is. -#}
         <form id="lib-open"{{ Library::at().form() }} data-visit="stay" hidden>{% call with(at.album) %}{% endcall %}</form>
         {% for (path, o) in open %}
-          <form id="{{ slot_of(path) }}-shut"{{ Library::at().form() }} data-visit="stay" hidden>{% call with(self.others_open(path)) %}{% endcall %}</form>
+          <form id="{{ self.shut(path) }}"{{ Library::at().form() }} data-visit="stay" hidden>{% call with(self.others_open(path)) %}{% endcall %}</form>
           {{ o.forms }}
         {% endfor %}
       {% endif %}

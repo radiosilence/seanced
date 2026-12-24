@@ -43,7 +43,7 @@
         </div>
       {% endif %}
       {% if let Some(rows) = rows %}
-        {% if !at.filter.is_empty() %}<p class="text-meta text-muted">{% if *found == 0 %}Nothing here by that name.{% else if *found > at.found %}The first {{ at.found }} of {{ found }}; more words narrow it.{% else %}{{ found }} found{% endif %}</p>{% endif %}
+        {% if !at.filter.is_empty() %}<p class="text-meta text-muted">{% if found == 0 %}Nothing here by that name.{% else if found > at.found %}The first {{ at.found }} of {{ found }}; more words narrow it.{% else %}{{ found }} found{% endif %}</p>{% endif %}
         {% if !rows.is_empty() %}{{ rows }}{% else if at.filter.is_empty() %}{{ kit::Empty::new("This folder is empty.") }}{% endif %}
       {% endif %}
       {#- What expands a folder and collapses it. They hold what else is expanded, for a row to be the same whatever that is. -#}

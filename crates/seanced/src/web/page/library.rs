@@ -286,7 +286,7 @@ impl LibraryView {
             .class("min-w-0 text-left font-semibold wrap-anywhere text-brand no-underline")
             .class("hover:text-brand hover:underline active:text-brand active:opacity-60");
         if is_open {
-            title.attr("form", format!("{}-shut", slot_of(path)))
+            title.attr("form", self.shut(path))
         } else {
             title
                 .attr("form", "lib-open")
@@ -295,6 +295,10 @@ impl LibraryView {
     }
     fn row_id(&self, r: &Row) -> String {
         format!("r{}", key(&r.album.path))
+    }
+    /// The form that closes the album at `path`.
+    fn shut(&self, path: &str) -> String {
+        format!("{}-shut", slot_of(path))
     }
     /// The albums open but for the one at `path`.
     fn others_open<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a String> {
