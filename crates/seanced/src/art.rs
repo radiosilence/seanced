@@ -152,6 +152,18 @@ pub fn cover_files(root: &Path, dir: &Path) -> Vec<PathBuf> {
     found.into_iter().map(|(_, p)| p).collect()
 }
 
+/// The cover image at `path`, unless it is over [`MAX_BYTES`]: what is filed
+/// beside the music is whatever a peer named so.
+pub fn read_cover(path: &Path) -> anyhow::Result<Vec<u8>> {
+    let size = std::fs::metadata(path)?.len();
+    anyhow::ensure!(
+        size <= MAX_BYTES as u64,
+        "{} is {size} bytes, more than the {MAX_BYTES} an image may be",
+        path.display()
+    );
+    Ok(std::fs::read(path)?)
+}
+
 /// An image's type, from its first bytes.
 pub fn mime_of(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {

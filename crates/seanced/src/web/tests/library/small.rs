@@ -124,17 +124,22 @@ async fn a_cover_that_cannot_be_told_is_asked_for_again() {
     let service = Service::start().await;
     let library = &service.app.library;
     let router = service.router();
-    let (broken, odd) = (
-        library.root().join("Burial/Untrue"),
-        library.root().join("Burial/Kindred"),
-    );
-    let (unread, undecoded) = (album(&broken), album(&odd));
+    let [broken, odd, vast] =
+        ["Untrue", "Kindred", "Tunes"].map(|name| library.root().join("Burial").join(name));
+    let (unread, undecoded, unbounded) = (album(&broken), album(&odd), album(&vast));
     std::fs::write(odd.join("cover.jpg"), "not a picture").unwrap();
     library.rescan().await.unwrap();
+    let large = std::fs::File::create(vast.join("cover.jpg")).unwrap();
+    large.set_len(crate::art::MAX_BYTES as u64 + 1).unwrap();
+    let refused = library.cover(&unbounded).await.unwrap_err().to_string();
+    assert!(
+        refused.contains("more than"),
+        "it is not read at all: {refused}"
+    );
     // It goes bad under the index, as on a disk that fails.
     std::fs::write(broken.join("01 Track.wav"), "not music").unwrap();
 
-    for path in [&unread, &undecoded, "/moved"] {
+    for path in [&unread, &undecoded, &unbounded, "/moved"] {
         let at = format!("/library/cover/{}", key(path));
         let (status, about, clear) = ask(&router, &at, "").await;
         assert_eq!(

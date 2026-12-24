@@ -1753,11 +1753,11 @@ impl Library {
             cover_files: art::cover_files(&self.cfg.directory, Path::new(dir))
                 .iter()
                 .map(|p| {
-                    let bytes = std::fs::read(p).unwrap_or_default();
+                    let bytes = art::read_cover(p).unwrap_or_default();
                     let size = art::dimensions(&bytes);
                     CoverFile {
                         name: file_name(p),
-                        bytes: bytes.len() as u64,
+                        bytes: std::fs::metadata(p).map_or(0, |m| m.len()),
                         width: size.map(|(w, _)| w),
                         height: size.map(|(_, h)| h),
                     }
@@ -1774,7 +1774,7 @@ impl Library {
         let root = &self.cfg.directory;
         tokio::task::block_in_place(|| {
             if let Some(p) = art::cover_files(root, &album.dir).into_iter().next() {
-                return Ok(Some((std::fs::read(&p)?, p)));
+                return Ok(Some((art::read_cover(&p)?, p)));
             }
             let mut files: Vec<&Path> =
                 album.items.iter().map(|i| i.track.path.as_path()).collect();
