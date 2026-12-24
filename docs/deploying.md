@@ -72,9 +72,9 @@ import), are outside what is tested.
 Everything that must survive a restart is in `STATE_DIR/slsk.db`, a SQLite
 file, beside the library index (`library.db`), the importer's cache and
 `covers`, a small copy of each album's cover that has been shown in a list,
-around 10 kB each, made again if it is deleted. Keep
-the directory on a local disk: SQLite over a network filesystem loses its
-locking. One process holds one Soulseek login and is the only writer, so a
+around 10 kB each, made again if it is deleted (`covered.json` has when covers
+were last set). Keep the directory on a local disk: SQLite over a network
+filesystem loses its locking. One process holds one Soulseek login and is the only writer, so a
 database server would add a process, a password and a network hop without
 taking any load off. The file is opened once: reads go through a pool of
 read-only connections, which WAL lets run beside a write, and every write

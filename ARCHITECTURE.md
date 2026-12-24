@@ -143,11 +143,11 @@ ticked in it (`pieces::cut`), and it does not say what else is open: an album or
 a folder is opened by a button of a form outside the list, which holds the rest
 of the address. That button is a plain one until it is pressed, when the frame
 makes it a submit: Chromium goes through a form's fields for each submit put in
-the page, which for thousands of rows is most of the time they take. The link also names the list (`data-list`), by its address
-without what is open, for it to stay where it is as something opens. A peer's
-folder has as many rows as the peer says, so from 5,000 on Browse has a "Show
-more", and its pieces are counted from the start for those that are there to
-stay.
+the page, which for thousands of rows is most of the time they take. The link
+also names the list (`data-list`), by its address without what is open, for it
+to stay where it is as something opens. A peer's folder has as many rows as the
+peer says, so from 5,000 on Browse has a "Show more", and its pieces are counted
+from the start for those that are there to stay.
 
 An album in a list has its cover beside it (`library::small`), which costs the list
 nothing to draw: the row has only an address, by the album's key, and the browser
