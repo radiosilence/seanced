@@ -239,9 +239,10 @@ impl Long {
     ) -> Self {
         let total = count.min(most);
         let whole = p.address().whole(true);
+        let (head, rest) = rows.split_at(rows.len().min(pieces::HEAD));
         Self {
-            head: draw(&rows[..pieces::head(rows.len())]),
-            pieces: pieces::rest(rows).map(draw).collect(),
+            head: draw(head),
+            pieces: rest.chunks(pieces::PIECE).map(draw).collect(),
             total,
             list: whole.whole(false).open(Vec::new()).shown(ROWS).found(ROWS),
             rest: (rows.len() < total).then(|| whole.rest(pieces::REST, version)),
@@ -257,7 +258,11 @@ impl Long {
 /// How many of `count` rows are drawn, where the address asks for `most`.
 fn drawn(p: &Place, count: usize, most: usize) -> usize {
     let total = count.min(most);
-    if p.whole { total } else { pieces::head(total) }
+    if p.whole {
+        total
+    } else {
+        total.min(pieces::HEAD)
+    }
 }
 
 /// The rows of the open folder, and whether files of its own are among them.

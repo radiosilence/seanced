@@ -5,16 +5,16 @@
 use std::slice::Chunks;
 
 /// Rows in a piece.
-const PIECE: usize = 24;
+pub(in crate::web) const PIECE: usize = 24;
 
 /// The fewest rows a page opens on: more than a large window shows.
-const HEAD: usize = 3 * PIECE;
+pub(in crate::web) const HEAD: usize = 3 * PIECE;
 
 /// The `id` of what the rest is put in, for the template.
 pub(in crate::web) const REST: &str = "rest";
 
-/// How many of `total` rows the page opens on. The pieces are counted from the end of the list, so that a row more at
-/// its head, as an import is, leaves them as they are.
+/// How many of `total` rows the page opens on, for a list that new rows come to the head of. Its pieces are counted from
+/// its end, so that one row more leaves them as they are.
 pub(in crate::web) fn head(total: usize) -> usize {
     match total.checked_sub(HEAD) {
         Some(past) => HEAD + past % PIECE,
@@ -22,7 +22,7 @@ pub(in crate::web) fn head(total: usize) -> usize {
     }
 }
 
-/// What of `rows` is not in the head.
+/// What of `rows` is not in that [`head`].
 pub(in crate::web) fn rest<T>(rows: &[T]) -> Chunks<'_, T> {
     rows[head(rows.len())..].chunks(PIECE)
 }
