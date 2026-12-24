@@ -212,6 +212,8 @@ async fn an_album_opened_far_down_the_library_changes_one_piece_of_it() {
         was.iter().zip(&is).filter(|(was, is)| was != is).count()
     };
     assert_ne!(version, version_one);
+    let list = |html: &str| quoted(html, "data-list=\"");
+    assert_eq!(list(&head), list(&head_one));
     assert_eq!(differ(&whole, &whole_one), 1);
     assert_eq!(differ(&whole_one, &whole_two), 1, "whatever else is open");
     // What it sends is outside the list, and so on the page before its row is.

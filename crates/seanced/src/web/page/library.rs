@@ -276,6 +276,10 @@ impl LibraryView {
         let is_part = !self.at.whole && self.head(list).len() < list.rows.len();
         is_part.then(|| self.at.whole(true).rest(pieces::REST, self.version))
     }
+    /// What the list is narrowed by, whatever is open in it.
+    fn list(&self) -> Library {
+        self.at.album(Vec::new()).ran(SHOWN).whole(false)
+    }
     /// Opens the album on `r` in its row, or closes it.
     fn toggle(&self, r: &Row) -> kit::Button<'static> {
         let path = &r.album.path;

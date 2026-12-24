@@ -346,6 +346,25 @@ fn a_folder_expanded_in_place_leaves_every_other_row_as_it_was() {
 }
 
 #[test]
+fn a_list_is_the_same_whatever_is_expanded_and_another_once_it_is_narrowed() {
+    let dirs = [dir("@@m\\A", 1), dir("@@m", 2 * ROWS)];
+    let list = |p: &Place| {
+        let html = Shares::tree(p, &dirs, None, false, false).draw();
+        let list = html.split_once("data-list=\"").unwrap().1.to_owned();
+        list.split_once('"').unwrap().0.to_owned()
+    };
+    let p = place("@@m", &[]);
+    let was = list(&p);
+    assert_eq!(list(&reread(&p.toggle(b"@@m\\A"))), was);
+    assert_eq!(list(&reread(&p.more())), was);
+    let narrowed = Place {
+        filter: "flac".into(),
+        ..p
+    };
+    assert_ne!(list(&narrowed), was);
+}
+
+#[test]
 fn a_list_is_asked_for_again_once_anything_in_it_is_another() {
     let version = |p: &Place, dirs: &[Directory]| {
         let html = Shares::tree(p, dirs, None, false, false).draw();

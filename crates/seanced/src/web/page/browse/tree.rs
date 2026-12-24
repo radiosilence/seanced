@@ -10,9 +10,9 @@ use koan_kit_web as kit;
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::Directory;
 
-use super::Browse;
 use super::downloads::{DownloadFile, DownloadFiles, DownloadTree};
 use super::place::{Key, Place, under, within};
+use super::{Browse, ROWS};
 use crate::web::{Draw, pieces};
 
 pub(in crate::web) struct Child {
@@ -221,6 +221,8 @@ pub(super) struct Long {
     total: usize,
     /// The link to all of them, where these are not.
     rest: Option<Html>,
+    /// Which list it is, whatever is expanded in it and however much is drawn.
+    list: Browse,
     /// The same with more of them, where there are more than the address says.
     more: Option<Browse>,
 }
@@ -241,6 +243,7 @@ impl Long {
             head: draw(&rows[..pieces::head(rows.len())]),
             pieces: pieces::rest(rows).map(draw).collect(),
             total,
+            list: whole.whole(false).open(Vec::new()).shown(ROWS).found(ROWS),
             rest: (rows.len() < total).then(|| whole.rest(pieces::REST, version)),
             more: (count > total).then(|| p.more()),
         }
