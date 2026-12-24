@@ -23,40 +23,42 @@
       {% endif %}
     {% endfor %}
   </div>
-  <table class="dense compact my-2">
-    <tr><th class="w-[4.5em]">disc</th><th class="w-[4.5em]">track</th><th>title</th><th>artist</th></tr>
-    {% for t in tracks %}
-      {% let i = loop.index0 %}
-      <tr>
-        <td>{{ kit::Input::hidden("t{}-file"|format(i), self.file(t)) }}{{
-            kit::Input::text("t{}-disc"|format(i))
-                .value(self.value(t, "disc"))
-                .attr("inputmode", "numeric")
-                .label("Disc")
-                .inline()
-        }}</td>
-        <td>{{
-            kit::Input::text("t{}-track"|format(i))
-                .value(self.value(t, "track"))
-                .attr("inputmode", "numeric")
-                .label("Track")
-                .inline()
-        }}</td>
-        <td>{{
-            kit::Input::text("t{}-title"|format(i))
-                .value(self.value(t, "title"))
-                .label("Title")
-                .inline()
-        }}</td>
-        <td>{{
-            kit::Input::text("t{}-artist"|format(i))
-                .value(self.value(t, "artist"))
-                .label("Artist")
-                .inline()
-        }}</td>
-      </tr>
-    {% endfor %}
-  </table>
+  <div class="my-2 overflow-x-auto">
+    <table class="dense compact">
+      <tr><th class="w-[4.5em]">disc</th><th class="w-[4.5em]">track</th><th>title</th><th>artist</th></tr>
+      {% for t in tracks %}
+        {% let i = loop.index0 %}
+        <tr>
+          <td>{{ kit::Input::hidden("t{}-file"|format(i), self.file(t)) }}{{
+              kit::Input::text("t{}-disc"|format(i))
+                  .value(self.value(t, "disc"))
+                  .attr("inputmode", "numeric")
+                  .label("Disc")
+                  .inline()
+          }}</td>
+          <td>{{
+              kit::Input::text("t{}-track"|format(i))
+                  .value(self.value(t, "track"))
+                  .attr("inputmode", "numeric")
+                  .label("Track")
+                  .inline()
+          }}</td>
+          <td>{{
+              kit::Input::text("t{}-title"|format(i))
+                  .value(self.value(t, "title"))
+                  .label("Title")
+                  .inline()
+          }}</td>
+          <td>{{
+              kit::Input::text("t{}-artist"|format(i))
+                  .value(self.value(t, "artist"))
+                  .label("Artist")
+                  .inline()
+          }}</td>
+        </tr>
+      {% endfor %}
+    </table>
+  </div>
   <div class="mt-2.5 flex flex-wrap items-center gap-2">
     {{ form.submit(kit::Button::primary("Preview edit")) }}
     {{ kit::Button::quiet("Cancel").get(self.dismiss()) }}

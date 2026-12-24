@@ -3899,6 +3899,10 @@
     overflow: hidden;
   }
 
+  .overflow-x-auto {
+    overflow-x: auto;
+  }
+
   .border-b {
     border-bottom-style: var(--tw-border-style);
     border-bottom-width: var(--hairline);

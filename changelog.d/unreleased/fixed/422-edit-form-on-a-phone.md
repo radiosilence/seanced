@@ -1,0 +1,1 @@
+- **An album's edit form fits a phone.** It was wider than the screen, and what was past the edge could not be reached. The table of its tracks scrolls sideways by itself now.
