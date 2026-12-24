@@ -4,7 +4,10 @@
       {% if rooms.is_empty() %}{{ kit::Empty::new("In no rooms.").compact() }}{% endif %}
       <ul class="rows">
         {% for r in rooms %}
-          <li>{{ kit::Link::new(r.0, Chat::with(Kind::Room, r.0)).class("wrap-anywhere") }}<span class="text-meta text-muted wrap-anywhere">{{ r.1 }} in the room</span></li>
+          <li>
+            {{ kit::Link::new(r.0, Chat::with(Kind::Room, r.0)).class("wrap-anywhere") }}<span class="text-meta text-muted wrap-anywhere">{{ r.1 }} in the
+              room</span>
+          </li>
         {% endfor %}
       </ul>
       <h2 class="section-title">Messages</h2>
@@ -13,15 +16,18 @@
         {% for c in conversations %}
           <li>
             <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 basis-full">
-              {% if c.unread > 0 %}{%
-                  filter kit::wrap(
-                      kit::Link::new("", crate::web::message_href(c.username))
-                          .class("wrap-anywhere"),
-                  )
-              %}<strong>{{ c.username }}</strong>{% endfilter %}{% else %}{{
-                  kit::Link::new(c.username, crate::web::message_href(c.username))
-                      .class("wrap-anywhere")
-              }}{% endif %}
+              {% if c.unread > 0 %}
+                {%
+                    filter kit::wrap(
+                        kit::Link::new("", crate::web::message_href(c.username))
+                            .class("wrap-anywhere"),
+                    )
+                %}<strong>{{ c.username }}</strong>{% endfilter %}
+              {% else %}
+                {{
+                    kit::Link::new(c.username, crate::web::message_href(c.username))
+                        .class("wrap-anywhere")
+                }}{% endif %}
               {% if c.unread > 0 %}{{ kit::Status::ok("{} new"|format(c.unread)) }}{% endif %}
               <span class="text-meta text-muted wrap-anywhere">{{ self.ago(c) }}</span>
             </div>

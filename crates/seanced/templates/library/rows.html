@@ -1,5 +1,9 @@
 {% for r in rows %}
-  {% if r.leads %}<li id="{{ self.row_id(r) }}-set" class="pt-4 text-meta text-muted"><span class="min-w-0 wrap-anywhere">{{ self.title(r) }}: {{ r.others.len() + 1 }} copies</span></li>{% endif %}
+  {% if r.leads %}
+    <li id="{{ self.row_id(r) }}-set" class="pt-4 text-meta text-muted">
+      <span class="min-w-0 wrap-anywhere">{{ self.title(r) }}: {{ r.others.len() + 1 }} copies</span>
+    </li>
+  {% endif %}
   <li id="{{ self.row_id(r) }}" class="flex-wrap items-start">
     {%
         let select = kit::Check::new("path", "Select {}"|format(self.rel(r.album.path)))
@@ -15,12 +19,23 @@
         {% if r.spare().is_some() %}{{ crate::web::state("spare", "spare") }}{% endif %}
         {% if r.kept() %}{{ crate::web::state("keep", "kept") }}{% endif %}
         {% if r.album.untagged > 0 %}{{ kit::Status::warn("{} without full tags"|format(r.album.untagged)) }}{% endif %}
-        {% if let Some((_, to)) = r.refile() %}{% if to.is_ok() %}{{ kit::Status::neutral("would move") }}{% else %}{{ kit::Status::neutral("can't file") }}{% endif %}{% endif %}
+        {% if let Some((_, to)) = r.refile() %}{% if to.is_ok() %}{{ kit::Status::neutral("would move") }}
+          {% else %}{{ kit::Status::neutral("can't file") }}
+          {% endif %}
+        {% endif %}
       </div>
-      <div class="text-meta text-muted wrap-anywhere">{% if let Some(a) = r.album.album_artist %}{{ a }}{% endif %}{% if let Some(y) = r.album.year %} · {{ y }}{% endif %} · {% if r.album.format.is_empty() %}?{% else %}{{ r.album.format }}{% endif %} · {{ r.album.tracks }} track{{ r.album.tracks|pluralize }}</div>
+      <div class="text-meta text-muted wrap-anywhere">
+        {% if let Some(a) = r.album.album_artist %}
+          {{ a }}{% endif %}{% if let Some(y) = r.album.year %} · {{ y }}{% endif %} · {% if r.album.format.is_empty() %}?{% else %}{{ r.album.format }}
+        {% endif %} · {{ r.album.tracks }} track{{ r.album.tracks|pluralize }}
+      </div>
       <div class="text-fine text-muted wrap-anywhere">{{ self.rel(r.album.path) }}</div>
       {% if let Some(why) = r.spare() %}<div class="text-meta text-muted wrap-anywhere">Spare: {{ why }}</div>{% endif %}
-      {% if let Some((change, to)) = r.refile() %}<div class="text-meta text-muted wrap-anywhere">{% match to %}{% when Ok(to) %}Rules file it at {{ self.rel(to) }} ({{ change.label() }}){% when Err(why) %}Stays here: {{ why }}{% endmatch %}</div>{% endif %}
+      {% if let Some((change, to)) = r.refile() %}
+        <div class="text-meta text-muted wrap-anywhere">
+          {% match to %}{% when Ok(to) %}Rules file it at {{ self.rel(to) }} ({{ change.label() }}){% when Err(why) %}Stays here: {{ why }}{% endmatch %}
+        </div>
+      {% endif %}
       {% if !r.others.is_empty() %}<div class="pt-1.5">{{ self.keep(r) }}</div>{% endif %}
     </div>
     {#- Under the words on a phone, which has no room for it beside them. -#}
