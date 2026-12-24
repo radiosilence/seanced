@@ -30,8 +30,6 @@ struct AlbumView<'a> {
     row: &'a Row,
     files: &'a Files,
     art: Html,
-    /// The address with it closed.
-    close: String,
 }
 
 /// What an open album's actions send.
@@ -206,7 +204,7 @@ impl AlbumView<'_> {
 
 /// The album on `row`, open in it: its files and their tags, its art, where
 /// the rules file it, and what can be done to it.
-pub(super) async fn opened(s: &UiState, root: &str, row: &Row, close: String) -> Opened {
+pub(super) async fn opened(s: &UiState, root: &str, row: &Row) -> Opened {
     let path = row.album.path.as_str();
     let slot = &slot_of(path);
     match Shelf::files(s, path).await {
@@ -224,7 +222,6 @@ pub(super) async fn opened(s: &UiState, root: &str, row: &Row, close: String) ->
                     row,
                     files: &files,
                     art,
-                    close,
                 }
                 .draw(),
                 forms: AlbumForms {

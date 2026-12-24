@@ -32,7 +32,7 @@ pub(in crate::web) mod place;
 pub(in crate::web) mod tree;
 
 use place::{Key, Place, TOP, within};
-use tree::{Found, crumbs, found, tree};
+use tree::{Long, crumbs, filtered, folder};
 
 pub(in crate::web) type Listing = Arc<Vec<Directory>>;
 
@@ -101,9 +101,12 @@ pub(in crate::web) struct Shares {
     tree_files: usize,
     /// Files of the open folder are among the rows, to be ticked.
     has_files: bool,
-    /// The open folder's rows, drawn by [`Nodes`], or what the filter
-    /// found, drawn by [`Found`].
-    rows: Option<Html>,
+    /// The open folder's rows, or what the filter found.
+    rows: Option<Long>,
+    /// How many the filter found.
+    found: usize,
+    /// The address with each expanded folder collapsed, by the folder's key.
+    collapsed: Vec<(Key, Browse)>,
     info: Option<Info>,
     /// Why there is no tree: the peer's answer is on its way, or did not come.
     note: Option<String>,
@@ -127,20 +130,12 @@ impl Shares {
             to: p.go(&c.path),
             name: c.name,
         }));
-        let (rows, has_files) = if p.filter.is_empty() {
-            let tree = tree(p, dirs, &p.at, mine);
-            let has_files = tree.has_files();
-            (tree.draw(), has_files)
+        let (rows, has_files, found) = if p.filter.is_empty() {
+            let (rows, has_files) = folder(p, dirs, mine);
+            (rows, has_files, 0)
         } else {
-            let (hits, total) = found(p, dirs);
-            let found = Found {
-                username: p.username.clone(),
-                more: (total > hits.len()).then(|| p.more()),
-                hits,
-                total,
-                mine,
-            };
-            (found.draw(), false)
+            let (rows, total) = filtered(p, dirs, mine);
+            (rows, false, total)
         };
         let up = (crumbs.len() > 1).then(|| crumbs[crumbs.len() - 2].to.clone());
         Self {
@@ -158,6 +153,12 @@ impl Shares {
                 .sum(),
             has_files,
             rows: Some(rows),
+            found,
+            collapsed: p
+                .open
+                .iter()
+                .map(|o| (Key(o.clone()), p.toggle(o)))
+                .collect(),
             info,
             note: None,
             asking: false,
@@ -199,6 +200,8 @@ impl Shares {
             tree_files: 0,
             has_files: false,
             rows: None,
+            found: 0,
+            collapsed: Vec::new(),
             info: None,
             note: Some(note),
             asking,
@@ -206,10 +209,10 @@ impl Shares {
     }
 }
 
-/// Rows of a folder drawn at first, and added as the last of them comes near.
-/// A peer can have thousands of folders in one, and a phone that is given them
-/// all at once hears no tap for seconds.
-pub(in crate::web) const ROWS: usize = 200;
+/// The rows of the open folder, or of what the filter finds, that a page has
+/// all of, and that are added by "Show more": how long either is is for the
+/// peer to say, and a phone cannot hold them without end.
+pub(in crate::web) const ROWS: usize = 5_000;
 
 /// A tree as its address names it: see [`Place`].
 #[get("/browse")]
@@ -225,6 +228,8 @@ pub(in crate::web) struct Browse {
     pub(in crate::web) shown: usize,
     #[default(ROWS)]
     found: usize,
+    /// All of those are drawn, and not the head of the list alone.
+    whole: bool,
 }
 
 #[view("browse/page.html")]

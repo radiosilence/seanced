@@ -1,6 +1,7 @@
 //! The albums the page lists and has open, worked out beside it and kept until the library changes.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher as _};
 use std::sync::Arc;
 
 use axum::response::Result;
@@ -11,10 +12,10 @@ use super::{Change, key};
 use crate::art::AlbumArt;
 use crate::library::{Doubled, LibraryAlbum, Overview, by_path};
 use crate::live::{Topic, Watched};
-use crate::web::{UiState, field};
+use crate::web::{UiState, field, pieces};
 
 /// What the whole library says about one album beyond its tags.
-#[derive(Clone)]
+#[derive(Clone, Hash)]
 pub(super) struct Marks {
     /// Held more than once: the copy kept, and for a spare, why it is one.
     pub(super) dup: Option<Dup>,
@@ -23,7 +24,7 @@ pub(super) struct Marks {
     refile: Option<(Change, Result<String, String>)>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Hash)]
 pub(in crate::web) struct Dup {
     pub(super) keep: String,
     /// Why this copy is spare; none for the copy kept.
@@ -62,6 +63,7 @@ fn marks(o: &Overview, root: &str) -> HashMap<String, Marks> {
     out
 }
 
+#[derive(Hash)]
 pub(in crate::web) struct Row {
     pub(super) album: LibraryAlbum,
     pub(super) marks: Option<Marks>,
@@ -126,8 +128,39 @@ const LIST_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 /// The albums a filter admits.
 pub(super) struct Listed {
     pub(super) rows: Vec<Row>,
+    /// How many of them are in each piece of the list, the head first.
+    cut: Vec<usize>,
     /// Spare copies among them.
     pub(super) spares: usize,
+    /// Another once anything in a row is, or a row is in another piece.
+    pub(super) version: u64,
+}
+
+impl Listed {
+    /// `was` is the list before.
+    fn of(rows: Vec<Row>, was: Option<&Self>) -> Self {
+        let was = was.into_iter().flat_map(|was| was.pieces().enumerate());
+        let was = was.flat_map(|(n, piece)| piece.iter().map(move |r| (r.album.path.as_str(), n)));
+        let cut = pieces::cut(rows.iter().map(|r| r.album.path.as_str()), &was.collect());
+        let mut version = DefaultHasher::new();
+        (&rows, &cut).hash(&mut version);
+        Self {
+            cut,
+            spares: rows.iter().filter(|r| r.spare().is_some()).count(),
+            rows,
+            version: version.finish(),
+        }
+    }
+
+    /// The rows of each piece of the list, the head first.
+    pub(super) fn pieces(&self) -> impl Iterator<Item = &[Row]> {
+        let mut rest = self.rows.as_slice();
+        self.cut.iter().map(move |&rows| {
+            let (piece, others) = rest.split_at(rows);
+            rest = others;
+            piece
+        })
+    }
 }
 
 /// What an open album's files hold.
@@ -149,7 +182,6 @@ pub(super) struct Art {
 /// What the folder at `path` holds, as one number that differs once a file in
 /// it is added, removed or written.
 pub(in crate::web) async fn folder(path: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
     fn read(
         dir: &std::path::Path,
         found: &mut Vec<(std::path::PathBuf, u64, Option<std::time::SystemTime>)>,
@@ -169,7 +201,7 @@ pub(in crate::web) async fn folder(path: &str) -> u64 {
         found.sort();
         found
     });
-    let mut hasher = std::hash::DefaultHasher::new();
+    let mut hasher = DefaultHasher::new();
     found.await.unwrap_or_default().hash(&mut hasher);
     hasher.finish()
 }
@@ -204,16 +236,13 @@ impl Shelf {
             return Some(list);
         }
         if s.shelf.0.lock().listing.insert(key.clone()) {
+            let was = kept(s).and_then(|(_, list)| list.ok());
             let work = tokio::spawn({
                 let (s, key) = (s.clone(), key.clone());
                 async move {
                     let list = listing(&s, &key.0).await;
-                    let list = list.map_err(|e| format!("{e:#}")).map(|rows| {
-                        Arc::new(Listed {
-                            spares: rows.iter().filter(|r| r.spare().is_some()).count(),
-                            rows,
-                        })
-                    });
+                    let list = list.map_err(|e| format!("{e:#}"));
+                    let list = list.map(|rows| Arc::new(Listed::of(rows, was.as_deref())));
                     s.shelf.0.write(|shelf| {
                         shelf.listing.remove(&key);
                         shelf.lists.retain(|(k, _, _)| *k != key);

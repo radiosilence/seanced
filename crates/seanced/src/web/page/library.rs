@@ -8,9 +8,11 @@
 //! what the person was shown, and goes through the same `Library` calls as
 //! the GraphQL mutations.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher as _};
 use std::sync::Arc;
 
+use askama_datastar::Html;
 use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
 use axum::extract::State;
 use axum::response::{Response, Result};
@@ -19,8 +21,8 @@ use koan_kit_web as kit;
 use super::Tab;
 use crate::library::{AlbumMove, LibraryAlbum};
 use crate::live::{self, Topic};
-use crate::web::UiState;
 use crate::web::layout::Frame;
+use crate::web::{UiState, pieces};
 
 mod acts;
 pub(in crate::web) mod album;
@@ -44,7 +46,7 @@ use shelf::{Listed, Row, Shelf};
 /// What a re-file would change, from the album's directory and the one the
 /// rules give it. The first three only correct how the folder is written;
 /// the fourth moves the album somewhere its folder does not already say.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub(in crate::web) enum Change {
     FileNames,
     Spelling,
@@ -107,8 +109,7 @@ pub(in crate::web) fn without_years(s: &str) -> String {
 /// An album's id in the page: the same for the same path in every render,
 /// so a result lands on its own row whatever has moved around it.
 pub(in crate::web) fn key(path: &str) -> String {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut h = DefaultHasher::new();
     path.hash(&mut h);
     format!("{:016x}", h.finish())
 }
@@ -142,9 +143,7 @@ fn slot_or_lib(slot: &str) -> &str {
     if could { slot } else { "lib" }
 }
 
-/// Albums drawn at first, and added by each "Show more". Every row carries
-/// its checkbox and link, and a browser drawing a whole large library at
-/// once stalls for seconds.
+/// Albums of a run that are listed at first, and added by each "Show more".
 const SHOWN: usize = 200;
 
 #[get("/library")]
@@ -158,8 +157,8 @@ pub(in crate::web) struct Library {
     /// The albums open in their rows, by path, so several can be worked on at
     /// once.
     album: Vec<String>,
-    #[default(SHOWN)]
-    shown: usize,
+    /// Every album is drawn, and not the head of the list alone.
+    whole: bool,
     /// Albums of the run that are listed.
     #[default(SHOWN)]
     ran: usize,
@@ -181,17 +180,6 @@ impl Library {
             format: text(&self.format),
         }
     }
-
-    /// The same list with the album at `path` opened in its row, or closed.
-    fn toggled(&self, path: &str) -> Self {
-        let mut open = self.album.clone();
-        if open.iter().any(|p| p == path) {
-            open.retain(|p| p != path);
-        } else {
-            open.push(path.to_string());
-        }
-        self.album(open)
-    }
 }
 
 #[view("library/page.html")]
@@ -204,8 +192,10 @@ pub(in crate::web) struct LibraryView {
     /// The albums the filter admits, or why there are none. None while they are
     /// worked out.
     listed: Option<Result<Arc<Listed>, String>>,
-    /// The albums drawn that are open.
-    open: HashMap<String, Opened>,
+    /// The albums listed that are open.
+    open: BTreeMap<String, Opened>,
+    /// Another once anything in the list is.
+    version: u64,
 }
 
 impl Page for Library {
@@ -216,13 +206,17 @@ impl Page for Library {
         let filter = self.filter();
         let root = s.app.library.root_text();
         let listed = Shelf::list(s, &filter).await;
-        let mut open = HashMap::new();
-        let rows = listed.iter().flatten();
-        for row in rows.flat_map(|l| l.rows.iter().take(self.shown)) {
-            let path = &row.album.path;
-            if self.album.contains(path) {
-                let close = self.toggled(path).to_string();
-                open.insert(path.clone(), opened(s, &root, row, close).await);
+        let mut open = BTreeMap::new();
+        let mut version = DefaultHasher::new();
+        if let Some(Ok(listed)) = &listed {
+            listed.version.hash(&mut version);
+            for row in &listed.rows {
+                let path = &row.album.path;
+                if self.album.contains(path) {
+                    let opened = opened(s, &root, row).await;
+                    opened.detail.hash(&mut version);
+                    open.insert(path.clone(), opened);
+                }
             }
         }
         Ok(LibraryView {
@@ -233,6 +227,7 @@ impl Page for Library {
             run: RunPanel::live(self.clone(), s).await?,
             listed,
             open,
+            version: version.finish(),
         })
     }
 
@@ -268,22 +263,51 @@ impl LibraryView {
             group: "lib",
         }
     }
-    fn drawn<'a>(&self, list: &'a Listed) -> &'a [Row] {
-        &list.rows[..list.rows.len().min(self.at.shown)]
+    fn head<'a>(&self, list: &'a Listed) -> &'a [Row] {
+        list.pieces().next().unwrap_or_default()
     }
-    /// How many albums are past those drawn.
-    fn left(&self, list: &Listed) -> usize {
-        list.rows.len().saturating_sub(self.at.shown)
+    /// What is after the head, where all of the list is drawn.
+    fn pieces<'a>(&self, list: &'a Listed) -> impl Iterator<Item = &'a [Row]> {
+        let drawn = if self.at.whole { usize::MAX } else { 0 };
+        list.pieces().skip(1).take(drawn)
     }
-    fn more(&self) -> String {
-        let shown = self.at.shown.saturating_add(SHOWN);
-        self.at.shown(shown).to_string()
+    /// The link to all of the list, where that is longer than what is drawn.
+    fn rest(&self, list: &Listed) -> Option<Html> {
+        let is_part = !self.at.whole && self.head(list).len() < list.rows.len();
+        is_part.then(|| self.at.whole(true).rest(pieces::REST, self.version))
+    }
+    /// What the list is narrowed by, whatever is open in it.
+    fn list(&self) -> Library {
+        self.at.album(Vec::new()).ran(SHOWN).whole(false)
+    }
+    /// Opens the album on `r` in its row, or closes it.
+    fn toggle(&self, r: &Row) -> kit::Button<'static> {
+        let path = &r.album.path;
+        let is_open = self.open.contains_key(path);
+        let title = kit::Button::link(self.title(r))
+            .submit()
+            .attr("aria-expanded", is_open.to_string())
+            .class("min-w-0 text-left text-body font-semibold normal-case wrap-anywhere")
+            .class("text-brand no-underline")
+            .class("hover:text-brand hover:underline active:text-brand active:opacity-60");
+        if is_open {
+            title.attr("form", self.shut(path))
+        } else {
+            title
+                .attr("form", "lib-open")
+                .named(Library::ALBUM, path.clone())
+        }
     }
     fn row_id(&self, r: &Row) -> String {
         format!("r{}", key(&r.album.path))
     }
-    fn toggle(&self, r: &Row) -> String {
-        self.at.toggled(&r.album.path).to_string()
+    /// The form that closes the album at `path`.
+    fn shut(&self, path: &str) -> String {
+        format!("{}-shut", slot_of(path))
+    }
+    /// The albums open but for the one at `path`.
+    fn others_open<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a String> {
+        self.at.album.iter().filter(move |open| *open != path)
     }
     fn opened(&self, r: &Row) -> Option<&Opened> {
         self.open.get(&r.album.path)

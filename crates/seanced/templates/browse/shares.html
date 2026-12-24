@@ -1,3 +1,5 @@
+{#- The rest of an address, for a form that says the one thing in it. -#}
+{% macro place(at) %}{{ kit::Input::hidden(Browse::USERNAME, at.username) }}{{ kit::Input::hidden(Browse::KEY, at.key.to_string()) }}{% for o in at.open %}{{ kit::Input::hidden(Browse::OPEN, o) }}{% endfor %}{% if at.shown > ROWS %}{{ kit::Input::hidden(Browse::SHOWN, at.shown.to_string()) }}{% endif %}{% endmacro %}
 <div id="browse">
   {% match note %}{% when Some with (n) %}<p class="text-meta text-muted">{% if asking %}{{ kit::Spinner::new() }} {% endif %}{{ n }}</p>{% if !asking %}{{ kit::Button::quiet("Ask again").class("mt-2").post(Refresh::at(username)) }}{% endif %}{% when None %}
       <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -18,11 +20,8 @@
         {% for c in crumbs %}{% if !loop.first %}<span class="text-meta text-muted">/</span>{% endif %}{{ kit::Link::new(c.name, c.to).current(loop.last).class("wrap-anywhere") }}{% endfor %}
       </nav>
       <form{{ at.live_form() }} class="mt-2.5 flex flex-wrap items-center gap-2">
-        {{ kit::Input::hidden(Browse::USERNAME, username) }}
-        {{ kit::Input::hidden(Browse::KEY, at.key.to_string()) }}
         {# Carried so that emptying the filter gives the tree back as it was. #}
-        {% for o in at.open %}{{ kit::Input::hidden(Browse::OPEN, o) }}{% endfor %}
-        {% if at.shown > ROWS %}{{ kit::Input::hidden(Browse::SHOWN, at.shown.to_string()) }}{% endif %}
+        {% call place(at) %}{% endcall %}
         {{
             kit::FilterField::new(
                 kit::Input::search(Browse::FILTER)
@@ -43,6 +42,12 @@
           </form>{% endif %}
         </div>
       {% endif %}
-      {% match rows %}{% when Some with (r) %}{% if !at.filter.is_empty() %}{{ r }}{% else if r.trim().is_empty() %}{{ kit::Empty::new("This folder is empty.") }}{% else %}<ul>{{ r }}</ul>{% endif %}{% when None %}{% endmatch %}
+      {% if let Some(rows) = rows %}
+        {% if !at.filter.is_empty() %}<p class="text-meta text-muted">{% if found == 0 %}Nothing here by that name.{% else if found > at.found %}The first {{ at.found }} of {{ found }}; more words narrow it.{% else %}{{ found }} found{% endif %}</p>{% endif %}
+        {% if !rows.is_empty() %}{{ rows.draw() }}{% else if at.filter.is_empty() %}{{ kit::Empty::new("This folder is empty.") }}{% endif %}
+      {% endif %}
+      {#- What expands a folder and collapses it. They hold what else is expanded, for a row to be the same whatever that is. -#}
+      <form id="browse-open"{{ Browse::at().form() }} data-visit="stay" hidden>{% call place(at) %}{% endcall %}</form>
+      {% for (key, to) in collapsed %}<form id="shut-{{ key }}"{{ Browse::at().form() }} data-visit="stay" hidden>{% call place(to) %}{% endcall %}</form>{% endfor %}
   {% endmatch %}
 </div>

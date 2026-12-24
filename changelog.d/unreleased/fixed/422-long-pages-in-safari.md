@@ -1,0 +1,1 @@
+- **Safari answers sooner on a long page.** It worked out the look of the whole page again at every change, however small. A folder expanded in Browse with 2,600 rows on the page holds it up for 130 ms now, where it was 210.

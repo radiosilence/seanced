@@ -70,7 +70,7 @@ impl Drop for Quiet<'_> {
     }
 }
 
-#[derive(SimpleObject, Clone)]
+#[derive(SimpleObject, Clone, Hash)]
 pub struct LibraryAlbum {
     pub path: String,
     pub album_artist: Option<String>,

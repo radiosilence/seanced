@@ -1,10 +1,10 @@
-<div id="{{ slot }}" class="basis-full">
+<div id="{{ slot }}" class="min-w-0 basis-full">
   <div class="panel mt-2">
     <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
       <strong class="min-w-0 flex-auto wrap-anywhere">{{ self.title() }}</strong>
       {% if row.spare().is_some() %}{{ crate::web::state("spare", "spare") }}{% endif %}
       {% if row.kept() %}{{ crate::web::state("keep", "kept") }}{% endif %}
-      {{ kit::Button::quiet("Close").href(close).stay() }}
+      {{ kit::Button::quiet("Close").attr("form", "{}-shut"|format(slot)).submit() }}
     </div>
     <p class="my-0.5 text-meta text-muted wrap-anywhere">{% if let Some(a) = row.album.album_artist %}{{ a }}{% endif %}{% if let Some(y) = row.album.year %} · {{ y }}{% endif %} · {% if row.album.format.is_empty() %}?{% else %}{{ row.album.format }}{% endif %} · {{ row.album.tracks }} track{{ row.album.tracks|pluralize }}</p>
     <p class="my-0.5 text-fine text-muted wrap-anywhere">{{ self.rel(row.album.path) }}</p>

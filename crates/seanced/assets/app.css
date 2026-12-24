@@ -28,7 +28,6 @@
       --tw-numeric-spacing: initial;
       --tw-numeric-fraction: initial;
       --tw-leading: initial;
-      --tw-space-y-reverse: 0;
       --tw-duration: initial;
       --tw-ease: initial;
       --tw-translate-x: 0;
@@ -1122,12 +1121,18 @@
     background-color: var(--bg);
   }
 
-  .panel > :first-child {
-    margin-top: 0;
+  .panel, .prose {
+    margin-trim: block;
   }
 
-  .panel > :last-child {
-    margin-bottom: 0;
+  @supports not (margin-trim: block) {
+    :is(.panel, .prose) > :first-child {
+      margin-top: 0;
+    }
+
+    :is(.panel, .prose) > :last-child {
+      margin-bottom: 0;
+    }
   }
 
   article.card.edge-warn {
@@ -1582,17 +1587,12 @@
 
   ul.list {
     margin: 0;
+    padding-inline-start: 2ch;
     list-style-type: square;
   }
 
-  :where(ul.list > :not(:last-child)) {
-    --tw-space-y-reverse: 0;
-    margin-block-start: calc(var(--spacing) * var(--tw-space-y-reverse));
-    margin-block-end: calc(var(--spacing) * calc(1 - var(--tw-space-y-reverse)));
-  }
-
-  ul.list {
-    padding-inline-start: 2ch;
+  ul.list > li:not(:last-child) {
+    margin-bottom: var(--spacing);
   }
 
   ul.list > li {
@@ -1617,14 +1617,6 @@
 
   .prose {
     overflow-wrap: anywhere;
-  }
-
-  .prose > :first-child {
-    margin-top: 0;
-  }
-
-  .prose > :last-child {
-    margin-bottom: 0;
   }
 
   .prose :is(h1, h2, h3, h4, h5, h6) {
@@ -1754,7 +1746,7 @@
     padding-right: calc(var(--spacing) * 4);
   }
 
-  table.dense :is(th, td):last-child {
+  table.dense th:last-child, table.dense td:last-child {
     padding-right: 0;
   }
 
@@ -3695,6 +3687,10 @@
     display: none;
   }
 
+  .inline-flex {
+    display: inline-flex;
+  }
+
   .table {
     display: table;
   }
@@ -3702,6 +3698,19 @@
   .size-32 {
     width: calc(var(--spacing) * 32);
     height: calc(var(--spacing) * 32);
+  }
+
+  .size-auto {
+    width: auto;
+    height: auto;
+  }
+
+  .min-h-0 {
+    min-height: 0;
+  }
+
+  .min-h-11 {
+    min-height: calc(var(--spacing) * 11);
   }
 
   .w-\[1\%\] {
@@ -3968,8 +3977,17 @@
     padding-left: calc(1em + 10px);
   }
 
+  .text-left {
+    text-align: left;
+  }
+
   .align-top {
     vertical-align: top;
+  }
+
+  .text-body {
+    font-size: var(--text-body);
+    line-height: var(--tw-leading, var(--text-body--line-height));
   }
 
   .text-fine {
@@ -4023,6 +4041,10 @@
     text-transform: lowercase;
   }
 
+  .normal-case {
+    text-transform: none;
+  }
+
   .italic {
     font-style: italic;
   }
@@ -4043,6 +4065,18 @@
 
   .filter {
     filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, );
+  }
+
+  .\[contain-intrinsic-block-size\:auto_1600px\] {
+    contain-intrinsic-block-size: auto 1600px;
+  }
+
+  .\[contain-intrinsic-block-size\:auto_2670px\] {
+    contain-intrinsic-block-size: auto 2670px;
+  }
+
+  .\[content-visibility\:auto\] {
+    content-visibility: auto;
   }
 
   :is(.\*\:block > *) {
@@ -4069,7 +4103,29 @@
     overflow-wrap: anywhere;
   }
 
-  .empty\:hidden:empty, .data-attr\:hidden[data-attr] {
+  .empty\:hidden:empty {
+    display: none;
+  }
+
+  @media (hover: hover) {
+    .hover\:text-brand:hover {
+      color: var(--brand);
+    }
+
+    .hover\:underline:hover {
+      text-decoration-line: underline;
+    }
+  }
+
+  .active\:text-brand:active {
+    color: var(--brand);
+  }
+
+  .active\:opacity-60:active {
+    opacity: .6;
+  }
+
+  .data-attr\:hidden[data-attr] {
     display: none;
   }
 
@@ -4088,6 +4144,16 @@
 
     .max-sm\:p-3 {
       padding: calc(var(--spacing) * 3);
+    }
+  }
+
+  @media (min-width: 40rem) {
+    .sm\:\[contain-intrinsic-block-size\:auto_1250px\] {
+      contain-intrinsic-block-size: auto 1250px;
+    }
+
+    .sm\:\[contain-intrinsic-block-size\:auto_1720px\] {
+      contain-intrinsic-block-size: auto 1720px;
     }
   }
 
@@ -4318,12 +4384,6 @@
 @property --tw-leading {
   syntax: "*";
   inherits: false
-}
-
-@property --tw-space-y-reverse {
-  syntax: "*";
-  inherits: false;
-  initial-value: 0;
 }
 
 @property --tw-duration {

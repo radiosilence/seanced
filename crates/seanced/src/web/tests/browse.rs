@@ -149,6 +149,7 @@ fn place(at: &str, open: &[&str]) -> Place {
         filter: String::new(),
         shown: ROWS,
         found: ROWS,
+        whole: false,
     }
 }
 
@@ -244,64 +245,156 @@ fn drawn<const N: usize>(p: &Place, dirs: &[Directory], what: [&str; N]) -> [usi
 const FOLDER: &str = "aria-expanded=";
 const TICK: &str = "type=\"checkbox\"";
 
+const REST: &str = "data-visit=\"rest\"";
+
+/// All of the list at `p`, as its page asks for it.
+fn whole(p: &Place) -> Place {
+    Place {
+        whole: true,
+        ..p.clone()
+    }
+}
+
 #[test]
-fn a_long_folder_is_drawn_as_far_as_it_is_scrolled() {
+fn a_long_folder_opens_on_its_head_and_leads_to_all_of_it() {
     let dirs: Vec<Directory> = (0..300)
         .map(|i| dir(&format!("@@m\\{i:05}"), 1))
         .chain([dir("@@m", 300)])
         .collect();
-    let drawn = |p: &Place| drawn(p, &dirs, [FOLDER, TICK, "Download ticked", "Show more"]);
-    let mut p = place("@@m", &[]);
-    // Its files are after its folders, and there is none to tick yet.
-    assert_eq!(drawn(&p), [200, 0, 0, 1]);
-    p = reread(&p.more());
-    assert_eq!(drawn(&p), [300, 100, 1, 1]);
-    p = reread(&p.more());
-    assert_eq!(drawn(&p), [300, 300, 1, 0]);
+    let p = place("@@m", &[]);
+    let what = [FOLDER, TICK, "Download ticked", REST, "Show more"];
+    // Its files are after its folders, and can be ticked once they are there.
+    assert_eq!(drawn(&p, &dirs, what), [72, 0, 1, 1, 0]);
+    assert_eq!(drawn(&whole(&p), &dirs, what), [300, 300, 1, 0, 0]);
+    // One that a page shows at once has no more to it.
+    let short = [dir("@@m", 72)];
+    assert_eq!(drawn(&p, &short, what), [0, 72, 1, 0, 0]);
 }
 
 #[test]
-fn a_filter_grows_by_itself_and_gives_the_tree_back_as_long_as_it_was() {
+fn a_folder_without_end_is_drawn_as_far_as_its_address_says() {
+    let dirs = [dir("@@m", 2 * ROWS + 1)];
+    let what = [TICK, REST, "Show more"];
+    let p = place("@@m", &[]);
+    assert_eq!(drawn(&whole(&p), &dirs, what), [ROWS, 0, 1]);
+    let p = reread(&p.more());
+    assert_eq!(drawn(&whole(&p), &dirs, what), [2 * ROWS, 0, 1]);
+    let p = reread(&p.more());
+    assert_eq!(drawn(&whole(&p), &dirs, what), [2 * ROWS + 1, 0, 0]);
+}
+
+#[test]
+fn what_a_filter_finds_is_a_list_of_its_own_and_gives_the_tree_back_as_it_was() {
     let dirs = [dir("@@m", 700)];
-    let more = |p: &Place| drawn(p, &dirs, ["Show more"]) == [1];
+    let what = [".flac<", REST, "700 found"];
     let mut p = place("@@m", &[]);
-    p.shown = 600;
+    p.shown = 2 * ROWS;
     p.filter = "flac".into();
-    let (hits, total) = found(&p, &dirs);
-    assert_eq!((hits.len(), total, more(&p)), (ROWS, 700, true));
-    p = reread(&p.more());
-    assert_eq!((p.shown, p.found), (600, 2 * ROWS));
-    p.found = 700;
-    assert!(!more(&p));
+    assert_eq!(drawn(&p, &dirs, what), [72, 1, 1]);
+    assert_eq!(drawn(&whole(&p), &dirs, what), [700, 0, 1]);
     // The form that narrows it names the tree's length, and not its own.
+    p.found = 3 * ROWS;
     let html = Shares::tree(&p, &dirs, None, false, false).draw();
-    assert!(html.contains("value=\"600\" name=\"shown\""), "{html}");
-    assert!(!html.contains("name=\"found\""));
+    let form = html.split_once("data-visit=\"live\"").unwrap().1;
+    let form = form.split_once("</form>").unwrap().0;
+    assert!(form.contains("value=\"10000\" name=\"shown\""), "{form}");
+    assert!(!form.contains("name=\"found\""), "{form}");
 }
 
 #[test]
-fn a_folder_opened_in_place_has_its_first_rows_and_a_link_to_the_rest() {
+fn a_folder_expanded_in_place_has_its_first_rows_and_a_link_to_the_rest() {
     let dirs = [
         dir("@@m\\A", 300),
         dir("@@m\\A\\in it", 1),
-        dir("@@m\\B", ROWS),
+        dir("@@m\\B", 200),
         dir("@@m", 300),
     ];
     let drawn = |p: &Place| {
-        let what = [FOLDER, TICK, ".flac<", "Show more", "Show all 301"];
-        drawn(p, &dirs, what)
+        let what = [FOLDER, TICK, ".flac<", "Show all 301", "Show all"];
+        drawn(&whole(p), &dirs, what)
     };
     let p = place("@@m", &[]);
-    assert_eq!(drawn(&p), [2, 198, 198, 1, 0]);
-    // It takes no row off the page, nor grows with the folder it is in.
-    let mut p = reread(&p.toggle(b"@@m\\A"));
-    assert_eq!(drawn(&p), [3, 198, 198 + 199, 1, 1]);
-    p = reread(&p.more());
-    assert_eq!(drawn(&p), [3, 300, 300 + 199, 0, 1]);
+    assert_eq!(drawn(&p), [2, 300, 300, 0, 0]);
+    // It takes no row off the page.
+    let p = reread(&p.toggle(b"@@m\\A"));
+    assert_eq!(drawn(&p), [3, 300, 300 + 199, 1, 1]);
     // One that is drawn whole has no link.
-    p = reread(&p.toggle(b"@@m\\B"));
-    assert_eq!(drawn(&p), [3, 300, 300 + 199 + ROWS, 0, 1]);
-    assert_eq!(reread(&p.go(b"@@m\\A")).shown, ROWS);
+    let p = reread(&p.toggle(b"@@m\\B"));
+    assert_eq!(drawn(&p), [3, 300, 300 + 199 + 200, 1, 1]);
+}
+
+/// The pieces of the list at `p`. What an open page asks for is those that differ from what it has.
+fn pieces(p: &Place, dirs: &[Directory]) -> Vec<String> {
+    let html = Shares::tree(&whole(p), dirs, None, false, false).draw();
+    let html = html.split_once("id=\"rest\"").unwrap().1;
+    let html = html.split_once("id=\"browse-open\"").unwrap().0;
+    let pieces = html.split("<ul class=\"[content").skip(1);
+    pieces.map(str::to_owned).collect()
+}
+
+#[test]
+fn more_of_a_folder_leaves_the_rows_that_are_there_as_they_were() {
+    let dirs = [dir("@@m", ROWS + 300)];
+    let p = place("@@m", &[]);
+    let (was, is) = (pieces(&p, &dirs), pieces(&reread(&p.more()), &dirs));
+    assert!(is.len() > was.len());
+    // The last was not full, and has what follows the list beside it here.
+    let full = was.len() - 1;
+    assert!(was[..full] == is[..full]);
+}
+
+#[test]
+fn a_folder_expanded_in_place_leaves_every_other_row_as_it_was() {
+    let dirs: Vec<Directory> = (0..300).map(|i| dir(&format!("@@m\\{i:05}"), 1)).collect();
+    let rows = |p: &Place| pieces(p, &dirs);
+    let differ = |p: &Place, q: &Place| {
+        let (was, is) = (rows(p), rows(q));
+        assert_eq!(was.len(), is.len());
+        was.iter().zip(&is).filter(|(was, is)| was != is).count()
+    };
+    let none = place("@@m", &[]);
+    let one = reread(&none.toggle(b"@@m\\00150"));
+    let two = reread(&one.toggle(b"@@m\\00250"));
+    assert_eq!((differ(&none, &one), differ(&one, &two)), (1, 1));
+}
+
+#[test]
+fn a_list_is_the_same_whatever_is_expanded_and_another_once_it_is_narrowed() {
+    let dirs = [dir("@@m\\A", 1), dir("@@m", 2 * ROWS)];
+    let list = |p: &Place| {
+        let html = Shares::tree(p, &dirs, None, false, false).draw();
+        let list = html.split_once("data-list=\"").unwrap().1.to_owned();
+        list.split_once('"').unwrap().0.to_owned()
+    };
+    let p = place("@@m", &[]);
+    let was = list(&p);
+    assert_eq!(list(&reread(&p.toggle(b"@@m\\A"))), was);
+    assert_eq!(list(&reread(&p.more())), was);
+    let narrowed = Place {
+        filter: "flac".into(),
+        ..p
+    };
+    assert_ne!(list(&narrowed), was);
+}
+
+#[test]
+fn a_list_is_asked_for_again_once_anything_in_it_is_another() {
+    let version = |p: &Place, dirs: &[Directory]| {
+        let html = Shares::tree(p, dirs, None, false, false).draw();
+        let version = html.split_once("data-version=\"").unwrap().1.to_owned();
+        version.split_once('"').unwrap().0.to_owned()
+    };
+    let mut dirs = vec![dir("@@m", 300), dir("@@m\\A", 1), dir("@@n", 1)];
+    let p = place("@@m", &[]);
+    let was = version(&p, &dirs);
+    assert_eq!(version(&p, &dirs), was);
+    dirs[2] = dir("@@n", 2);
+    assert_eq!(version(&p, &dirs), was, "it is beside the folder");
+    dirs[0].files[299].size = 2;
+    let resized = version(&p, &dirs);
+    assert_ne!(resized, was);
+    dirs[1] = dir("@@m\\A", 2);
+    assert_ne!(version(&p, &dirs), resized);
 }
 
 #[test]

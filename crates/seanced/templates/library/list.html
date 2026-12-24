@@ -1,3 +1,5 @@
+{#- The address of the list with these albums open in it. -#}
+{% macro with(open) %}{% include "library/filter.html" %}{% if at.ran > SHOWN %}{{ kit::Input::hidden(Library::RAN, at.ran.to_string()) }}{% endif %}{% for path in open %}{{ kit::Input::hidden(Library::ALBUM, path) }}{% endfor %}{% endmacro %}
 <div id="library">
   {% match listed %}
     {% when None %}<p class="text-muted">{{ kit::Spinner::new() }} Reading the library…</p>
@@ -12,16 +14,15 @@
           {{ kit::Selection::select_all("select all {}"|format(total)) }}
           <span id="lib-total" class="text-meta text-muted">{{ total }} album{{ total|pluralize }}, {% if filter.show == "converted" %}latest change first{% else %}newest import first{% endif %}</span>
         </div>
+        {% let rows = self.head(list) %}
         <ul id="lib-rows" class="rows">
           {% include "library/rows.html" %}
         </ul>
+        <div{{ askamastar::rest(pieces::REST) }}>
+          {% for rows in self.pieces(list) %}<ul class="rows [content-visibility:auto] [contain-intrinsic-block-size:auto_2670px] sm:[contain-intrinsic-block-size:auto_1720px]">{% include "library/rows.html" %}</ul>{% endfor %}
+        </div>
         <div id="lib-more">
-          {% if self.left(list) > 0 %}{{
-              kit::Button::quiet("Show more ({} more)"|format(self.left(list)))
-                  .href(self.more())
-                  .more()
-                  .class("mt-2")
-          }}{% endif %}
+          {% if let Some(rest) = self.rest(list) %}<a class="mt-2 inline-flex min-h-11 items-center"{{ rest }} data-list="{{ self.list() }}">All {{ total }} albums</a>{% endif %}
         </div>
         {%
             filter kit::wrap(kit::SelectionBar::new(kit::SelectionCount::new(
@@ -40,7 +41,12 @@
           {{ acts.convert("Convert the selected albums to FLAC?") }}
         {% endfilter %}
       {% endfilter %}
-        {% for r in self.drawn(list) %}{% if let Some(o) = self.opened(r) %}{{ o.forms }}{% endif %}{% endfor %}
+        {#- What opens and closes an album. They hold what else is open, for a row to be the same whatever that is. -#}
+        <form id="lib-open"{{ Library::at().form() }} data-visit="stay" hidden>{% call with(at.album) %}{% endcall %}</form>
+        {% for (path, o) in open %}
+          <form id="{{ self.shut(path) }}"{{ Library::at().form() }} data-visit="stay" hidden>{% call with(self.others_open(path)) %}{% endcall %}</form>
+          {{ o.forms }}
+        {% endfor %}
       {% endif %}
   {% endmatch %}
 </div>

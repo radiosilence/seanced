@@ -1,0 +1,1 @@
+- **Long lists are whole again.** The Library, a folder in Browse and what a filter finds in it have all of their list on the page: it opens on the head of the list and the rest follows by itself, so an album far down is a scroll away. Opening an album or a folder leaves everything where it is; in Safari, an album opened far down lost its place.
