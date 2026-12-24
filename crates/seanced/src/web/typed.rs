@@ -164,6 +164,67 @@ async fn an_open_album_is_acted_on_and_the_open_list_follows() {
     assert!(!sent.contains("</body>"), "only what changed: {sent}");
 }
 
+/// A long library opens on the head of its list. An album that is opened in the rest is in one piece of that, which is
+/// all that the page then asks for: the others are as they were.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_album_opened_far_down_the_library_changes_one_piece_of_it() {
+    let service = Service::start().await;
+    let library = &service.app.library;
+    let album = |n: usize| library.root().join("Artist").join(format!("Album {n:03}"));
+    for n in 0..150 {
+        std::fs::create_dir_all(album(n)).unwrap();
+        crate::flac::tests::wav(&album(n).join("01 Track.wav"), 16, 1, 100);
+    }
+    library.rescan().await.unwrap();
+    let router = service.router();
+    let page = async |at: &str| get(&router, at, false, Duration::from_secs(5)).await.1;
+    let rows = |html: &str| html.matches("<li id=\"r").count();
+    let after = |html: &str, what: &str| html.split_once(what).unwrap().1.to_owned();
+    let quoted = |html: &str, what: &str| after(html, what).split_once('"').unwrap().0.to_owned();
+    // The page, all of it where its link leads, and the version by which it knows that from another.
+    let read = async |at: &str| {
+        let head = page(at).await;
+        let link = after(&head, "id=\"lib-more\"");
+        let whole = page(&quoted(&link, "href=\"").replace("&#38;", "&")).await;
+        assert!(!after(&whole, "id=\"lib-more\"").contains("data-visit=\"rest\""));
+        (head, whole, quoted(&link, "data-version=\""))
+    };
+
+    let (head, whole, version) = read("/library").await;
+    assert_eq!((rows(&head), rows(&whole)), (78, 150));
+    let one = album(140).to_string_lossy().into_owned();
+    let two = album(100).to_string_lossy().into_owned();
+    let slot = super::page::library::slot_of(&one);
+    let at = super::page::library::Library::showing(&one);
+    let (head_one, whole_one, version_one) = read(&at.to_string()).await;
+    let (_, whole_two, _) = read(&format!("{at}&{}", album_field(&two))).await;
+
+    let differ = |was: &str, is: &str| {
+        let pieces = |html: &str| -> Vec<String> {
+            let rest = after(html, "id=\"rest\"");
+            let rest = rest.split_once("id=\"lib-more\"").unwrap().0;
+            rest.split("<ul class=\"rows [")
+                .map(str::to_owned)
+                .collect()
+        };
+        let (was, is) = (pieces(was), pieces(is));
+        assert_eq!((was.len(), is.len()), (4, 4));
+        was.iter().zip(&is).filter(|(was, is)| was != is).count()
+    };
+    assert_ne!(version, version_one);
+    assert_eq!(differ(&whole, &whole_one), 1);
+    assert_eq!(differ(&whole_one, &whole_two), 1, "whatever else is open");
+    // What it sends is outside the list, and so on the page before its row is.
+    assert_eq!(rows(&head_one), 78);
+    assert!(head_one.contains(&format!("<form id=\"{slot}-one\">")));
+    assert!(head_one.contains(&format!("<form id=\"{slot}-shut\"")));
+}
+
+fn album_field(path: &str) -> String {
+    let mut field = url::form_urlencoded::Serializer::new(String::new());
+    field.append_pair("album", path).finish()
+}
+
 /// A preview draws all that applying it needs, whether or not something goes with an album.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_preview_is_applied_as_it_is_drawn() {
