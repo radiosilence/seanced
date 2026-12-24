@@ -4,8 +4,6 @@ rust = { version = "latest", components = "rustfmt,clippy" }
 "aqua:rhysd/actionlint" = "1.7.12"
 "aqua:koalaman/shellcheck" = "0.12.0"
 hk = "2.18.0"
-# Rebuilds and restarts the service as its sources change (`mise run dev`).
-"aqua:watchexec/watchexec" = "2.9.1"
 node = "26"
 # Compiles crates/seanced/styles/ into the committed assets/app.css (`mise run web:css`).
 "github:tailwindlabs/tailwindcss" = "4.3.5"

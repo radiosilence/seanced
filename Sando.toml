@@ -1,0 +1,18 @@
+# How `mise run dev` runs the service. It is deployed as its binary, which has its assets built in and is told where to
+# listen by `UI_ADDR`, so nothing here is about a deployment.
+
+[app]
+package = "seanced"
+ready = "/healthz"
+
+[dev]
+# It signs in to the Soulseek network once, holds its database, and listens on two more ports.
+overlap = false
+
+# What it writes is built into the service, which is then built again.
+[[steps]]
+name = "style"
+build = "mise run web:css"
+dev = "mise run web:css"
+# Every file that a class can be in, and the version of the kit.
+on = ["crates/seanced/styles/**", "crates/seanced/templates/**", "crates/seanced/src/**", "Cargo.lock"]

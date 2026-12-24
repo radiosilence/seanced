@@ -1,0 +1,1 @@
+- **`mise run dev` shows each change in the open page.** It runs the service under `sdo dev` in place of watchexec, which compiles the stylesheet too and shows a compiler's error over the page.
