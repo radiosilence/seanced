@@ -3985,6 +3985,11 @@
     vertical-align: top;
   }
 
+  .text-body {
+    font-size: var(--text-body);
+    line-height: var(--tw-leading, var(--text-body--line-height));
+  }
+
   .text-fine {
     font-size: var(--text-fine);
     line-height: var(--tw-leading, var(--text-fine--line-height));
@@ -4036,6 +4041,10 @@
     text-transform: lowercase;
   }
 
+  .normal-case {
+    text-transform: none;
+  }
+
   .italic {
     font-style: italic;
   }
@@ -4058,12 +4067,12 @@
     filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, );
   }
 
-  .\[contain-intrinsic-block-size\:auto_1100px\] {
-    contain-intrinsic-block-size: auto 1100px;
+  .\[contain-intrinsic-block-size\:auto_1600px\] {
+    contain-intrinsic-block-size: auto 1600px;
   }
 
-  .\[contain-intrinsic-block-size\:auto_2270px\] {
-    contain-intrinsic-block-size: auto 2270px;
+  .\[contain-intrinsic-block-size\:auto_2670px\] {
+    contain-intrinsic-block-size: auto 2670px;
   }
 
   .\[content-visibility\:auto\] {
@@ -4135,6 +4144,16 @@
 
     .max-sm\:p-3 {
       padding: calc(var(--spacing) * 3);
+    }
+  }
+
+  @media (min-width: 40rem) {
+    .sm\:\[contain-intrinsic-block-size\:auto_1250px\] {
+      contain-intrinsic-block-size: auto 1250px;
+    }
+
+    .sm\:\[contain-intrinsic-block-size\:auto_1720px\] {
+      contain-intrinsic-block-size: auto 1720px;
     }
   }
 

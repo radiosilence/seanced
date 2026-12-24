@@ -19,7 +19,7 @@
           {% include "library/rows.html" %}
         </ul>
         <div{{ askamastar::rest(pieces::REST) }}>
-          {% for rows in self.pieces(list) %}<ul class="rows [content-visibility:auto] [contain-intrinsic-block-size:auto_2270px]">{% include "library/rows.html" %}</ul>{% endfor %}
+          {% for rows in self.pieces(list) %}<ul class="rows [content-visibility:auto] [contain-intrinsic-block-size:auto_2670px] sm:[contain-intrinsic-block-size:auto_1720px]">{% include "library/rows.html" %}</ul>{% endfor %}
         </div>
         <div id="lib-more">
           {% if let Some(rest) = self.rest(list) %}<a class="mt-2 inline-flex min-h-11 items-center"{{ rest }}>All {{ total }} albums</a>{% endif %}

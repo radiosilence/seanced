@@ -283,7 +283,8 @@ impl LibraryView {
         let title = kit::Button::link(self.title(r))
             .submit()
             .attr("aria-expanded", is_open.to_string())
-            .class("min-w-0 text-left font-semibold wrap-anywhere text-brand no-underline")
+            .class("min-w-0 text-left text-body font-semibold normal-case wrap-anywhere")
+            .class("text-brand no-underline")
             .class("hover:text-brand hover:underline active:text-brand active:opacity-60");
         if is_open {
             title.attr("form", self.shut(path))
