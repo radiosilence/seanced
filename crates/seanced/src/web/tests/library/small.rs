@@ -1,6 +1,6 @@
 //! The small covers beside albums in a list.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -33,9 +33,11 @@ async fn ask(router: &Router, at: &str, has: &str) -> (StatusCode, HeaderMap, Ve
     (parts.status, parts.headers, body.to_vec())
 }
 
-/// An album of one track, which was last written an hour ago.
+/// An album of one track, which was last written an hour ago. Answers its path with the platform's separators, as the
+/// library has it.
 pub(super) fn album(at: &Path) -> String {
-    std::fs::create_dir_all(at).unwrap();
+    let at: PathBuf = at.components().collect();
+    std::fs::create_dir_all(&at).unwrap();
     let track = at.join("01 Track.wav");
     crate::flac::tests::wav(&track, 16, 1, 100);
     let track = std::fs::File::options().write(true).open(track).unwrap();
