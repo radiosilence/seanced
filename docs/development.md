@@ -36,9 +36,11 @@ against the same test server, with no sign-in, so the web UI can be worked on
 without a Soulseek account. It writes a few short FLACs of noise with ffmpeg
 into a library and onto one sharing peer, `dev-sharer`, so the library has
 albums and a search for "fetch me" or "debut" finds something to download.
-watchexec rebuilds and restarts the service when anything under
-`crates/seanced` changes; a template whose classes changed still needs
-`mise run web:css`. Everything lives in `.dev/`, which can be deleted to start again.
+[`sdo dev`](https://github.com/radiosilence/sando) compiles the stylesheet and the
+service again when a file changes and shows the result in the open pages, with a
+compiler's error over them until it is fixed. It stops the service before starting
+the next (`overlap` in `Sando.toml`), and requests wait in between. Everything lives
+in `.dev/`, which can be deleted to start again.
 
 ## The web UI's markup and stylesheet
 

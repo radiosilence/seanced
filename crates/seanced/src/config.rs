@@ -169,7 +169,10 @@ impl Config {
             None => vec![library_dir.clone()],
         };
 
-        let ui_addr = v.or("UI_ADDR", "0.0.0.0:8080");
+        // `sdo dev` says where to listen, behind its proxy.
+        let ui_addr = v
+            .opt("SANDO_ADDR")
+            .unwrap_or_else(|| v.or("UI_ADDR", "0.0.0.0:8080"));
         if oidc.is_none() && !ui_addr.starts_with("127.0.0.1:") && !ui_addr.starts_with("[::1]:") {
             bail!(
                 "UI_INSECURE_NO_AUTH serves the UI with no sign-in; UI_ADDR must then be loopback, not {ui_addr}"
