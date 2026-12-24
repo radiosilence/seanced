@@ -272,6 +272,21 @@ fn a_long_folder_opens_on_its_head_and_leads_to_all_of_it() {
 }
 
 #[test]
+fn what_expands_a_folder_is_no_submit_until_it_is_pressed() {
+    let dirs: Vec<Directory> = (0..3).map(|i| dir(&format!("@@m\\{i}"), 1)).collect();
+    let html = Shares::tree(&place("@@m", &["@@m\\1"]), &dirs, None, false, false).draw();
+    let tags = html.split("<button").filter_map(|b| b.split_once('>'));
+    let toggles: Vec<_> = tags.filter(|(tag, _)| tag.contains(FOLDER)).collect();
+    assert_eq!(toggles.len(), 3);
+    for (tag, _) in toggles {
+        assert!(
+            tag.contains("type=\"button\"") && tag.contains(" form=\""),
+            "{tag}"
+        );
+    }
+}
+
+#[test]
 fn a_folder_without_end_is_drawn_as_far_as_its_address_says() {
     let dirs = [dir("@@m", 2 * ROWS + 1)];
     let what = [TICK, REST, "Show more"];

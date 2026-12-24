@@ -34,7 +34,7 @@ async fn ask(router: &Router, at: &str, has: &str) -> (StatusCode, HeaderMap, Ve
 }
 
 /// An album of one track, which was last written an hour ago.
-fn album(at: &Path) -> String {
+pub(super) fn album(at: &Path) -> String {
     std::fs::create_dir_all(at).unwrap();
     let track = at.join("01 Track.wav");
     crate::flac::tests::wav(&track, 16, 1, 100);

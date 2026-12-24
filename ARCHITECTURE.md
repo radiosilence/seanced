@@ -141,20 +141,25 @@ again and is sent the pieces that differ. For few to differ, a row of the
 Library stays in its piece while others come and go, which also keeps what is
 ticked in it (`pieces::cut`), and it does not say what else is open: an album or
 a folder is opened by a button of a form outside the list, which holds the rest
-of the address. The link also names the list (`data-list`), by its address
+of the address. That button is a plain one until it is pressed, when the frame
+makes it a submit: Chromium goes through a form's fields for each submit put in
+the page, which for thousands of rows is most of the time they take. The link also names the list (`data-list`), by its address
 without what is open, for it to stay where it is as something opens. A peer's
 folder has as many rows as the peer says, so from 5,000 on Browse has a "Show
 more", and its pieces are counted from the start for those that are there to
 stay.
 
-An album in a list has its cover beside it (`library::small`), which costs the
-list nothing to draw: the row has only an address, by the album's key, and the
-browser asks for the covers it comes near. Most covers are inside the music, and
-some are 4000 pixels on a side, so the first to ask has it read and shrunk, a few
-at a time, and it is kept in `STATE_DIR/covers` for as long as the album's folder
-stays as it was. A browser shows the one it has while it asks whether that has
-changed. The address has a version, of when the music or a cover set here was
-last written, for a page already open to ask for the new one.
+An album in a list has its cover beside it (`library::small`), which costs the list
+nothing to draw: the row has only an address, by the album's key, and the browser
+asks for the covers it comes near. Most covers are inside the music, and some are
+4000 pixels on a side, so the first to ask has it read and shrunk, a few at a time
+and within a limit of memory, and it is kept in `STATE_DIR/covers` for as long as
+the files beside the music stay as they were. One that cannot be read is logged and
+not kept, and is asked for again some minutes later. A browser shows the one it has
+while it asks whether that has changed. The address has a version, of when the music
+or a cover set here was last written, for a page already open to ask for the new
+one. The latter is kept in `STATE_DIR/covered.json`, since going back to an earlier
+version would show the picture the browser has from then.
 
 One without an end, or whose rows each cost a query, grows: the history of downloads
 and of uploads, and what a search finds. Its "Show more" is a `more`, which is

@@ -1,4 +1,9 @@
+use std::time::Duration;
+
+use askama_datastar::escaping::get;
+
 use crate::library::{AlbumMove, by_path, discogs_master, release_id};
+use crate::web::fixture::Service;
 use crate::web::page::library::art::*;
 use crate::web::page::library::filter::*;
 use crate::web::page::library::plan::album::*;
@@ -310,4 +315,18 @@ fn a_discogs_release_is_its_id_or_a_link_to_it() {
     assert_eq!(release_id("discogs:12a"), None);
     assert_eq!(release_id("discogs:"), None);
     assert_eq!(release_id("https://musicbrainz.org/release/123"), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_opens_an_album_is_no_submit_until_it_is_pressed() {
+    let service = Service::start().await;
+    let library = &service.app.library;
+    small::album(&library.root().join("Burial/Untrue"));
+    library.rescan().await.unwrap();
+    let router = service.router();
+    let (_, page) = get(&router, "/library", false, Duration::from_secs(5)).await;
+    let (_, rows) = page.split_once("id=\"lib-rows\"").unwrap();
+    let (rows, _) = rows.split_once("</ul>").unwrap();
+    assert!(rows.contains("form=\"lib-open\""), "{rows}");
+    assert!(!rows.contains("type=\"submit\""), "{rows}");
 }
