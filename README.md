@@ -1,3 +1,5 @@
+<img alt="" src="crates/seanced/assets/icon.svg" width="96">
+
 # séanced
 
 séanced is a Soulseek client and music library manager that runs as a service
