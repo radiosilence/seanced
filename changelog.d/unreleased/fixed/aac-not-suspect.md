@@ -1,0 +1,1 @@
+- **An AAC album is no longer held as fake lossless.** The spectral check left AAC out only where the build had no decoder for it, and sift brings one in, so every `.m4a` album was measured as lossless and could stop in `suspect`. It now goes by the file's codec: ALAC is checked, AAC is not.

@@ -2163,9 +2163,8 @@ impl Jobs {
         id: Uuid,
         dir: &std::path::Path,
     ) -> Vec<crate::analysis::TrackAnalysis> {
-        // `m4a` holds ALAC or AAC; `analyse` answers None for AAC, which
-        // this build does not decode. APE and WavPack have no decoder here
-        // at all, so they are not looked at.
+        // `m4a` holds ALAC or AAC; `analyse` answers None for AAC. APE and
+        // WavPack have no decoder here at all, so they are not looked at.
         const LOSSLESS: &[&str] = &["flac", "wav", "aiff", "aif", "alac", "m4a"];
         let mut files = Vec::new();
         let mut stack = vec![dir.to_path_buf()];

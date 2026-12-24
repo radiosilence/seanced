@@ -22,6 +22,7 @@ use anyhow::{Context, Result, anyhow};
 use rustfft::{FftPlanner, num_complex::Complex32};
 use serde::{Deserialize, Serialize};
 use symphonia::core::codecs::audio::AudioDecoderOptions;
+use symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, TrackType};
@@ -116,9 +117,9 @@ impl TrackAnalysis {
 }
 
 /// Analyse one file, writing its spectrogram to `spectrogram` if given.
-/// `None` for audio in a codec this build does not decode (AAC in an `.m4a`,
-/// which is lossy and needs no analysis); an error for a file that does not
-/// read, which is damage.
+/// `None` for AAC, which an `.m4a` may hold and which is lossy without
+/// claiming otherwise, and for a codec this build does not decode; an error
+/// for a file that does not read, which is damage.
 ///
 /// CPU-bound for a few seconds per track; call it from a blocking thread.
 pub fn analyse(path: &Path, spectrogram: Option<&Path>) -> Result<Option<TrackAnalysis>> {
@@ -213,6 +214,11 @@ fn decode(path: &Path) -> Result<Option<Decoded>> {
         .and_then(|p| p.audio())
         .ok_or_else(|| anyhow!("no audio parameters"))?
         .clone();
+    // By name, not by the lack of a decoder: a dependency can turn on
+    // symphonia's AAC decoder for the whole build.
+    if params.codec == CODEC_ID_AAC {
+        return Ok(None);
+    }
     let track_id = track.id;
     let total_frames = track.num_frames;
     let sample_rate = params
@@ -618,6 +624,17 @@ mod tests {
         let e = analyse(&path, None).unwrap_err();
         let t = TrackAnalysis::unreadable("broken.flac".into(), format!("{e:#}"));
         assert!(t.damaged());
+    }
+
+    #[test]
+    fn an_m4a_is_analysed_for_alac_and_not_for_aac() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+        assert!(
+            analyse(&fixtures.join("alac-16.m4a"), None)
+                .unwrap()
+                .is_some()
+        );
+        assert!(analyse(&fixtures.join("aac.m4a"), None).unwrap().is_none());
     }
 
     #[test]
