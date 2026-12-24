@@ -3,12 +3,20 @@
     {% match read.art %}
       {% when Err(e) %}{{ kit::Notice::bad(e) }}
       {% when Ok(art) %}
-        {% if let Some(src) = read.cover %}<a href="{{ src }}" target="_blank" rel="noopener" class="flex-none">{{ kit::Artwork::new(src).alt("Cover of {}"|format(title)).class("size-32") }}</a>{% endif %}
+        {% if let Some(src) = read.cover %}
+          <a href="{{ src }}" target="_blank" rel="noopener" class="flex-none">
+            {{ kit::Artwork::new(src).alt("Cover of {}"|format(title)).class("size-32") }}
+          </a>
+        {% endif %}
         <div class="min-w-0 flex-1 text-meta text-muted wrap-anywhere">
           {% for c in art.cover_files %}<p class="my-0.5">{% if loop.first %}Cover file{% else %}Also{% endif %}: {{ self.cover_file(c) }}</p>{% endfor %}
-          {% for (desc, n) in self.embedded() %}<p class="my-0.5">Embedded: {{ desc }}, in {{ n }} of {{ art.files.len() }} file{{ art.files.len()|pluralize }}</p>{% endfor %}
+          {% for (desc, n) in self.embedded() %}
+            <p class="my-0.5">Embedded: {{ desc }}, in {{ n }} of {{ art.files.len() }} file{{ art.files.len()|pluralize }}</p>
+          {% endfor %}
           {% if art.cover_files.is_empty() && self.embedded().is_empty() %}<p class="my-0.5">No art: nothing embedded and no cover image.</p>{% endif %}
-          {% if self.unreadable() > 0 %}<p class="my-0.5 text-warn">{{ self.unreadable() }} file{{ self.unreadable()|pluralize }} could not be read for pictures.</p>{% endif %}
+          {% if self.unreadable() > 0 %}
+            <p class="my-0.5 text-warn">{{ self.unreadable() }} file{{ self.unreadable()|pluralize }} could not be read for pictures.</p>
+          {% endif %}
         </div>
     {% endmatch %}
   {% else %}<p class="text-meta text-muted">{{ kit::Spinner::new() }} Reading the art…</p>{% endif %}

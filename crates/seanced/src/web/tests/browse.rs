@@ -343,7 +343,7 @@ fn pieces(p: &Place, dirs: &[Directory]) -> Vec<String> {
     let html = Shares::tree(&whole(p), dirs, None, false, false).draw();
     let html = html.split_once("id=\"rest\"").unwrap().1;
     let html = html.split_once("id=\"browse-open\"").unwrap().0;
-    let pieces = html.split("<ul class=\"[content").skip(1);
+    let pieces = html.split("class=\"[content").skip(1);
     pieces.map(str::to_owned).collect()
 }
 

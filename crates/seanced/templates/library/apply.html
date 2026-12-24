@@ -1,4 +1,10 @@
 {#- After the preview's last album, inside its selection, which counts what is ticked beside the apply. -#}
 <div id="{{ slot }}-pv-apply" class="mt-2.5 flex flex-wrap items-center gap-2">
-  {%- if let Some(action) = action %}{{ kit::Button::primary(action.name()).post(Apply::at(*action)).sends("{}-apply"|format(slot)) }}{{ kit::SelectionCount::new("{} album ticked", "{} albums ticked").class("text-meta text-muted") }}{% endif -%}
+  {%- if let Some(action) = action %}
+    {{
+        kit::Button::primary(action.name()).post(Apply::at(*action)).sends("{}-apply"|format(slot))
+    }}{{
+        kit::SelectionCount::new("{} album ticked", "{} albums ticked")
+            .class("text-meta text-muted")
+    }}{% endif -%}
   {{ kit::Button::quiet("Cancel").get(self.dismiss()) }}</div>
