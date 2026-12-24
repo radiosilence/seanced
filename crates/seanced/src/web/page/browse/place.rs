@@ -52,6 +52,8 @@ pub(in crate::web) struct Place {
     pub(in crate::web) shown: usize,
     /// The most drawn of what the filter finds.
     pub(in crate::web) found: usize,
+    /// All of those are drawn, and not the head of the list alone.
+    pub(in crate::web) whole: bool,
 }
 
 /// `path` lies below `dir`, at any depth.
@@ -77,10 +79,11 @@ impl Place {
             filter: q.filter.trim().to_string(),
             shown: q.shown,
             found: q.found,
+            whole: q.whole,
         }
     }
 
-    fn rel(&self, path: &[u8]) -> String {
+    pub(super) fn rel(&self, path: &[u8]) -> String {
         if path == self.at.as_slice() {
             return ".".into();
         }
@@ -96,6 +99,7 @@ impl Place {
         }
     }
 
+    /// The page at this place, which draws the head of its list.
     pub(in crate::web) fn address(&self) -> Browse {
         Browse::at()
             .username(&self.username)
@@ -153,6 +157,7 @@ impl Place {
             filter: String::new(),
             shown: ROWS,
             found: ROWS,
+            whole: false,
         }
         .address()
     }

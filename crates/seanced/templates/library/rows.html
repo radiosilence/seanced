@@ -1,4 +1,4 @@
-{% for r in self.drawn(list) %}
+{% for r in rows %}
   {% if r.leads %}<li id="{{ self.row_id(r) }}-set" class="pt-4 text-meta text-muted"><span class="min-w-0 wrap-anywhere">{{ self.title(r) }}: {{ r.others.len() + 1 }} copies</span></li>{% endif %}
   <li id="{{ self.row_id(r) }}" class="flex-wrap items-start">
     {%
@@ -10,11 +10,7 @@
     {% if r.spare().is_some() %}{{ select.data("kit-tags", "spare") }}{% else %}{{ select }}{% endif %}
     <div class="min-w-0 flex-1">
       <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-        {{
-            kit::Link::new(self.title(r), self.toggle(r))
-                .class("min-w-0 font-semibold wrap-anywhere")
-                .stay()
-        }}
+        {{ self.toggle(r) }}
         {% if r.spare().is_some() %}{{ crate::web::state("spare", "spare") }}{% endif %}
         {% if r.kept() %}{{ crate::web::state("keep", "kept") }}{% endif %}
         {% if r.album.untagged > 0 %}{{ kit::Status::warn("{} without full tags"|format(r.album.untagged)) }}{% endif %}

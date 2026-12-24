@@ -41,6 +41,7 @@ mod fixture;
 mod layout;
 mod page;
 mod peer;
+mod pieces;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! The albums the page lists and has open, worked out beside it and kept until the library changes.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher as _};
 use std::sync::Arc;
 
 use axum::response::Result;
@@ -14,7 +15,7 @@ use crate::live::{Topic, Watched};
 use crate::web::{UiState, field};
 
 /// What the whole library says about one album beyond its tags.
-#[derive(Clone)]
+#[derive(Clone, Hash)]
 pub(super) struct Marks {
     /// Held more than once: the copy kept, and for a spare, why it is one.
     pub(super) dup: Option<Dup>,
@@ -23,7 +24,7 @@ pub(super) struct Marks {
     refile: Option<(Change, Result<String, String>)>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Hash)]
 pub(in crate::web) struct Dup {
     pub(super) keep: String,
     /// Why this copy is spare; none for the copy kept.
@@ -62,6 +63,7 @@ fn marks(o: &Overview, root: &str) -> HashMap<String, Marks> {
     out
 }
 
+#[derive(Hash)]
 pub(in crate::web) struct Row {
     pub(super) album: LibraryAlbum,
     pub(super) marks: Option<Marks>,
@@ -128,6 +130,20 @@ pub(super) struct Listed {
     pub(super) rows: Vec<Row>,
     /// Spare copies among them.
     pub(super) spares: usize,
+    /// Another once anything in a row is.
+    pub(super) version: u64,
+}
+
+impl Listed {
+    fn of(rows: Vec<Row>) -> Self {
+        let mut version = DefaultHasher::new();
+        rows.hash(&mut version);
+        Self {
+            spares: rows.iter().filter(|r| r.spare().is_some()).count(),
+            rows,
+            version: version.finish(),
+        }
+    }
 }
 
 /// What an open album's files hold.
@@ -149,7 +165,6 @@ pub(super) struct Art {
 /// What the folder at `path` holds, as one number that differs once a file in
 /// it is added, removed or written.
 pub(in crate::web) async fn folder(path: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
     fn read(
         dir: &std::path::Path,
         found: &mut Vec<(std::path::PathBuf, u64, Option<std::time::SystemTime>)>,
@@ -169,7 +184,7 @@ pub(in crate::web) async fn folder(path: &str) -> u64 {
         found.sort();
         found
     });
-    let mut hasher = std::hash::DefaultHasher::new();
+    let mut hasher = DefaultHasher::new();
     found.await.unwrap_or_default().hash(&mut hasher);
     hasher.finish()
 }
@@ -208,12 +223,8 @@ impl Shelf {
                 let (s, key) = (s.clone(), key.clone());
                 async move {
                     let list = listing(&s, &key.0).await;
-                    let list = list.map_err(|e| format!("{e:#}")).map(|rows| {
-                        Arc::new(Listed {
-                            spares: rows.iter().filter(|r| r.spare().is_some()).count(),
-                            rows,
-                        })
-                    });
+                    let list = list.map_err(|e| format!("{e:#}"));
+                    let list = list.map(|rows| Arc::new(Listed::of(rows)));
                     s.shelf.0.write(|shelf| {
                         shelf.listing.remove(&key);
                         shelf.lists.retain(|(k, _, _)| *k != key);

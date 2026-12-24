@@ -1,17 +1,19 @@
 //! A peer's folders as the page lists them: a level at a time, or those a filter finds.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher as _};
 
 use askama::Template;
 use askama_datastar::Html;
+use askamastar::Address as _;
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::Directory;
 
+use super::Browse;
 use super::downloads::{DownloadFile, DownloadFiles, DownloadTree};
 use super::place::{Key, Place, under, within};
-use super::{Browse, ROWS};
-use crate::web::Draw;
+use crate::web::{Draw, pieces};
 
 pub(in crate::web) struct Child {
     pub(in crate::web) path: Vec<u8>,
@@ -95,7 +97,7 @@ pub(in crate::web) struct FolderRow {
     /// Files in it and every folder under it.
     files: usize,
     go: Browse,
-    toggle: Browse,
+    toggle: kit::Button<'static>,
     /// Its own rows, drawn when it is expanded.
     inner: Option<Html>,
 }
@@ -105,54 +107,49 @@ pub(in crate::web) enum Node {
     File(FileRow),
 }
 
-/// The rows of one folder in the tree: its folders, then its files. Folders
-/// expanded in the address are drawn with their own rows beneath them. The
-/// open folder has as many rows as the address says, and an expanded one the
-/// first [`ROWS`], with a link to open it for the rest: it takes no row off the
-/// page, and does not grow above what is being read.
+/// Rows of one folder in the tree: its folders, then its files. Folders
+/// expanded in the address are drawn with their own rows beneath them.
 #[derive(Template)]
 #[template(path = "browse/nodes.html")]
-pub(in crate::web) struct Nodes {
-    username: String,
-    nodes: Vec<Node>,
-    /// The way to the rest, where there are more.
-    rest: Option<kit::Button<'static>>,
+struct Nodes<'a> {
+    username: &'a str,
+    nodes: &'a [Node],
+    /// The way to the rest of an expanded folder that has more than [`INNER`].
+    all: Option<kit::Button<'static>>,
     /// They are the open folder's own, whose files can be ticked.
     top: bool,
     /// This client's own shares, which there is nothing to download from.
     mine: bool,
 }
 
-impl Nodes {
+impl Nodes<'_> {
     fn size(&self, b: &u64) -> String {
         kit::size(*b)
     }
-    /// Whether a file of the folder itself is among them.
-    pub(super) fn has_files(&self) -> bool {
-        self.nodes.iter().any(|n| matches!(n, Node::File(_)))
-    }
 }
 
-/// The rows of the folder at `at`.
-pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool) -> Nodes {
-    let (children, here) = level(dirs, at);
+/// The most rows of a folder expanded in place, which ends in a link to open it
+/// for the rest.
+const INNER: usize = 200;
+
+/// The first rows of the folder at `at`, as many as `most` says of how many
+/// there are.
+fn nodes(
+    p: &Place,
+    (children, here): (Vec<Child>, Option<&Directory>),
+    at: &[u8],
+    dirs: &[Directory],
+    mine: bool,
+    most: impl FnOnce(usize) -> usize,
+) -> (Vec<Node>, usize) {
     let files = here.map_or(&[][..], |d| &d.files);
     let count = children.len() + files.len();
-    let top = at == p.at.as_slice();
-    let rows = if top { p.shown } else { ROWS };
-    let rest = (count > rows).then(|| {
-        if top {
-            kit::Button::quiet("Show more").href(p.more()).more()
-        } else {
-            kit::Button::quiet(format!("Show all {count}")).href(p.go(at))
-        }
-    });
     let folders = children.into_iter().map(|c| {
         let inner = p.open.contains(&c.path);
         Node::Folder(Box::new(FolderRow {
             go: p.go(&c.path),
-            toggle: p.toggle(&c.path),
-            inner: inner.then(|| tree(p, dirs, &c.path, mine).draw()),
+            toggle: toggle(p, &c, inner),
+            inner: inner.then(|| expanded(p, dirs, &c.path, mine)),
             name: c.name,
             key: Key(c.path),
             files: c.files,
@@ -169,13 +166,156 @@ pub(in crate::web) fn tree(p: &Place, dirs: &[Directory], at: &[u8], mine: bool)
             quality: quality(f),
         })
     });
+    (folders.chain(files).take(most(count)).collect(), count)
+}
+
+/// Expands a folder in place, or collapses it.
+fn toggle(p: &Place, folder: &Child, is_open: bool) -> kit::Button<'static> {
+    let (does, glyph) = if is_open {
+        ("Collapse", kit::icon::CHEVRON_DOWN)
+    } else {
+        ("Expand", kit::icon::CHEVRON_RIGHT)
+    };
+    let button = kit::Button::quiet(format!("{does} {}", folder.name))
+        .icon_only(glyph)
+        .submit()
+        .attr("aria-expanded", is_open.to_string())
+        .class("size-auto min-h-0 w-[1em] flex-none text-muted");
+    if is_open {
+        button.attr("form", format!("shut-{}", Key(folder.path.clone())))
+    } else {
+        button
+            .attr("form", "browse-open")
+            .named(Browse::OPEN, p.rel(&folder.path))
+    }
+}
+
+/// The rows of a folder expanded in place. They are no more than [`INNER`]: it
+/// takes none of the open folder's off the page, and does not grow above what
+/// is being read.
+fn expanded(p: &Place, dirs: &[Directory], at: &[u8], mine: bool) -> Html {
+    let (nodes, count) = nodes(p, level(dirs, at), at, dirs, mine, |_| INNER);
+    let all = (count > INNER).then(|| {
+        let all = kit::Button::quiet(format!("Show all {count}"));
+        all.href(p.go(at))
+    });
+    let username = &p.username;
     Nodes {
-        username: p.username.clone(),
-        nodes: folders.chain(files).take(rows).collect(),
-        rest,
-        top,
+        username,
+        nodes: &nodes,
+        all,
+        top: false,
         mine,
     }
+    .draw()
+}
+
+/// A list that can be thousands long, as [`pieces`] has it.
+#[derive(Template)]
+#[template(path = "browse/long.html")]
+pub(super) struct Long {
+    /// Its rows, or those at its head.
+    head: Html,
+    pieces: Vec<Html>,
+    /// How many rows it has.
+    total: usize,
+    /// The link to all of them, where these are not.
+    rest: Option<Html>,
+    /// The same with more of them, where there are more than the address says.
+    more: Option<Browse>,
+}
+
+impl Long {
+    /// `rows` of the `count` there are, which `draw` draws some of.
+    fn of<T>(
+        p: &Place,
+        rows: &[T],
+        count: usize,
+        most: usize,
+        version: u64,
+        draw: impl Fn(&[T]) -> Html,
+    ) -> Self {
+        let total = count.min(most);
+        let whole = p.address().whole(true);
+        Self {
+            head: draw(&rows[..pieces::head(rows.len())]),
+            pieces: pieces::rest(rows).map(draw).collect(),
+            total,
+            rest: (rows.len() < total).then(|| whole.rest(pieces::REST, version)),
+            more: (count > total).then(|| p.more()),
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.total == 0
+    }
+}
+
+/// How many of `count` rows are drawn, where the address asks for `most`.
+fn drawn(p: &Place, count: usize, most: usize) -> usize {
+    let total = count.min(most);
+    if p.whole { total } else { pieces::head(total) }
+}
+
+/// The rows of the open folder, and whether files of its own are among them.
+pub(super) fn folder(p: &Place, dirs: &[Directory], mine: bool) -> (Long, bool) {
+    let level = level(dirs, &p.at);
+    let has_files = level.0.len() < p.shown && level.1.is_some_and(|d| !d.files.is_empty());
+    let (nodes, count) = nodes(p, level, &p.at, dirs, mine, |count| {
+        drawn(p, count, p.shown)
+    });
+    let username = &p.username;
+    let draw = |nodes: &[Node]| {
+        Nodes {
+            username,
+            nodes,
+            all: None,
+            top: true,
+            mine,
+        }
+        .draw()
+    };
+    let version = version(p, dirs, mine);
+    (
+        Long::of(p, &nodes, count, p.shown, version, draw),
+        has_files,
+    )
+}
+
+/// What the filter finds, and how much that is.
+pub(super) fn filtered(p: &Place, dirs: &[Directory], mine: bool) -> (Long, usize) {
+    let (mut hits, total) = found(p, dirs);
+    hits.truncate(drawn(p, total, p.found));
+    let username = &p.username;
+    let draw = |hits: &[Hit]| {
+        Hits {
+            username,
+            hits,
+            mine,
+        }
+        .draw()
+    };
+    let version = version(p, dirs, mine);
+    (Long::of(p, &hits, total, p.found, version, draw), total)
+}
+
+/// Another once anything that is drawn of `dirs` at `p` is.
+fn version(p: &Place, dirs: &[Directory], mine: bool) -> u64 {
+    let mut version = DefaultHasher::new();
+    mine.hash(&mut version);
+    for d in dirs {
+        let name = d.name.as_bytes();
+        if !within(name, &p.at) {
+            continue;
+        }
+        (name, d.files.len()).hash(&mut version);
+        if !p.filter.is_empty() || name == p.at || p.open.contains(name) {
+            for f in &d.files {
+                (f.name.as_bytes(), f.size, quality(f)).hash(&mut version);
+            }
+        }
+    }
+    version.finish()
 }
 
 pub(in crate::web) struct FolderHit {
@@ -282,18 +422,16 @@ pub(in crate::web) fn found(p: &Place, dirs: &[Directory]) -> (Vec<Hit>, usize) 
     (hits, total)
 }
 
+/// Rows of what the filter found.
 #[derive(Template)]
-#[template(path = "browse/found.html")]
-pub(super) struct Found {
-    pub(super) username: String,
-    pub(super) hits: Vec<Hit>,
-    pub(super) total: usize,
-    /// The same with more of them, where there are more.
-    pub(super) more: Option<Browse>,
-    pub(super) mine: bool,
+#[template(path = "browse/hits.html")]
+struct Hits<'a> {
+    username: &'a str,
+    hits: &'a [Hit],
+    mine: bool,
 }
 
-impl Found {
+impl Hits<'_> {
     fn size(&self, b: &u64) -> String {
         kit::size(*b)
     }
