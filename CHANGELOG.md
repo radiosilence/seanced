@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.51.0
+
+### Added
+
+- **Albums show their covers in lists.** Each row of the Library has the album's cover beside its box, as do the preview of an action on several albums and the albums on Downloads that are in the library. A cover is fetched as its row comes near the screen, and a small copy of it is kept in `STATE_DIR/covers`, around 10 kB an album, so that it is read from the music once. On a phone the date of import is now under the album's name.
+
+### Fixed
+
+- **A long list fills in sooner.** All of a library of 7,000 albums is there in about two seconds in Chrome, where it took about six, and a long folder in Browse is quicker in the same way. Opening an album or a folder in a list now needs scripts.
+- **A page left open no longer breaks signing in.** A picture asked for after the session had ended began the sign-in again, and one under way in another tab could then fail with “state mismatch”.
+
+### Internal
+
+- **The README begins with the logo.** It is the application's own icon, so the repository can be told by it on GitHub.
+- **The tests of the covers pass on Windows.** They named an album by a path that Windows spells otherwise.
+
 ## 0.50.0
 
 ### Changed
