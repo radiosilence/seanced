@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.50.0
+
+### Changed
+
+- **Long lists are whole again.** The Library, a folder in Browse and what a filter finds in it have all of their list on the page: it opens on the head of the list and the rest follows by itself, so an album far down is a scroll away. Opening an album or a folder leaves everything where it is; in Safari, an album opened far down lost its place.
+
+### Fixed
+
+- **Safari answers sooner on a long page.** It worked out the look of the whole page again at every change, however small. A folder expanded in Browse with 2,600 rows on the page holds it up for 130 ms now, where it was 210.
+- **An open album fits a phone.** With its tags being edited it was wider than the screen, and "Credit artists" was cut off at the edge.
+
 ## 0.49.4
 
 ### Fixed
