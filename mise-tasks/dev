@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #MISE description="Run the service on http://127.0.0.1:8090, showing each change in the open page"
-#MISE tools={"github:radiosilence/sando"="0.6.1"}
+#MISE tools={"github:radiosilence/sando"="0.6.0"}
 # Run the service against a Soulseek network on this machine, with dummy
 # albums in the library and on one sharing peer. `sdo dev` rebuilds it when its
 # sources change. Everything lives under .dev/; delete it to start afresh.
