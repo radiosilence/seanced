@@ -54,8 +54,11 @@ pub struct Library {
     /// listings filter and sort this in memory instead.
     all: Mutex<Option<(u64, Arc<Vec<Album>>)>>,
     /// When this service last put a cover image in the folder at each path,
-    /// in seconds since the epoch: the index knows of the music alone.
+    /// in seconds since the epoch: the index knows of the music alone. Kept
+    /// in a file beside it, or a browser would be sent back to the picture
+    /// it had before.
     covered: parking_lot::Mutex<HashMap<String, i64>>,
+    covered_file: PathBuf,
     cfg: sift::Config,
     bin: PathBuf,
     tagger: std::sync::Arc<sift::Importer>,
@@ -615,6 +618,8 @@ impl Library {
         tagger: std::sync::Arc<sift::Importer>,
         bin: PathBuf,
     ) -> anyhow::Result<Self> {
+        let covered_file = index.with_file_name("covered.json");
+        let covered = std::fs::read(&covered_file).unwrap_or_default();
         Ok(Self {
             writer: Mutex::new(sift::library::Library::open(index)?.with_workers(2)),
             readers: (0..READERS)
@@ -630,7 +635,8 @@ impl Library {
             overviews: AtomicU64::new(0),
             quiet: AtomicU64::new(0),
             all: Mutex::new(None),
-            covered: Default::default(),
+            covered: parking_lot::Mutex::new(serde_json::from_slice(&covered).unwrap_or_default()),
+            covered_file,
             cfg: tagger.cfg.clone(),
             bin,
             tagger,
@@ -1021,6 +1027,30 @@ impl Library {
     pub fn art_changed(&self, album: &LibraryAlbum) -> i64 {
         let covered = self.covered.lock().get(&album.path).copied();
         album.changed.max(covered).unwrap_or_default()
+    }
+
+    /// The same for each of the albums at `dirs` that the index holds.
+    pub async fn art_changed_in(&self, dirs: &[&str]) -> anyhow::Result<HashMap<String, i64>> {
+        let index = self.reader().await;
+        let dirs = dirs.iter().map(Path::new);
+        let albums = tokio::task::block_in_place(|| index.albums_in(dirs))?;
+        let albums = albums.iter().map(LibraryAlbum::from);
+        Ok(albums
+            .map(|a| (a.path.clone(), self.art_changed(&a)))
+            .collect())
+    }
+
+    fn cover_written(&self, dir: &str, at: i64) {
+        let mut covered = self.covered.lock();
+        covered.insert(dir.to_string(), at);
+        let part = self.covered_file.with_extension("part");
+        let written = serde_json::to_vec(&*covered)
+            .map_err(std::io::Error::from)
+            .and_then(|all| std::fs::write(&part, all))
+            .and_then(|()| std::fs::rename(&part, &self.covered_file));
+        if let Err(e) = written {
+            tracing::warn!(error = %e, "could not keep when a cover was written");
+        }
     }
 
     /// Albums held more than once. With `bin`, every spare copy is moved to
@@ -2171,7 +2201,7 @@ impl Library {
             return Err(e.context("the art is embedded"));
         }
         if target.file {
-            self.covered.lock().insert(dir.to_string(), at as i64);
+            tokio::task::block_in_place(|| self.cover_written(dir, at as i64));
         }
         self.bump();
         tracing::info!(

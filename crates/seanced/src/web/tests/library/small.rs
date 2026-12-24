@@ -1,6 +1,7 @@
 //! The small covers beside albums in a list.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use askama_datastar::escaping::get;
@@ -10,6 +11,8 @@ use axum::http::{HeaderMap, Request, StatusCode, header};
 use tower::ServiceExt as _;
 
 use crate::art::{Target, dimensions, mime_of};
+use crate::db;
+use crate::library::Library;
 use crate::web::fixture::Service;
 use crate::web::page::library::key;
 
@@ -39,6 +42,15 @@ fn album(at: &Path) -> String {
     let hour = Duration::from_secs(3600);
     track.set_modified(SystemTime::now() - hour).unwrap();
     at.to_string_lossy().into_owned()
+}
+
+fn job(title: &str) -> db::Job {
+    let source = db::Source::Soulseek {
+        username: "ann".into(),
+        folder: title.into(),
+        folder_raw: title.into(),
+    };
+    db::Job::new("listener".into(), title.into(), source, vec![])
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -91,9 +103,99 @@ async fn a_row_has_its_cover_small_until_the_folder_changes() {
         (StatusCode::OK, Some("image/gif"))
     );
     assert_eq!(dimensions(&clear), None);
-    let nowhere = format!("/library/cover/{}", key("/etc"));
-    let (status, ..) = ask(&router, &nowhere, "").await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // The time that it was written outlives the service, so no row goes back to the picture before it.
+    let changed = library.art_changed_in(&[path.as_str()]).await.unwrap();
+    let again = Library::open(
+        &service.root.join("state/library.db"),
+        Arc::new(sift::Importer::new(sift::Config::default())),
+        service.root.join("library-bin"),
+    );
+    let again = again
+        .unwrap()
+        .art_changed_in(&[path.as_str()])
+        .await
+        .unwrap();
+    assert_eq!(again, changed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cover_that_cannot_be_told_is_asked_for_again() {
+    let service = Service::start().await;
+    let library = &service.app.library;
+    let router = service.router();
+    let (broken, odd) = (
+        library.root().join("Burial/Untrue"),
+        library.root().join("Burial/Kindred"),
+    );
+    let (unread, undecoded) = (album(&broken), album(&odd));
+    std::fs::write(odd.join("cover.jpg"), "not a picture").unwrap();
+    library.rescan().await.unwrap();
+    // It goes bad under the index, as on a disk that fails.
+    std::fs::write(broken.join("01 Track.wav"), "not music").unwrap();
+
+    for path in [&unread, &undecoded, "/moved"] {
+        let at = format!("/library/cover/{}", key(path));
+        let (status, about, clear) = ask(&router, &at, "").await;
+        assert_eq!(
+            (status, mime_of(&clear)),
+            (StatusCode::OK, Some("image/gif")),
+            "{path}"
+        );
+        assert_eq!(
+            about[header::CACHE_CONTROL],
+            "private, max-age=300",
+            "{path}"
+        );
+        assert!(
+            !service.root.join("state/covers").join(key(path)).exists(),
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cover_stays_as_albums_beneath_its_own_come() {
+    let service = Service::start().await;
+    let library = &service.app.library;
+    let router = service.router();
+    let loose = album(library.root());
+    library.rescan().await.unwrap();
+    let at = format!("/library/cover/{}", key(&loose));
+    let (_, about, _) = ask(&router, &at, "").await;
+    album(&library.root().join("Burial/Untrue"));
+    let (status, ..) = ask(&router, &at, about[header::ETAG].to_str().unwrap()).await;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn downloads_ask_for_the_cover_that_the_library_does() {
+    let service = Service::start().await;
+    let library = &service.app.library;
+    let router = service.router();
+    let path = album(&library.root().join("Burial/Untrue"));
+    library.rescan().await.unwrap();
+    let (here, moved) = (job("Untrue"), job("Kindred"));
+    for (job, path) in [(&here, path.as_str()), (&moved, "/moved")] {
+        db::insert_job(&service.app.db, job, &[]).await.unwrap();
+        db::set_imported(&service.app.db, job.id, path)
+            .await
+            .unwrap();
+    }
+    let covers = async |at: &str| {
+        let (_, page) = get(&router, at, false, Duration::from_secs(5)).await;
+        let covers = page.split("/library/cover/").skip(1);
+        covers
+            .map(|c| c.split('"').next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let shown = covers("/").await;
+    assert_eq!(
+        shown.len(),
+        1,
+        "the one that moved has no picture to fail: {shown:?}"
+    );
+    assert_eq!(shown, covers("/library").await);
 }
 
 #[tokio::test(flavor = "multi_thread")]

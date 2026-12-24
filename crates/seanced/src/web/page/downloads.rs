@@ -1,6 +1,6 @@
 //! The Downloads tab: the jobs in hand, card by card, then the ones done with.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
@@ -85,7 +85,8 @@ impl Page for Downloads {
     }
 
     fn changes(&self, _: &State<UiState>) -> Changes {
-        live::follow([Topic::Jobs])
+        // An album is imported before the library has it, and its cover.
+        live::follow([Topic::Jobs, Topic::Library])
     }
 }
 
@@ -121,8 +122,9 @@ impl Done {
     }
 }
 
-impl From<crate::db::SettledJob> for Done {
-    fn from(j: crate::db::SettledJob) -> Self {
+impl Done {
+    /// `art` has when the art of each album in the library last changed.
+    fn of(j: crate::db::SettledJob, art: &HashMap<String, i64>) -> Self {
         let title = match j.library_path.as_deref() {
             None => j.title,
             Some(path) => {
@@ -137,13 +139,13 @@ impl From<crate::db::SettledJob> for Done {
             .library_path
             .as_ref()
             .map(|path| Library::showing(path).to_string());
-        let cover = j.library_path.as_ref();
-        let cover = cover.map_or_else(kit::Artwork::empty, |path| small(path, 0));
+        let cover = j.library_path.as_deref();
+        let cover = cover.and_then(|path| Some(small(path, *art.get(path)?)));
         Self {
             id: j.id,
             title,
             href,
-            cover,
+            cover: cover.unwrap_or_else(kit::Artwork::empty),
             cancelled: j.status == "cancelled",
         }
     }
@@ -171,8 +173,13 @@ impl Settled {
                 && !read(crate::db::settled_jobs(&app.db, 1, ""))
                     .await?
                     .is_empty());
+        let paths: Vec<_> = jobs
+            .iter()
+            .filter_map(|j| j.library_path.as_deref())
+            .collect();
+        let art = read(app.library.art_changed_in(&paths)).await?;
         Ok(Self {
-            jobs: jobs.into_iter().map(Done::from).collect(),
+            jobs: jobs.into_iter().map(|j| Done::of(j, &art)).collect(),
             more,
             any,
         })

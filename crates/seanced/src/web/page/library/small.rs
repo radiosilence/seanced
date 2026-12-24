@@ -13,14 +13,26 @@ use koan_kit_web as kit;
 use tokio::sync::Semaphore;
 
 use super::key;
-use super::shelf::folder;
+use super::shelf::files;
+use crate::library::Library;
 use crate::web::UiState;
 
 /// Pixels on a side: three for each that the largest is drawn at.
 const SIDE: u32 = 168;
 
-/// How many are made at once. One takes as much memory as the whole cover does unpacked, 48 MB at 4000 pixels on a side.
+/// How many are made at once.
 const AT_ONCE: usize = 3;
+
+/// The megabytes that those being unpacked may take together: what three of 4000 pixels on a side do, or one as large as
+/// [`shrunk`](crate::art::shrunk) takes.
+const MEMORY: u32 = 450;
+
+/// The megabytes that a cover takes as it is unpacked. A pixel is three bytes, and in a progressive JPEG six more until
+/// all of it is read.
+fn takes((width, height): (u32, u32)) -> u32 {
+    let bytes = (u64::from(width) * u64::from(height)).saturating_mul(9);
+    u32::try_from(bytes / 1_000_000).map_or(MEMORY, |mb| mb.clamp(1, MEMORY))
+}
 
 /// What an album without a cover answers, a clear GIF, for the artwork's own ground to show through it. A picture that
 /// failed would be asked for again, and every file of the album read for it.
@@ -30,6 +42,16 @@ const CLEAR: &[u8] =
 /// A browser shows the one it has at once, and asks behind it whether that is still the cover.
 const CACHED: &str = "private, max-age=0, stale-while-revalidate=31536000";
 
+/// The answer where there is no saying what the cover is: the album has moved, or could not be read. It is not kept, and
+/// is asked for again after a few minutes.
+fn unknown() -> Response {
+    let about = [
+        (header::CACHE_CONTROL, "private, max-age=300"),
+        (header::CONTENT_TYPE, "image/gif"),
+    ];
+    (about, CLEAR).into_response()
+}
+
 /// The covers made: a file for each album, named by its key, that begins with what its folder was at.
 #[derive(Clone)]
 pub(in crate::web) struct Small(Arc<Kept>);
@@ -37,12 +59,33 @@ pub(in crate::web) struct Small(Arc<Kept>);
 struct Kept {
     dir: PathBuf,
     making: Semaphore,
+    memory: Semaphore,
 }
 
 impl Small {
     pub(in crate::web) fn at(dir: PathBuf) -> Self {
-        let making = Semaphore::new(AT_ONCE);
-        Self(Arc::new(Kept { dir, making }))
+        Self(Arc::new(Kept {
+            dir,
+            making: Semaphore::new(AT_ONCE),
+            memory: Semaphore::new(MEMORY as usize),
+        }))
+    }
+
+    /// The cover of the album at `path`, made small, or [`CLEAR`] if it has none.
+    async fn made(&self, library: &Library, path: &str) -> anyhow::Result<Vec<u8>> {
+        // One whose page has been left before its turn is not made: its request was dropped.
+        let _turn = self.0.making.acquire().await?;
+        let Some((bytes, from)) = library.cover(path).await? else {
+            let mut files = library.art(path).await?.files.into_iter();
+            return match files.find_map(|f| Some(anyhow::anyhow!("{}: {}", f.file, f.error?))) {
+                Some(unread) => Err(unread),
+                None => Ok(CLEAR.to_vec()),
+            };
+        };
+        let size = crate::art::dimensions(&bytes).unwrap_or_default();
+        let _memory = self.0.memory.acquire_many(takes(size)).await?;
+        tokio::task::block_in_place(|| crate::art::shrunk(&bytes, SIDE))
+            .map_err(|e| e.context(from.display().to_string()))
     }
 
     /// The one kept for `album`, if its folder is still at `stamp`.
@@ -60,10 +103,7 @@ impl Small {
     }
 
     /// Deletes those of albums that are no longer at their path.
-    pub(in crate::web) async fn tidy(
-        &self,
-        library: &crate::library::Library,
-    ) -> anyhow::Result<()> {
+    pub(in crate::web) async fn tidy(&self, library: &Library) -> anyhow::Result<()> {
         let albums = library.albums(&[]).await?;
         let held: HashSet<String> = albums.iter().map(|a| key(&a.path)).collect();
         let mut files = match tokio::fs::read_dir(&self.0.dir).await {
@@ -101,9 +141,9 @@ pub(in crate::web) async fn small_cover(
 ) -> Response {
     let library = &s.app.library;
     let Ok(Some(path)) = library.path_of(|path| key(path) == album).await else {
-        return StatusCode::NOT_FOUND.into_response();
+        return unknown();
     };
-    let stamp = folder(&path).await;
+    let stamp = files(&path).await;
     let tag = format!("\"{stamp:016x}\"");
     let has = headers.get(header::IF_NONE_MATCH);
     let has = has.and_then(|has| has.to_str().ok());
@@ -116,24 +156,38 @@ pub(in crate::web) async fn small_cover(
     }
     let picture = match s.small.kept(&album, stamp).await {
         Some(picture) => picture,
-        None => {
-            // One whose page has been left before its turn is not made: its request was dropped.
-            let _turn = s.small.0.making.acquire().await;
-            let Ok(cover) = library.cover(&path).await else {
-                return StatusCode::NOT_FOUND.into_response();
-            };
-            let shrunk = cover.and_then(|(bytes, _)| {
-                tokio::task::block_in_place(|| crate::art::shrunk(&bytes, SIDE)).ok()
-            });
-            let picture = shrunk.unwrap_or_else(|| CLEAR.to_vec());
-            if let Err(e) = s.small.keep(&album, stamp, &picture).await {
-                tracing::warn!(error = %e, "could not keep a small cover");
+        None => match s.small.made(library, &path).await {
+            Ok(picture) => {
+                if let Err(e) = s.small.keep(&album, stamp, &picture).await {
+                    tracing::warn!(error = %e, "could not keep a small cover");
+                }
+                picture
             }
-            picture
-        }
+            Err(e) => {
+                tracing::warn!(album = path, error = format!("{e:#}"), "no small cover");
+                return unknown();
+            }
+        },
     };
     let Some(kind) = crate::art::mime_of(&picture) else {
-        return StatusCode::NOT_FOUND.into_response();
+        return unknown();
     };
     (about, [(header::CONTENT_TYPE, kind)], picture).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_cover_is_unpacked_alone() {
+        assert_eq!(takes((4000, 4000)), 144, "three of them at once");
+        assert_eq!(takes((7100, 7100)), MEMORY);
+        assert_eq!(
+            takes((u32::MAX, u32::MAX)),
+            MEMORY,
+            "it is refused, not waited for"
+        );
+        assert_eq!(takes((0, 0)), 1);
+    }
 }
