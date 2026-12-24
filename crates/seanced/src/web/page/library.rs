@@ -282,12 +282,11 @@ impl LibraryView {
     fn list(&self) -> Library {
         self.at.album(Vec::new()).ran(SHOWN).whole(false)
     }
-    /// Opens the album on `r` in its row, or closes it.
+    /// Opens the album on `r` in its row, or closes it. It is no submit until it is pressed, which the frame sees to.
     fn toggle(&self, r: &Row) -> kit::Button<'static> {
         let path = &r.album.path;
         let is_open = self.open.contains_key(path);
         let title = kit::Button::link(self.title(r))
-            .submit()
             .attr("aria-expanded", is_open.to_string())
             .class("min-w-0 text-left text-body font-semibold normal-case wrap-anywhere")
             .class("text-brand no-underline")

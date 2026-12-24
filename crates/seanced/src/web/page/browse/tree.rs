@@ -169,7 +169,8 @@ fn nodes(
     (folders.chain(files).take(most(count)).collect(), count)
 }
 
-/// Expands a folder in place, or collapses it.
+/// Expands a folder in place, or collapses it. It is no submit until it is
+/// pressed, which the frame sees to.
 fn toggle(p: &Place, folder: &Child, is_open: bool) -> kit::Button<'static> {
     let (does, glyph) = if is_open {
         ("Collapse", kit::icon::CHEVRON_DOWN)
@@ -178,7 +179,6 @@ fn toggle(p: &Place, folder: &Child, is_open: bool) -> kit::Button<'static> {
     };
     let button = kit::Button::quiet(format!("{does} {}", folder.name))
         .icon_only(glyph)
-        .submit()
         .attr("aria-expanded", is_open.to_string())
         .class("size-auto min-h-0 w-[1em] flex-none text-muted");
     if is_open {
