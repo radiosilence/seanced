@@ -8,6 +8,7 @@
             .class("mx-0.5 mt-1 flex-none")
     %}
     {% if r.spare().is_some() %}{{ select.data("kit-tags", "spare") }}{% else %}{{ select }}{% endif %}
+    {{ self.cover(r).class("size-14 flex-none") }}
     <div class="min-w-0 flex-1">
       <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
         {{ self.toggle(r) }}
@@ -22,7 +23,10 @@
       {% if let Some((change, to)) = r.refile() %}<div class="text-meta text-muted wrap-anywhere">{% match to %}{% when Ok(to) %}Rules file it at {{ self.rel(to) }} ({{ change.label() }}){% when Err(why) %}Stays here: {{ why }}{% endmatch %}</div>{% endif %}
       {% if !r.others.is_empty() %}<div class="pt-1.5">{{ self.keep(r) }}</div>{% endif %}
     </div>
-    <span class="flex-none text-meta whitespace-nowrap text-muted">{% if let Some(t) = self.imported(r.album) %}{{ t }}{% endif %}</span>
+    {#- Under the words on a phone, which has no room for it beside them. -#}
+    <span
+      class="flex-none text-meta whitespace-nowrap text-muted max-sm:basis-full max-sm:pl-[98px]"
+    >{% if let Some(t) = self.imported(r.album) %}{{ t }}{% endif %}</span>
     {% if let Some(o) = self.opened(r) %}{{ o.detail }}{% endif %}
   </li>
 {% endfor %}

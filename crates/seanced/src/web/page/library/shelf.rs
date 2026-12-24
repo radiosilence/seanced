@@ -67,6 +67,8 @@ fn marks(o: &Overview, root: &str) -> HashMap<String, Marks> {
 pub(in crate::web) struct Row {
     pub(super) album: LibraryAlbum,
     pub(super) marks: Option<Marks>,
+    /// When its art last changed.
+    pub(super) art: i64,
     /// The album's other copies, in a list of those.
     pub(super) others: Vec<String>,
     /// The first of its copies.
@@ -333,6 +335,7 @@ async fn listing(s: &UiState, filter: &Filter) -> anyhow::Result<Vec<Row>> {
     let marks = marks(&overview, &library.root_text());
     let row = |album: LibraryAlbum| Row {
         marks: marks.get(&album.path).cloned(),
+        art: library.art_changed(&album),
         album,
         others: Vec::new(),
         leads: false,
@@ -418,6 +421,7 @@ pub(super) async fn rows(s: &UiState, terms: &[String]) -> anyhow::Result<Vec<Ro
         .into_iter()
         .map(|album| Row {
             marks: marks.get(&album.path).cloned(),
+            art: library.art_changed(&album),
             album,
             others: Vec::new(),
             leads: false,

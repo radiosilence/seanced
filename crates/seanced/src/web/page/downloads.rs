@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::Tab;
 use super::library::Library;
+use super::library::small::small;
 use super::search::Search;
 use crate::App;
 use crate::jobs::views;
@@ -96,6 +97,7 @@ struct Done {
     title: String,
     /// The album's page in the library, once it is filed.
     href: Option<String>,
+    cover: kit::Artwork<'static>,
     cancelled: bool,
 }
 
@@ -135,10 +137,13 @@ impl From<crate::db::SettledJob> for Done {
             .library_path
             .as_ref()
             .map(|path| Library::showing(path).to_string());
+        let cover = j.library_path.as_ref();
+        let cover = cover.map_or_else(kit::Artwork::empty, |path| small(path, 0));
         Self {
             id: j.id,
             title,
             href,
+            cover,
             cancelled: j.status == "cancelled",
         }
     }

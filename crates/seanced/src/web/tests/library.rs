@@ -5,6 +5,7 @@ use crate::web::page::library::plan::album::*;
 use crate::web::page::library::plan::*;
 use crate::web::page::library::*;
 
+mod small;
 mod typed;
 
 #[test]

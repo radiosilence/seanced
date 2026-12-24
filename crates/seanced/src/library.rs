@@ -53,6 +53,9 @@ pub struct Library {
     /// every track takes about half a second on a few thousand albums, so
     /// listings filter and sort this in memory instead.
     all: Mutex<Option<(u64, Arc<Vec<Album>>)>>,
+    /// When this service last put a cover image in the folder at each path,
+    /// in seconds since the epoch: the index knows of the music alone.
+    covered: parking_lot::Mutex<HashMap<String, i64>>,
     cfg: sift::Config,
     bin: PathBuf,
     tagger: std::sync::Arc<sift::Importer>,
@@ -627,6 +630,7 @@ impl Library {
             overviews: AtomicU64::new(0),
             quiet: AtomicU64::new(0),
             all: Mutex::new(None),
+            covered: Default::default(),
             cfg: tagger.cfg.clone(),
             bin,
             tagger,
@@ -995,6 +999,28 @@ impl Library {
             .map(LibraryAlbum::from)
             .collect()
         }))
+    }
+
+    /// The path of the album that `is` picks out, among the albums as last
+    /// read if it is there. A run changes the library with every album, and
+    /// a page of pictures would have them all read again for each.
+    pub async fn path_of(&self, is: impl Fn(&str) -> bool) -> anyhow::Result<Option<String>> {
+        let find = |all: &[Album]| {
+            let mut paths = all.iter().map(|a| a.dir.to_string_lossy());
+            paths.find(|p| is(p)).map(|p| p.into_owned())
+        };
+        let last = self.all.lock().await.as_ref().map(|(_, all)| all.clone());
+        match last.and_then(|all| find(&all)) {
+            Some(path) => Ok(Some(path)),
+            None => Ok(find(&self.all().await?)),
+        }
+    }
+
+    /// When the art of `album` last changed, as far as is known without
+    /// reading its folder, in seconds since the epoch.
+    pub fn art_changed(&self, album: &LibraryAlbum) -> i64 {
+        let covered = self.covered.lock().get(&album.path).copied();
+        album.changed.max(covered).unwrap_or_default()
     }
 
     /// Albums held more than once. With `bin`, every spare copy is moved to
@@ -2143,6 +2169,9 @@ impl Library {
         {
             self.bump();
             return Err(e.context("the art is embedded"));
+        }
+        if target.file {
+            self.covered.lock().insert(dir.to_string(), at as i64);
         }
         self.bump();
         tracing::info!(

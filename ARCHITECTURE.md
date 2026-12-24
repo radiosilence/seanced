@@ -147,6 +147,15 @@ folder has as many rows as the peer says, so from 5,000 on Browse has a "Show
 more", and its pieces are counted from the start for those that are there to
 stay.
 
+An album in a list has its cover beside it (`library::small`), which costs the
+list nothing to draw: the row has only an address, by the album's key, and the
+browser asks for the covers it comes near. Most covers are inside the music, and
+some are 4000 pixels on a side, so the first to ask has it read and shrunk, a few
+at a time, and it is kept in `STATE_DIR/covers` for as long as the album's folder
+stays as it was. A browser shows the one it has while it asks whether that has
+changed. The address has a version, of when the music or a cover set here was
+last written, for a page already open to ask for the new one.
+
 One without an end, or whose rows each cost a query, grows: the history of downloads
 and of uploads, and what a search finds. Its "Show more" is a `more`, which is
 followed as it comes near. Above other things, as the albums of a run are, it is a
