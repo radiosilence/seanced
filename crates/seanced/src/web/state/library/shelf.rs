@@ -325,13 +325,14 @@ impl Shelf {
     /// page is drawn again once they have been read.
     pub(in crate::web) async fn files(s: &UiState, path: &str) -> Result<Arc<Files>, String> {
         let at = (Self::shown_of(s), folder(path).await);
-        let kept = |s: &UiState| {
+        let kept = |s: &UiState, holds: &dyn Fn(FilesAt) -> bool| {
             let shelf = s.shelf.0.lock();
             let kept = shelf.files.get(path);
-            kept.filter(|(a, _)| Self::stands(*a, at))
+            kept.filter(|(a, _)| holds(*a))
                 .map(|(_, files)| files.clone())
         };
-        if let Some(files) = kept(s) {
+        let stands = |a| Self::stands(a, at);
+        if let Some(files) = kept(s, &stands) {
             return files;
         }
         if s.shelf.0.lock().opening.insert(path.to_string()) {
@@ -357,9 +358,13 @@ impl Shelf {
                 }
             });
             let _ = tokio::time::timeout(FILES_WAIT, work).await;
-            if let Some(files) = kept(s) {
+            if let Some(files) = kept(s, &stands) {
                 return files;
             }
+        }
+        // Something else in the library changed, so these are what they were.
+        if let Some(files) = kept(s, &|a| a.1 == at.1) {
+            return files;
         }
         Self::indexed(s, path, at.1).await
     }
