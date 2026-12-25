@@ -1,0 +1,1 @@
+- **A long album opens at once.** It is shown from the index while its files are read, and the rest of its tags follow.
