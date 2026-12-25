@@ -1733,23 +1733,9 @@ impl Library {
                 error,
             }
         };
-        // Each read waits on the share more than the CPU, so several go at
-        // once, in order.
-        const AT_ONCE: usize = 8;
-        let per = paths.len().div_ceil(AT_ONCE).max(1);
         Ok(tokio::task::block_in_place(|| AlbumArt {
             path: dir.to_string(),
-            files: std::thread::scope(|scope| {
-                paths
-                    .chunks(per)
-                    .map(|chunk| {
-                        scope.spawn(move || chunk.iter().map(|p| read(p)).collect::<Vec<_>>())
-                    })
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .flat_map(|h| h.join().unwrap_or_default())
-                    .collect()
-            }),
+            files: at_once(&paths, |p| read(p)),
             cover_files: art::cover_files(&self.cfg.directory, Path::new(dir))
                 .iter()
                 .map(|p| {
@@ -1818,14 +1804,11 @@ impl Library {
             self.album_at(dir).await?;
             let tracks = self.tracks(dir).await?;
             let mut files = Vec::new();
-            for t in tracks {
-                anyhow::ensure!(
-                    art::inside(&self.cfg.directory, &t.path),
-                    "{} links outside the library; nothing was changed",
-                    t.path.display()
-                );
-                let carries = tokio::task::block_in_place(|| sift::meta::pictures(&t.path))
-                    .map_err(|e| anyhow::anyhow!("{}: {e}", t.path.display()))?;
+            all_inside(&self.cfg.directory, &tracks)?;
+            let pictures =
+                tokio::task::block_in_place(|| at_once(&tracks, |t| sift::meta::pictures(&t.path)));
+            for (t, carries) in tracks.into_iter().zip(pictures) {
+                let carries = carries.map_err(|e| anyhow::anyhow!("{}: {e}", t.path.display()))?;
                 if carries.is_empty() {
                     continue;
                 }
@@ -2130,13 +2113,12 @@ impl Library {
             Vec::new()
         };
         // A preview refuses what applying would, before anything is written.
-        for t in &tracks {
-            anyhow::ensure!(
-                art::inside(root, &t.path),
-                "{} links outside the library; nothing was changed",
-                t.path.display()
-            );
-            tokio::task::block_in_place(|| sift::meta::pictures(&t.path)).map_err(|e| {
+        all_inside(root, &tracks)?;
+        let pictures = tokio::task::block_in_place(|| {
+            at_once(&tracks, |t| sift::meta::pictures(&t.path).map(drop))
+        });
+        for (t, read) in tracks.iter().zip(pictures) {
+            read.map_err(|e| {
                 anyhow::anyhow!(
                     "{} cannot be read: {e}; nothing was changed",
                     t.path.display()
@@ -2223,6 +2205,33 @@ pub(crate) fn within(dir: &str, path: &Path) -> String {
         .unwrap_or(path)
         .to_string_lossy()
         .into_owned()
+}
+
+/// `read` of each of `files`, in their order. A read waits on the disk or the
+/// share more than on the CPU, so eight go at once.
+fn at_once<T: Sync, R: Send>(files: &[T], read: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let per = files.len().div_ceil(8).max(1);
+    let read = &read;
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = files
+            .chunks(per)
+            .map(|chunk| scope.spawn(move || chunk.iter().map(read).collect::<Vec<_>>()))
+            .collect();
+        let read = threads.into_iter().map(|t| t.join());
+        read.flat_map(|r| r.unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+            .collect()
+    })
+}
+
+fn all_inside(root: &Path, tracks: &[sift::meta::Track]) -> anyhow::Result<()> {
+    for t in tracks {
+        anyhow::ensure!(
+            art::inside(root, &t.path),
+            "{} links outside the library; nothing was changed",
+            t.path.display()
+        );
+    }
+    Ok(())
 }
 
 /// Refuses a file that cannot be opened for writing, before anything is
