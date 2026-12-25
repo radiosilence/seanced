@@ -2,7 +2,8 @@ use slsk_engine::slsk_proto::peer::UserInfo;
 use slsk_engine::slsk_proto::server::{UserStats, UserStatus};
 
 use crate::web::Draw;
-use crate::web::page::profile::*;
+use crate::web::routes::profile::_parts;
+use crate::web::state::peers::Server;
 
 /// A peer's profile, as its card draws it.
 fn peer(
@@ -13,7 +14,7 @@ fn peer(
     note: Option<String>,
     asking: bool,
 ) -> String {
-    crate::web::page::profile::peer(username, banned, server, info, note, asking)
+    _parts::peer(username, banned, server, info, note, asking)
         .draw()
         .to_string()
 }

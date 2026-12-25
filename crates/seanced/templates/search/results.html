@@ -27,7 +27,7 @@
         <div class="mt-2.5 flex flex-wrap items-center gap-2">
           <form{{ Download::at(at.tab, self.id(f)).form() }}>{{ kit::Button::primary("Download").submit() }}</form>
           <span class="flex-1 max-sm:hidden"></span>
-          {{ crate::web::peer::ban_button(f.username, false) }}
+          {{ crate::web::routes::peers::ban_button(f.username, false) }}
         </div>
       {% endfilter %}
     {% endfor %}

@@ -2,8 +2,8 @@
   <div class="panel mt-2">
     <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
       <strong class="min-w-0 flex-auto wrap-anywhere">{{ self.title() }}</strong>
-      {% if row.spare().is_some() %}{{ crate::web::state("spare", "spare") }}{% endif %}
-      {% if row.kept() %}{{ crate::web::state("keep", "kept") }}{% endif %}
+      {% if row.spare().is_some() %}{{ crate::web::status("spare", "spare") }}{% endif %}
+      {% if row.kept() %}{{ crate::web::status("keep", "kept") }}{% endif %}
       {{ kit::Button::quiet("Close").attr("form", "{}-shut"|format(slot)).submit() }}
     </div>
     <p class="my-0.5 text-meta text-muted wrap-anywhere">

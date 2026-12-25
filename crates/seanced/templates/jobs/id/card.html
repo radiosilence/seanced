@@ -1,0 +1,100 @@
+{%
+    filter kit::wrap(
+        kit::Card::new(self.heading())
+            .id(format!("job-{}", self.j.id.as_str()))
+            .href(self.page())
+            .hint(self.j.folder.as_deref().unwrap_or_default())
+            .status(crate::web::status(self.j.status, self.label()).busy_with(self.j.id.as_str()))
+            .tone(self.tone()),
+    )
+%}
+  <div class="about">
+    {% match self.asked() %}{% when Some with (q) %}asked for “{{ q }}” · {% when None %}{% endmatch %}{% match j.username %}{% when Some with (u) %}from <a class="wrap-anywhere" href="{{ crate::web::profile_href(u) }}">{{ u }}</a>{% when None %}{% match j.host %}{% when Some with (h) %}from {{ h }}{% when None %}{% endmatch %}{% endmatch %}
+    {% if let Some(w) = wait %}{{ w }}{% endif %}
+    {% if let Some(i) = importing %}{{ i }}{% endif %}
+    {% match j.retry_at %}{% when Some with (r) %} · trying again in {{ kit::Time::millis(self.at(r)).remaining() }}{% when None %}{% endmatch %}
+    {% match j.moved_because %}{% when Some with (c) %} · moved from {% match j.moved_from %}{% when Some with (p) %}{{ p }}{% when None %}a peer{% endmatch %}: {{ self.cause(c) }}{% when None %}{% endmatch %}
+    {% if !warn && j.alternates > 0 %} · {{ j.alternates }} other {% if j.alternates == 1 %}copy{% else %}copies{% endif %} to fall back on{% endif %}
+    {% if let Some(href) = self.filed() %} · <a href="{{ href }}">in the library</a>{% endif %}
+  </div>
+  {% if let Some(t) = transfer %}{{ t }}{% endif %}
+  {% if j.status == "importing" %}{% if let Some(m) = self.stage() %}{{ m }}{% endif %}{% endif %}
+  {% if let Some(toggle) = self.toggle() %}{{ toggle }}{% endif %}
+  {% if let Some(files) = files %}{{ files }}{% endif %}
+  {% match self.ask() %}{% when Some with (a) %}<p class="mt-2 mb-0.5">{{ a }}</p>{% when None %}{% endmatch %}
+  {% match j.error %}{% when Some with (e) %}{% if j.status == "failed" %}{{ kit::Notice::bad(e).class("my-0.5") }}{% else %}<p class="my-0.5 text-meta text-muted wrap-anywhere">{{ e }}</p>{% endif %}{% when None %}{% endmatch %}
+  {% if !j.analysis.is_empty() && (on.is_none() || j.status == "suspect" || j.status == "review") %}
+    {% filter kit::wrap(kit::Disclosure::new("spectral analysis").class("mt-2").ignore_morph()) %}
+    <ul class="mt-1.5 grid gap-1">
+    {% for t in j.analysis %}
+      <li class="flex flex-wrap items-baseline gap-2">
+        {% let v = self.verdict(t) %}{% if v == "lossless" %}{{ kit::Status::ok(v) }}{% else if v == "lossy" || v == "upsampled" || v == "damaged" %}{{ kit::Status::bad(v) }}{% else %}{{ kit::Status::neutral(v) }}{% endif %}
+        <span>{{ t.file }}</span>
+        <span class="text-meta text-muted wrap-anywhere">{% match t.cutoff_hz %}{% when Some with (c) %}ends at {{ c / 1000.0 }} kHz{% when None %}{% endmatch %}{% match t.estimate %}{% when Some with (e) %} · {{ e }}{% when None %}{% endmatch %}</span>
+        <a href="{{ Spectrogram::at(*id, loop.index0 as u32) }}" target="_blank" rel="noopener">spectrogram</a>
+      </li>
+    {% endfor %}
+    </ul>
+  {% endfilter %}
+  {% endif %}
+  {% if warn && on.is_some() %}
+    {{ self.sources().closed() }}
+  {% endif %}
+  {% if j.status == "downloading" && j.username.is_some() %}
+    {{ self.pick().closed() }}
+  {% endif %}
+  {% if j.status == "review" || j.status == "suspect" %}
+    {{ self.tags().closed() }}
+  {% endif %}
+  {% if self.choosing() %}
+    <ul class="mt-2 grid gap-1.5">
+      {% for c in j.candidates %}
+        <li class="flex flex-wrap items-baseline gap-2">
+          {{
+              kit::Button::bordered("Use").busy_key(j.id.as_str()).post(self.resolve(c.release_id))
+          }}
+          <span>{{ c.artist }} — {{ c.title }}</span>
+          <span class="text-meta text-muted wrap-anywhere">{% match c.date %}{% when Some with (d) %}{{ d }}{% when None %}{% endmatch %} {% match c.country %}{% when Some with (x) %}{{ x }}{% when None %}{% endmatch %} {% match c.media %}{% when Some with (m) %}{{ m }}{% when None %}{% endmatch %} · {{ c.tracks }} tracks · distance {{ c.distance }}{% if c.missing > 0 %} · {{ c.missing }} missing{% endif %}{% if c.extra > 0 %} · {{ c.extra }} extra{% endif %}</span>
+          {% let (site, href) = crate::library::release_link(c.release_id) %}<a class="text-meta" href="{{ href }}" target="_blank" rel="noopener">{{ site }}</a>
+          {{ self.compare(c.release_id).closed() }}
+        </li>
+      {% endfor %}
+    </ul>
+    <form{{ UseRelease::at(*id).form() }} class="my-1.5 flex flex-wrap items-center gap-2">
+      {{
+          kit::Input::text(UseRelease::RELEASE)
+              .label("Release id or link")
+              .placeholder(self.release_hint())
+              .autocomplete("off")
+              .required()
+              .class("flex-[1_1_12em]")
+      }}
+      {{ kit::Button::bordered("Use release").submit() }}
+    </form>
+  {% endif %}
+  {% match self.advice() %}{% when Some with (a) %}{% filter kit::wrap(kit::Notice::new("").class("mt-2.5")) %}<strong>suggested:</strong> {{ a.why }}{% endfilter %}{% when None %}{% endmatch %}
+  {% match self.as_is_blocker_line() %}{% when Some with (b) %}{% if j.status == "review" %}<p class="my-0.5 text-meta text-muted">Import as-is won't work: {{ b }}</p>{% endif %}{% when None %}{% endmatch %}
+  <div class="mt-2.5 flex flex-wrap items-center gap-2">
+    {% if let Some(a) = self.advice() %}{{ self.press(kit::Button::primary(a.label), self.take(a)) }}{% endif %}
+    {% for step in self.steps() %}{{ step }}{% endfor %}
+    <span class="flex-1 max-sm:hidden"></span>
+    {% if self.offer(Step::Scam) %}{{
+        self.press(kit::Button::quiet("Scam").bad(), self.step(Step::Scam))
+            .confirm("Mark this download as a scam?", "Mark as scam")
+            .detail(
+                "Its peer is banned, everything downloaded from them is deleted, and each album is fetched from another peer.",
+            )
+            .attr("title", "The peer sent something other than what it listed")
+    }}{% endif %}
+    {% if on.is_none() %}{% if let Some(u) = j.username %}{{ crate::web::routes::peers::ban_button(u, *banned) }}{% endif %}{% endif %}
+    {% if j.status == "review" %}{{ self.press(kit::Button::quiet("Match again"), self.step(Step::Retry)) }}{% endif %}
+    {% if j.status == "imported" %}{{
+        self.press(kit::Button::quiet("Clear"), self.step(Step::Remove))
+            .attr("title", "Forget this entry; the album stays in the library")
+    }}
+    {% else if j.status != "importing" %}{{
+        self.press(kit::Button::quiet("Remove").bad(), self.step(Step::Remove))
+            .confirm("Remove this album and delete its downloaded files?", "Remove")
+    }}{% endif %}
+  </div>
+{% endfilter %}

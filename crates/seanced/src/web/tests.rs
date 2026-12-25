@@ -1,8 +1,14 @@
 use koan_kit_web as kit;
 
 mod browse;
+#[cfg(unix)]
+mod cost;
+mod drawn;
+mod escaping;
+mod fixture;
 mod library;
 mod profile;
+mod typed;
 
 /// Datastar's `data-show` acts only once Datastar has loaded, so an element
 /// that starts hidden flashes until then; such elements carry `hidden` and

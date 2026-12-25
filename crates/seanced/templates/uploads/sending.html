@@ -16,7 +16,7 @@
         </ul>
         <div class="mt-2.5 flex flex-wrap items-center gap-2">
           <span class="flex-1 max-sm:hidden"></span>
-          {{ crate::web::peer::ban_button(p.username, false) }}
+          {{ crate::web::routes::peers::ban_button(p.username, false) }}
         </div>
       {% endfilter %}
     {% endfor %}

@@ -1,0 +1,1 @@
+- **The web UI's code is laid out by address.** `/library` is `web/routes/library.rs`, with its POSTs in `library/_actions.rs` and what is read into it in `library/_reads.rs`, by the names of askamastar's file convention, so an address says where its code is. What outlives a request, as a run over the library does, is in `web/state/`.

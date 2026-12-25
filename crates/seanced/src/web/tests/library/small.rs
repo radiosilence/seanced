@@ -13,8 +13,8 @@ use tower::ServiceExt as _;
 use crate::art::{Target, dimensions, mime_of};
 use crate::db;
 use crate::library::Library;
-use crate::web::fixture::Service;
-use crate::web::page::library::key;
+use crate::web::state::library::key;
+use crate::web::tests::fixture::Service;
 
 fn picture(width: u32, height: u32) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
@@ -212,7 +212,7 @@ async fn the_covers_of_albums_that_are_gone_are_deleted() {
     let path = album(&library.root().join("Burial/Untrue"));
     library.rescan().await.unwrap();
     let dir = service.root.join("state/covers");
-    let small = crate::web::page::library::small::Small::at(dir.clone());
+    let small = crate::web::state::library::small::Small::at(dir.clone());
     small.tidy(library).await.expect("there are none yet");
 
     std::fs::create_dir_all(&dir).unwrap();

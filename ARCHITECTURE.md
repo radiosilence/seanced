@@ -22,7 +22,7 @@ goes through the same calls on `App`; none of them owns logic the others lack.
   construction. Sign-in is OIDC against the estate's issuer (`auth::oidc`).
 - **Background work** runs in tasks the services own: `jobs` downloads and
   imports, `social` keeps rooms and the wishlist, `library` indexes the
-  library, and the web UI's library runs (`web::page::library::run`) apply
+  library, and the web UI's library runs (`web::state::library::runs`) apply
   library actions one at a time, saving each album as it finishes so a
   restart resumes them.
 - **Change notification** is `live`: what changed is a `Topic`, as narrow as one
@@ -43,22 +43,43 @@ components of [koan-kit-web](https://github.com/radiosilence/koan/tree/main/koan
 the glue between them is [askama_datastar](https://github.com/radiosilence/askama-datastar).
 
 ```
-crates/seanced/src/web.rs            the route table, shared state, assets, helpers
-crates/seanced/src/web/layout.rs     the document, title, status line and nav
-crates/seanced/src/web/page.rs       the tabs
-crates/seanced/src/web/page/<tab>.rs one module per tab in the nav
-crates/seanced/src/web/peer.rs       what is asked of peers, and the Ban button every page naming one shows
-crates/seanced/templates/frame.html                the document, which every page extends
-crates/seanced/templates/layout/                   its status line, nav and title
-crates/seanced/templates/<tab>/page.html           each tab's page
-crates/seanced/templates/<tab>/<fragment>.html     what it is made of, or reads in place
+crates/seanced/src/web.rs                what stands around the routes: the session, assets, headers; helpers
+crates/seanced/src/web/routes.rs         the router: each page's, merged
+crates/seanced/src/web/routes/           the addresses, each in the file named for it
+crates/seanced/src/web/state.rs          what outlives a request, which every handler is given
+crates/seanced/src/web/pieces.rs         a long list in pieces
+crates/seanced/templates/__root/         the document, which every page extends, its status line, nav and title
+crates/seanced/templates/<page>/         a page, as page.html, and what it is made of or reads in place
 ```
 
-A tab's module and its templates carry the name the nav shows: Downloads is
-`page/downloads.rs` and `templates/downloads/`. A page under a tab, such as a job's, is a submodule of
-the tab (`page/downloads/job.rs`), and so is each thing a large tab is about: the
-Library's `shelf` keeps the albums it lists, `plan` previews an action and `run`
-applies it.
+### Files
+
+To find what answers an address, read the address. `/library` is
+`routes/library.rs`, `/jobs/{id}` is `routes/jobs/id.rs`, and `/` is
+`routes/index.rs`. The names are those of askamastar's
+[file convention](https://docs.rs/askamastar/latest/askamastar/reference/index.html#files),
+which follows TanStack Router's. A page's file has its address, what it loads and
+follows, its view, and a `router()` that lists every address in its folder. Where
+that is much, the folder has the rest:
+
+| File | Has |
+|---|---|
+| `routes/library.rs` | the page at `/library` |
+| `routes/library/_actions.rs` | what is done there: each `#[post]` below that address |
+| `routes/library/_reads.rs` | what is read into the page, and its pictures: each `#[get]` that is not a page |
+| `routes/library/_parts.rs` | what of the page changes on its own, as a `Part` |
+| `routes/library/_album.rs` | something the others use, which has no address |
+| `routes/__root.rs` | what every page has around it: the document, the nav and the status line |
+
+A name that begins with `_` is in no address. Any of these may be a folder of the
+same name, as the Library's actions and reads are. What more than one page posts
+to has a file for its own address, with the button that posts it:
+`routes/peers.rs` has Ban, and `routes/buddies.rs` who is a buddy. Templates have
+the same names, so `routes/jobs/id.rs` draws `templates/jobs/id/page.html`.
+
+Nothing in `routes/` outlives a request. What does is in `state/`: the library's
+runs, the lists and covers kept of it, the searches, and what peers have
+answered.
 
 ### Pages
 
@@ -68,7 +89,7 @@ what the page shows into a `#[view]`, and `changes` says when to read it again.
 There is no stream module, no patch and no signal: a page follows its own
 address, is drawn again when a topic it follows changes, and is sent the
 elements that differ by their `id`, so a row that can come, go or change needs
-one (`wish-<id>`). Its template extends `frame.html`, whose `#kept` element
+one (`wish-<id>`). Its template extends `__root/frame.html`, whose `#kept` element
 holds what belongs to the browser: the question being asked, the flash and the
 server's clock. A preview or a form read into the Library is in such an element
 too, so it outlives the page being drawn again.
@@ -83,7 +104,7 @@ arriving is a part of the card, read from the engine's memory
 The Library's run panel is a part, drawn as each album is done, while the list
 under it is loaded once, as the run ends: `Library::quiet` keeps the index's
 changes from being told until then.
-`web::cost` tests that each asks for no more than this. A part is loaded without its page, so one that only some
+`web::tests::cost` tests that each asks for no more than this. A part is loaded without its page, so one that only some
 people may see has to check that itself; every page here is behind the session
 layer and shows everyone the same.
 
@@ -120,12 +141,12 @@ loaded once, and what it was loaded with is kept for its stream for ten seconds,
 so a `Cx` holds no connection to the database. A page takes under half a
 millisecond, or two for triage's two thousand rows or a long list of albums.
 What costs more is kept by what owns it, as `Activity::week` keeps the week's
-totals for a minute and `library::shelf::Shelf` a list until the index changes
+totals for a minute and `state::library::shelf::Shelf` a list until the index changes
 and an open album until its files do, both as they were for as long as a run
 goes over the library. What takes longer than a page should wait, as a large
 library's list or an album's art does, is worked out beside it: the page is
 drawn without, and again once it is there.
-`web::cost::page_load_cost` measures each page.
+`web::tests::cost::page_load_cost` measures each page.
 
 A phone given thousands of rows at once hears no tap until it has laid them out: a
 peer's folder of 5,000 took a slowed one over four seconds. So a long list is drawn
@@ -149,7 +170,7 @@ to stay where it is as something opens. A peer's folder has as many rows as the
 peer says, so from 5,000 on Browse has a "Show more", and its pieces are counted
 from the start for those that are there to stay.
 
-An album in a list has its cover beside it (`library::small`), which costs the list
+An album in a list has its cover beside it (`state::library::small`), which costs the list
 nothing to draw: the row has only an address, by the album's key, and the browser
 asks for the covers it comes near. Most covers are inside the music, and some are
 4000 pixels on a side, so the first to ask has it read and shrunk, a few at a time
@@ -173,7 +194,7 @@ it brotli's window over what it was sent; with gzip it would hold 1.1 MB. Few
 pages are open at a time, and brotli sends them a fifth to a third less than gzip.
 
 A question to a peer or the server (a share list, a profile, whether a user is
-online) is asked through `peer::Peers`, an `asked::Asked` per kind of question:
+online) is asked through `state::peers::Peers`, an `Asked` per kind of question:
 once, however many pages want it, and its answer, a refusal included, is
 remembered. `load` asks, and `Asked` announces the topic `Peer(username)`
 when the answer lands. An answer from a peer lapses some minutes after a page last showed
@@ -236,8 +257,8 @@ radiosilence/koan#2365.
 
 ### The guard
 
-`web::escaping` builds the real service against the in-process test server
-(`web::fixture`), fills every field a person or peer controls with
+`web::tests::escaping` builds the real service against the in-process test server
+(`web::tests::fixture`), fills every field a person or peer controls with
 markup-shaped text, and requests every page (whole, in place and as it
 follows changes) and every region read in place through the router with
 `askama_datastar::escaping::get`. `escaping::Guard`, told the hostile texts,

@@ -1,9 +1,9 @@
 //! The web UI: server-rendered HTML patched over SSE by Datastar.
 //!
-//! Each tab in the nav is a module under [`page`], drawn by its own template
-//! under `templates/<tab>/` within the shared document ([`layout`]). A page
-//! says what it shows and when that changes, and askamastar sends an open one
-//! the elements that differ. Markup comes from templates and the kit's
+//! Each address has the file named for it in [`routes`], and its templates the
+//! same name under `templates/`. What outlives a request is in [`state`]. A
+//! page says what it shows and when that changes, and askamastar sends an open
+//! one the elements that differ. Markup comes from templates and the kit's
 //! components alone, so every value in it is escaped exactly once, where a
 //! template writes it.
 //!
@@ -26,174 +26,25 @@ use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{NotForContentType, Predicate as _, SizeAbove};
 
 use crate::App;
-use crate::auth::session::Sessions;
-use crate::config::Config;
 
-mod asked;
-#[cfg(all(test, unix))]
-mod cost;
-#[cfg(test)]
-mod drawn;
-#[cfg(test)]
-mod escaping;
-#[cfg(test)]
-mod fixture;
-mod layout;
-mod page;
-mod peer;
 mod pieces;
+mod routes;
+mod state;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod typed;
 
-#[derive(Clone)]
-pub struct UiState {
-    pub app: Arc<App>,
-    pub config: Arc<Config>,
-    pub sessions: Sessions,
-    pub http: reqwest::Client,
-    library: page::library::Runs,
-    /// What pages show of the library.
-    shelf: page::library::shelf::Shelf,
-    /// The small covers its lists show.
-    small: page::library::small::Small,
-    /// Album art previewed and not yet applied.
-    art: page::library::art::ArtStash,
-    /// This account's own share listing, read from the index.
-    own: page::browse::Own,
-    /// What is asked of peers and the server about them.
-    peers: peer::Peers,
-}
+pub use state::UiState;
 
-/// Every route the UI answers, in one place: the pages, and the actions they
-/// post to, each in the module named after its tab.
 pub fn router(app: Arc<App>) -> Router {
     let state = UiState::new(app);
-    page::library::resume(&state);
-    tokio::spawn({
-        let state = state.clone();
-        async move {
-            if let Err(e) = state.small.tidy(&state.app.library).await {
-                tracing::warn!(error = %e, "could not tidy the small covers");
-            }
-        }
-    });
-    routes(state)
+    state.resume();
+    routed(state)
 }
 
-impl UiState {
-    fn new(app: Arc<App>) -> Self {
-        Self {
-            small: page::library::small::Small::at(app.cfg.state_dir.join("covers")),
-            config: app.cfg.clone(),
-            sessions: Sessions::new(app.db.clone()),
-            app,
-            http: reqwest::Client::new(),
-            library: page::library::Runs::new(),
-            shelf: Default::default(),
-            art: Default::default(),
-            own: Default::default(),
-            peers: Default::default(),
-        }
-    }
-}
-
-fn routes(state: UiState) -> Router {
-    use axum::extract::DefaultBodyLimit;
-    use page::{
-        activity::Activity, bans, bans::Bans, browse, browse::Browse, chat, chat::Chat, downloads,
-        downloads::Downloads, downloads::job::Job, library, library::Library, profile,
-        profile::Profile, search, search::Search, settings, settings::Settings, triage::Triage,
-        uploads, uploads::Uploads, wishlist, wishlist::Wishlist,
-    };
-
-    let pages = Router::new()
-        .page::<Downloads>()
-        .page::<Job>()
-        .page::<Search>()
-        .page::<Browse>()
-        .page::<Chat>()
-        .page::<Library>()
-        .page::<Profile>()
-        .page::<Uploads>()
-        .page::<Activity>()
-        .page::<Bans>()
-        .page::<Settings>()
-        .page::<Triage>()
-        .page::<Wishlist>();
-    // These take a picture, which may be larger than what is posted otherwise.
-    let save = Router::new()
-        .handle(profile::save)
-        .layer(DefaultBodyLimit::max(profile::MAX_UPLOAD));
-    let art_preview = Router::new()
-        .handle(library::art::art_preview)
-        .layer(DefaultBodyLimit::max(crate::art::MAX_BYTES + (1 << 20)));
-    // These take the path of each album ticked, of all in the library at most.
-    let ticked = Router::new()
-        .handle(library::plan::edit::batch_form)
-        .handle(library::plan::preview)
-        .handle(library::run::start::apply)
-        .handle(library::run::start::convert)
-        .layer(DefaultBodyLimit::max(32 << 20));
-    let actions = Router::new()
-        .handle(layout::account)
-        .handle(layout::reconnect)
-        .handle(peer::set_ban)
-        .handle(chat::say)
-        .handle(chat::join)
-        .handle(chat::leave)
-        .handle(chat::add_buddy)
-        .handle(chat::set_buddy)
-        .handle(profile::refresh)
-        .handle(profile::picture)
-        .handle(browse::refresh)
-        .handle(library::releases::releases)
-        .handle(library::releases::find_releases)
-        .handle(library::art::art_form)
-        .handle(library::art::cover)
-        .handle(library::small::small_cover)
-        .handle(library::art::pending_art)
-        .handle(library::dismiss)
-        .handle(library::plan::edit::edit_form)
-        .handle(library::run::start::keep)
-        .handle(library::run::start::doubles)
-        .handle(library::run::start::clear)
-        .handle(browse::downloads::download_files)
-        .handle(browse::downloads::download_file)
-        .handle(browse::downloads::download_tree)
-        .handle(search::actions::download)
-        .handle(search::actions::pin)
-        .handle(search::actions::close)
-        .handle(search::actions::again)
-        .handle(search::actions::close_unpinned)
-        .handle(downloads::steps::import_url)
-        .handle(downloads::steps::act)
-        .handle(downloads::steps::resolve)
-        .handle(downloads::steps::use_release)
-        .handle(downloads::disclosures::spectrogram)
-        .handle(downloads::sources::sources)
-        .handle(downloads::disclosures::files)
-        .handle(downloads::disclosures::pick)
-        .handle(downloads::disclosures::pick_files)
-        .handle(downloads::disclosures::compare)
-        .handle(uploads::cancel)
-        .handle(bans::ban)
-        .handle(bans::unban)
-        .handle(bans::ban_matching)
-        .handle(bans::unban_matching)
-        .handle(wishlist::add)
-        .handle(wishlist::remove)
-        .handle(settings::slots)
-        .handle(settings::limits)
-        .handle(settings::rescan)
-        .handle(settings::interest)
-        .handle(settings::forget);
-    let protected = pages
-        .merge(actions)
-        .merge(save)
-        .merge(art_preview)
-        .merge(ticked)
+/// Every address the UI answers: those in [`routes`], for whoever is signed
+/// in, and what anybody is sent.
+fn routed(state: UiState) -> Router {
+    let protected = routes::router()
         .layer(axum::middleware::map_response(unstored))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
@@ -351,6 +202,25 @@ fn field<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .filter(|v| !v.is_empty())
 }
 
+fn picture(bytes: Vec<u8>, immutable: bool) -> Response {
+    let Some(mime) = crate::art::mime_of(&bytes) else {
+        return http::StatusCode::NOT_FOUND.into_response();
+    };
+    let cache = if immutable {
+        "private, max-age=31536000, immutable"
+    } else {
+        "private, no-cache"
+    };
+    (
+        [
+            (http::header::CONTENT_TYPE, mime),
+            (http::header::CACHE_CONTROL, cache),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
 /// How long ago `t` was, in the reader's language and recomputed by the browser as time passes.
 fn ago(t: chrono::DateTime<chrono::Utc>) -> kit::Time<'static> {
     kit::Time::millis(t.timestamp_millis()).relative()
@@ -376,7 +246,7 @@ fn status_label(status: &str) -> &'static str {
 }
 
 /// A state the server reports (a job's, a peer's, the session's) as a status in its tone.
-fn state<'a>(state: &str, word: impl Into<kit::Text<'a>>) -> kit::Status<'a> {
+fn status<'a>(state: &str, word: impl Into<kit::Text<'a>>) -> kit::Status<'a> {
     let tone = match state {
         "connected" | "online" | "keep" | "imported" => kit::Tone::Ok,
         "displaced" | "disconnected" | "rejected" | "failed" | "suspect" => kit::Tone::Bad,
@@ -409,17 +279,19 @@ fn folder_heading(folder: &str) -> Option<String> {
 
 /// A user's shares, from the top.
 fn browse_href(username: &str) -> String {
-    page::browse::Browse::at().username(username).to_string()
+    routes::browse::Browse::at().username(username).to_string()
 }
 
 /// A user's profile; this account's own when `username` is empty.
 fn profile_href(username: &str) -> String {
-    page::profile::Profile::at().username(username).to_string()
+    routes::profile::Profile::at()
+        .username(username)
+        .to_string()
 }
 
 /// A private conversation with a user.
 fn message_href(username: &str) -> String {
-    use page::chat::{Chat, Kind};
+    use routes::chat::{Chat, Kind};
     Chat::with(Kind::Pm, username).to_string()
 }
 

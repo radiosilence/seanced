@@ -60,11 +60,11 @@
                   kit::Link::new(b.username, crate::web::message_href(b.username))
                       .class("wrap-anywhere")
               }}
-              {{ crate::web::state(b.status, b.status) }}
+              {{ crate::web::status(b.status, b.status) }}
               <span class="flex-1 max-sm:hidden"></span>
               {{ kit::Button::quiet("Profile").href(crate::web::profile_href(b.username)) }}
               {{ kit::Button::quiet("Browse").href(crate::web::browse_href(b.username)) }}
-              {{ crate::web::page::chat::buddy_button(b.username, true) }}
+              {{ crate::web::routes::buddies::buddy_button(b.username, true) }}
             </div>
             {% if !b.note.is_empty() %}<div class="basis-full text-meta text-muted wrap-anywhere">{{ b.note }}</div>{% endif %}
           </li>

@@ -32,9 +32,10 @@ The static binaries are built once per architecture (`linux-build`); the image o
 
 ## Web UI
 
-The web UI's layout (one page module and template directory per tab, how actions answer, where ids go) is in
-`ARCHITECTURE.md`; follow it for any change there, and add a new page or field a person controls to the escaping test in
-`src/web/escaping.rs`.
+An address is in the file named for it: `/library` in `src/web/routes/library.rs`, its POSTs in
+`routes/library/_actions.rs`, and its GETs that are not pages in `routes/library/_reads.rs`. What outlives a request goes in
+`src/web/state/`. That, how actions answer and where ids go are in `ARCHITECTURE.md`; follow it for any change there, and add a
+new page or field a person controls to the escaping test in `src/web/tests/escaping.rs`.
 
 ## Check
 
