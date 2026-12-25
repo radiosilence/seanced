@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.51.2
+
+### Fixed
+
+- **A long album opens in the library in under half the time.** Its files are read eight at once from the disk, and no longer one after another.
+
+### Internal
+
+- **mise asks GitHub for the releases of our own tools.** Its index of versions can be hours behind, which had CI run an `sdo` from before the one it needs.
+
 ## 0.51.1
 
 ### Fixed
