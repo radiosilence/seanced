@@ -14,7 +14,7 @@
       <div class="mt-2.5 flex flex-wrap items-center gap-2">
         {{ kit::Button::quiet("Refresh").post(Refresh::at(username)) }}
         {% if !mine %}
-          {{ kit::Button::quiet("Profile").href(crate::web::profile_href(username)) }}{{ kit::Button::quiet("Message").href(crate::web::message_href(username)) }}{{ crate::web::peer::ban_button(username, *banned) }}
+          {{ kit::Button::quiet("Profile").href(crate::web::profile_href(username)) }}{{ kit::Button::quiet("Message").href(crate::web::message_href(username)) }}{{ crate::web::routes::peers::ban_button(username, *banned) }}
         {% endif %}
       </div>
       <div class="text-meta text-muted wrap-anywhere">
@@ -59,10 +59,10 @@
       </form>
       {% if !mine && tree_files > 0 && at.filter.is_empty() %}
         <div class="mt-2.5 flex flex-wrap items-center gap-2">
-          <form{{ downloads::DownloadTree::at(username, at.key).form() }}>
+          <form{{ DownloadTree::at(username, at.key).form() }}>
             {{ kit::Button::primary("Download folder · {} files"|format(tree_files)).submit() }}
           </form>
-          {% if has_files %}<form id="browse-files"{{ downloads::DownloadFiles::at(username).form() }}>
+          {% if has_files %}<form id="browse-files"{{ DownloadFiles::at(username).form() }}>
               {{ kit::Button::primary("Download ticked").submit() }}
           </form>{% endif %}
         </div>

@@ -1,6 +1,6 @@
 //! What typing into the edit forms changes.
 
-use crate::web::page::library::plan::typed::*;
+use crate::web::routes::library::_typed::*;
 
 fn track(path: &str, title: &str, album: &str, genre: Option<&str>) -> sift::meta::Track {
     sift::meta::Track {

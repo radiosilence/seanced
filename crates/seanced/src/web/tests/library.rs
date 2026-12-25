@@ -2,13 +2,14 @@ use std::time::Duration;
 
 use askama_datastar::escaping::get;
 
+use super::fixture::Service;
 use crate::library::{AlbumMove, by_path, discogs_master, release_id};
-use crate::web::fixture::Service;
-use crate::web::page::library::art::*;
-use crate::web::page::library::filter::*;
-use crate::web::page::library::plan::album::*;
-use crate::web::page::library::plan::*;
-use crate::web::page::library::*;
+use crate::web::routes::library::_plan::*;
+use crate::web::routes::library::*;
+use crate::web::state::library::action::*;
+use crate::web::state::library::art::*;
+use crate::web::state::library::change::*;
+use crate::web::state::library::filter::*;
 
 mod small;
 mod typed;

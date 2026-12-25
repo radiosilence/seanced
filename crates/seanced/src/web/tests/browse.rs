@@ -2,10 +2,10 @@ use slsk_engine::slsk_proto::RawStr;
 use slsk_engine::slsk_proto::peer::{Directory, FileEntry};
 
 use crate::web::Draw as _;
-use crate::web::page::browse::downloads::*;
-use crate::web::page::browse::place::*;
-use crate::web::page::browse::tree::*;
-use crate::web::page::browse::*;
+use crate::web::routes::browse::_actions::*;
+use crate::web::routes::browse::_place::*;
+use crate::web::routes::browse::_tree::*;
+use crate::web::routes::browse::*;
 
 fn dir(name: &str, files: usize) -> Directory {
     Directory {

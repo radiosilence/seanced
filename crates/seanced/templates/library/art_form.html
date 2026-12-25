@@ -17,6 +17,6 @@
     {{ kit::Check::new("embed", "embedded in the files").value("1").checked(true) }}
     {{ kit::Check::new("file", "cover file").value("1") }}
     {{ art.submit(kit::Button::bordered("Preview")) }}
-    {{ kit::Button::quiet("Cancel").get(Dismiss::at(slot, Part::Art)) }}
+    {{ kit::Button::quiet("Cancel").get(Dismiss::at(slot, Drawer::Art)) }}
   </div>
 </form>

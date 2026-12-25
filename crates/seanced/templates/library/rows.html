@@ -16,8 +16,8 @@
     <div class="min-w-0 flex-1">
       <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
         {{ self.toggle(r) }}
-        {% if r.spare().is_some() %}{{ crate::web::state("spare", "spare") }}{% endif %}
-        {% if r.kept() %}{{ crate::web::state("keep", "kept") }}{% endif %}
+        {% if r.spare().is_some() %}{{ crate::web::status("spare", "spare") }}{% endif %}
+        {% if r.kept() %}{{ crate::web::status("keep", "kept") }}{% endif %}
         {% if r.album.untagged > 0 %}{{ kit::Status::warn("{} without full tags"|format(r.album.untagged)) }}{% endif %}
         {% if let Some((_, to)) = r.refile() %}{% if to.is_ok() %}{{ kit::Status::neutral("would move") }}
           {% else %}{{ kit::Status::neutral("can't file") }}

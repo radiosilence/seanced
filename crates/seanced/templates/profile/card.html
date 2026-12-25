@@ -11,8 +11,8 @@
       {{ kit::Button::quiet(self.browse_label()).href(crate::web::browse_href(username)) }}
       {% if !mine %}
         {{ kit::Button::quiet("Message").href(crate::web::message_href(username)) }}
-        {{ crate::web::page::chat::buddy_button(username, *buddy) }}
-        {{ crate::web::peer::ban_button(username, *banned) }}
+        {{ crate::web::routes::buddies::buddy_button(username, *buddy) }}
+        {{ crate::web::routes::peers::ban_button(username, *banned) }}
         {{ kit::Button::quiet("Refresh").post(Refresh::at(username)) }}
       {% endif %}
     </div>

@@ -59,7 +59,7 @@ address and history following; controls in a row or toolbar take the kit's
 compact size rather than restyling.
 
 All markup comes from the templates under `crates/seanced/templates/`, one
-directory per tab, and the kit's components. A view embedded in another is an
+directory per page, and the kit's components. A view embedded in another is an
 `askama_datastar::Html`, so nothing is spliced with `|safe` and nothing is
 escaped by hand. A test renders every page and stream with markup in every
 field a person or peer controls and fails on anything escaped twice or not at

@@ -3,7 +3,7 @@
       <div class="mt-2.5 flex flex-wrap items-center gap-2">
         {{ kit::Button::quiet("Profile").href(crate::web::profile_href(name)) }}
         {{ kit::Button::quiet("Browse shares").href(crate::web::browse_href(name)) }}
-        {{ crate::web::page::chat::buddy_button(name, *buddy) }}
+        {{ crate::web::routes::buddies::buddy_button(name, *buddy) }}
       </div>
     {% else %}
       <div class="mt-2.5 flex flex-wrap items-center gap-2">

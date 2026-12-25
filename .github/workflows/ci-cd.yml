@@ -309,8 +309,10 @@ jobs:
       # The templates, at the askama-analyzer version mise.toml pins.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: github:radiosilence/askama-analyzer
+          install_args: github:radiosilence/askama-analyzer github:radiosilence/sando
       - run: askama-analyzer fmt --check
+      # The router is what the files of the pages say.
+      - run: sdo check
 
   audit:
     name: Security Audit
