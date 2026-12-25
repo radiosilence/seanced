@@ -3,39 +3,34 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use askamastar::{Address as _, Changes, Live, Page, Part as _, RouterExt as _, get, post, view};
-use axum::Router;
+use askamastar::{Address as _, Changes, Live, Page, Part as _, get, post, view};
 use axum::extract::State;
 use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 use uuid::Uuid;
 
-use super::__root::{Frame, Tab};
-use super::jobs::id::_actions::{Act, Step};
-use super::jobs::id::_parts::Card;
-use super::jobs::id::Job;
-use super::library::_reads::art::small;
-use super::library::Library;
-use super::search::Search;
 use crate::App;
 use crate::jobs::views;
 use crate::live::{self, Topic};
+use crate::web::routes::__root::{Frame, Tab};
+use crate::web::routes::jobs::id::_actions::{Act, Step};
+use crate::web::routes::jobs::id::_parts::Card;
+use crate::web::routes::jobs::id::Job;
+use crate::web::routes::library::_reads::art::small;
+use crate::web::routes::library::Library;
+use crate::web::routes::search::Search;
 use crate::web::{MOST, PAGE, Refused, UiState, read};
-
-pub(in crate::web) fn router() -> Router<UiState> {
-    Router::new().page::<Downloads>().handle(import_url)
-}
 
 #[get("/")]
 #[derive(PartialEq, Eq, Hash)]
-pub(in crate::web) struct Downloads {
+pub struct Downloads {
     /// The words narrowing the jobs done with.
     filter: String,
     /// How many are shown of the jobs in hand, and of those done with.
     #[default(PAGE)]
     shown: i64,
     /// The jobs whose list of files is open.
-    pub(super) open: BTreeSet<Uuid>,
+    pub open: BTreeSet<Uuid>,
     /// Searches were once drawn here, at `/?q=…`.
     q: String,
     lossless: String,
@@ -43,7 +38,7 @@ pub(in crate::web) struct Downloads {
 
 impl Downloads {
     /// The same page with `job`'s list of files opened, or closed.
-    pub(super) fn toggled(&self, job: Uuid) -> Self {
+    pub fn toggled(&self, job: Uuid) -> Self {
         let mut open = self.open.clone();
         if !open.remove(&job) {
             open.insert(job);
@@ -53,7 +48,7 @@ impl Downloads {
 }
 
 #[view("index/page.html")]
-pub(in crate::web) struct DownloadsView {
+pub struct DownloadsView {
     frame: Frame,
     at: Downloads,
     in_hand: InHand,
@@ -215,12 +210,12 @@ impl InHand {
 }
 
 #[post("/import-url")]
-pub(in crate::web) struct ImportUrl {
+pub struct ImportUrl {
     url: String,
 }
 
 /// A download link, such as a Bandcamp purchase, fetched and imported.
-pub(in crate::web) async fn import_url(
+pub async fn import_url(
     State(s): State<UiState>,
     ImportUrl { url }: ImportUrl,
 ) -> Result<Redirect, Refused> {

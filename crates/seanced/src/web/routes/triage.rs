@@ -1,32 +1,27 @@
 //! The Triage tab: why albums did not land cleanly, by cause, with every
 //! example, over a period chosen in the address.
 
-use askamastar::{Changes, Page, RouterExt as _, get, view};
-use axum::Router;
+use askamastar::{Changes, Page, get, view};
 use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 
-use super::__root::{Frame, Tab};
 use crate::jobs::views::TriageCause;
 use crate::live::{self, Topic};
 use crate::web::UiState;
-
-pub(in crate::web) fn router() -> Router<UiState> {
-    Router::new().page::<Triage>()
-}
+use crate::web::routes::__root::{Frame, Tab};
 
 /// The newest events drawn for each cause; the count covers the rest.
 const EXAMPLES: usize = 20;
 
 #[get("/triage")]
-pub(in crate::web) struct Triage {
+pub struct Triage {
     #[default(7)]
     days: i64,
 }
 
 #[view("triage/page.html")]
-pub(in crate::web) struct TriageView {
+pub struct TriageView {
     frame: Frame,
     at: Triage,
     causes: anyhow::Result<Vec<TriageCause>>,
@@ -62,7 +57,7 @@ impl Page for Triage {
 }
 
 /// Why an outcome happened, from the fixed set of causes, as a person would say it.
-pub(in crate::web) fn cause_label(cause: &str) -> &'static str {
+pub fn cause_label(cause: &str) -> &'static str {
     match cause {
         "peer_failed" => "The peer failed every file",
         "stalled_peer" => "The peer stalled",

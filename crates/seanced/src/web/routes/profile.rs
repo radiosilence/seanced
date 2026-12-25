@@ -8,45 +8,26 @@
 //! their pictures are served from. This account's own profile is kept in
 //! the database and set on the engine, which hands it to any peer asking.
 
-use askamastar::{Address as _, Changes, Live, Page, Part as _, RouterExt as _, get, view};
-use axum::Router;
-use axum::extract::{DefaultBodyLimit, State};
+use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
+use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 
-use super::__root::{Frame, Tab};
 use crate::live::{self, Topic};
 use crate::web::UiState;
+use crate::web::routes::__root::{Frame, Tab};
 
-mod _actions;
-pub(in crate::web) mod _parts;
-mod _reads;
-
-use _actions::Save;
-use _parts::Card;
-
-/// The largest picture accepted for upload, before it is scaled down.
-const MAX_UPLOAD: usize = 16 << 20;
-
-pub(in crate::web) fn router() -> Router<UiState> {
-    let save = Router::new()
-        .handle(_actions::save)
-        .layer(DefaultBodyLimit::max(MAX_UPLOAD));
-    Router::new()
-        .page::<Profile>()
-        .handle(_actions::refresh)
-        .handle(_reads::picture)
-        .merge(save)
-}
+use super::_actions::Save;
+use super::_parts::Card;
 
 #[get("/profile")]
-pub(in crate::web) struct Profile {
+pub struct Profile {
     /// This account's own when empty.
     username: String,
 }
 
 #[view("profile/page.html")]
-pub(in crate::web) struct ProfileView {
+pub struct ProfileView {
     frame: Frame,
     username: String,
     card: Option<Live<Card>>,

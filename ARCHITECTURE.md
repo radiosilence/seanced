@@ -44,7 +44,7 @@ the glue between them is [askama_datastar](https://github.com/radiosilence/askam
 
 ```
 crates/seanced/src/web.rs                what stands around the routes: the session, assets, headers; helpers
-crates/seanced/src/web/routes.rs         the router: each page's, merged
+crates/seanced/src/web/routes.rs         the router, written by sdo
 crates/seanced/src/web/routes/           the addresses, each in the file named for it
 crates/seanced/src/web/state.rs          what outlives a request, which every handler is given
 crates/seanced/src/web/pieces.rs         a long list in pieces
@@ -55,27 +55,31 @@ crates/seanced/templates/<page>/         a page, as page.html, and what it is ma
 ### Files
 
 To find what answers an address, read the address. `/library` is
-`routes/library.rs`, `/jobs/{id}` is `routes/jobs/id.rs`, and `/` is
+`routes/library.rs`, `/jobs/{id}` is `routes/jobs/$id.rs`, and `/` is
 `routes/index.rs`. The names are those of askamastar's
 [file convention](https://docs.rs/askamastar/latest/askamastar/reference/index.html#files),
-which follows TanStack Router's. A page's file has its address, what it loads and
-follows, its view, and a `router()` that lists every address in its folder. Where
-that is much, the folder has the rest:
+which are TanStack Router's. A page's file has its address, what it loads and
+follows, and its view. Where that is much, the folder has the rest:
 
 | File | Has |
 |---|---|
 | `routes/library.rs` | the page at `/library` |
-| `routes/library/_actions.rs` | what is done there: each `#[post]` below that address |
-| `routes/library/_reads.rs` | what is read into the page, and its pictures: each `#[get]` that is not a page |
-| `routes/library/_parts.rs` | what of the page changes on its own, as a `Part` |
-| `routes/library/_album.rs` | something the others use, which has no address |
+| `routes/library/-actions.rs` | what is done there: each `#[post]` below that address |
+| `routes/library/-reads.rs` | what is read into the page, and its pictures: each `#[get]` that is not a page |
+| `routes/library/-parts.rs` | what of the page changes on its own, as a `Part` |
+| `routes/library/-album.rs` | something the others use, which has no address |
 | `routes/__root.rs` | what every page has around it: the document, the nav and the status line |
 
-A name that begins with `_` is in no address. Any of these may be a folder of the
+`routes.rs` is the router, which `sdo` writes from these files: `mise run dev`
+does so at every change, and `sdo routes` once, listing every address with its
+file. CI fails if it is not what the files say. A larger limit on a body is a
+`pub fn layer` in the file whose actions need it.
+
+A name that begins with `-` is in no address. Any of these may be a folder of the
 same name, as the Library's actions and reads are. What more than one page posts
 to has a file for its own address, with the button that posts it:
 `routes/peers.rs` has Ban, and `routes/buddies.rs` who is a buddy. Templates have
-the same names, so `routes/jobs/id.rs` draws `templates/jobs/id/page.html`.
+the same names, so `routes/jobs/$id.rs` draws `templates/jobs/$id/page.html`.
 
 Nothing in `routes/` outlives a request. What does is in `state/`: the library's
 runs, the lists and covers kept of it, the searches, and what peers have

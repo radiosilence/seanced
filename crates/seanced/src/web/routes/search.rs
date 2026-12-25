@@ -4,56 +4,42 @@
 //! search has heard while it runs and what it kept after. Results older than
 //! the network's ten-minute reuse are marked stale and can be searched again.
 
-use askamastar::{Address as _, Changes, Live, Page, Part as _, RouterExt as _, get, view};
-use axum::Router;
+use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
 use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 use uuid::Uuid;
 
-use super::__root::{Frame, Tab};
 use crate::db::{self, SearchTab};
 use crate::live::{self, Topic};
+use crate::web::routes::__root::{Frame, Tab};
 use crate::web::state::searches::{open, stale};
 use crate::web::{UiState, read};
 
-mod _actions;
-mod _parts;
-
-use _actions::{Close, CloseUnpinned, Pin};
-use _parts::{Results, Shown};
-
-pub(in crate::web) fn router() -> Router<UiState> {
-    Router::new()
-        .page::<Search>()
-        .handle(_actions::download)
-        .handle(_actions::pin)
-        .handle(_actions::close)
-        .handle(_actions::again)
-        .handle(_actions::close_unpinned)
-}
+use super::_actions::{Close, CloseUnpinned, Pin};
+use super::_parts::{Results, Shown};
 
 /// Folders shown at first, and added by each "Show more". A generic query is
 /// answered with thousands, and a page drawing them all every second stops
 /// responding.
-const FOUND: usize = 100;
+pub const FOUND: usize = 100;
 
 #[get("/search")]
-pub(in crate::web) struct Search {
+pub struct Search {
     /// What to search for, one search a line: each opens a tab, and the page
     /// moves to the first.
     q: Vec<String>,
     /// Any value means lossless.
     lossless: String,
     /// The tab shown.
-    tab: Option<Uuid>,
+    pub tab: Option<Uuid>,
     /// How many of its folders are.
     #[default(FOUND)]
     shown: usize,
 }
 
 #[view("search/page.html")]
-pub(in crate::web) struct SearchView {
+pub struct SearchView {
     frame: Frame,
     at: Search,
     /// The words the shown tab searched for, to edit and search again, which opens a new tab.

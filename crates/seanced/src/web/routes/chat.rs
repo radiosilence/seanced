@@ -3,33 +3,21 @@
 //! goes through the same preview-then-confirm tokens the API uses, with the
 //! Send button as the confirmation.
 
-use askamastar::{Address as _, Changes, Live, Page, Part as _, RouterExt as _, get, view};
-use axum::Router;
+use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
 use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 use serde::{Deserialize, Serialize};
 
-use super::__root::{Frame, Tab};
 use crate::live::{self, Topic};
 use crate::web::UiState;
+use crate::web::routes::__root::{Frame, Tab};
 
-mod _actions;
-mod _parts;
-
-use _parts::{Rooms, Side, Thread};
-
-pub(in crate::web) fn router() -> Router<UiState> {
-    Router::new()
-        .page::<Chat>()
-        .handle(_actions::say)
-        .handle(_actions::join)
-        .handle(_actions::leave)
-}
+use super::_parts::{Rooms, Side, Thread};
 
 /// The conversation open, if any.
 #[get("/chat")]
-pub(in crate::web) struct Chat {
+pub struct Chat {
     kind: Option<Kind>,
     name: String,
     /// What the public rooms' names are narrowed to.
@@ -37,13 +25,13 @@ pub(in crate::web) struct Chat {
 }
 
 impl Chat {
-    pub(in crate::web) fn with(kind: Kind, name: &str) -> Self {
+    pub fn with(kind: Kind, name: &str) -> Self {
         Self::at().kind(Some(kind)).name(name)
     }
 }
 
 #[view("chat/page.html")]
-pub(in crate::web) struct ChatView {
+pub struct ChatView {
     frame: Frame,
     at: Chat,
     thread: Option<Live<Thread>>,
@@ -80,13 +68,13 @@ impl Page for Chat {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub(in crate::web) enum Kind {
+pub enum Kind {
     Room,
     Pm,
 }
 
 impl Kind {
-    fn word(self) -> &'static str {
+    pub fn word(self) -> &'static str {
         match self {
             Self::Room => "room",
             Self::Pm => "pm",

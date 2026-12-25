@@ -4,3 +4,4 @@ set -euo pipefail
 git diff --quiet Cargo.lock || { echo 'Cargo.lock has uncommitted changes'; exit 1; }
 cargo fmt --all -- --check
 askama-analyzer fmt --check crates/seanced/templates
+sdo check

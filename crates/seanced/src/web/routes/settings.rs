@@ -1,58 +1,47 @@
 //! The Settings tab: the shares, upload slots and speed limits, interests,
 //! and which services matching uses.
 
-use askamastar::{Address as _, Changes, Page, RouterExt as _, get, post, view};
-use axum::Router;
+use askamastar::{Address as _, Changes, Page, get, post, view};
 use axum::extract::State;
 use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 
-use super::__root::{Frame, Tab};
 use crate::App;
 use crate::live::{self, Topic};
+use crate::web::routes::__root::{Frame, Tab};
 use crate::web::{Refused, UiState, filled};
 
-pub(in crate::web) fn router() -> Router<UiState> {
-    Router::new()
-        .page::<Settings>()
-        .handle(slots)
-        .handle(limits)
-        .handle(rescan)
-        .handle(interest)
-        .handle(forget)
-}
-
 #[get("/settings")]
-pub(in crate::web) struct Settings;
+pub struct Settings;
 
 #[post("/settings/slots")]
-pub(in crate::web) struct Slots {
+pub struct Slots {
     slots: usize,
 }
 
 /// Kilobytes per second; 0 is unlimited.
 #[post("/settings/limits")]
-pub(in crate::web) struct Limits {
+pub struct Limits {
     up: u64,
     down: u64,
 }
 
 #[post("/settings/rescan")]
-pub(in crate::web) struct Rescan;
+pub struct Rescan;
 
 #[post("/settings/interest")]
-pub(in crate::web) struct Interest {
+pub struct Interest {
     item: String,
     liked: bool,
 }
 
 #[post("/settings/interest/{item}/forget")]
-pub(in crate::web) struct Forget {
+pub struct Forget {
     item: String,
 }
 
 #[view("settings/page.html")]
-pub(in crate::web) struct SettingsView {
+pub struct SettingsView {
     frame: Frame,
     panel: Panel,
 }
@@ -127,15 +116,12 @@ impl Panel {
     }
 }
 
-pub(in crate::web) async fn slots(
-    State(s): State<UiState>,
-    Slots { slots }: Slots,
-) -> Result<Redirect, Refused> {
+pub async fn slots(State(s): State<UiState>, Slots { slots }: Slots) -> Result<Redirect, Refused> {
     s.app.session.require()?.set_upload_slots(slots.max(1));
     Ok(Settings::at().redirect())
 }
 
-pub(in crate::web) async fn limits(
+pub async fn limits(
     State(s): State<UiState>,
     Limits { up, down }: Limits,
 ) -> Result<Redirect, Refused> {
@@ -144,16 +130,13 @@ pub(in crate::web) async fn limits(
     Ok(Settings::at().redirect())
 }
 
-pub(in crate::web) async fn rescan(
-    State(s): State<UiState>,
-    _: Rescan,
-) -> Result<Redirect, Refused> {
+pub async fn rescan(State(s): State<UiState>, _: Rescan) -> Result<Redirect, Refused> {
     let engine = s.app.session.require()?.clone();
     tokio::spawn(async move { engine.rescan().await });
     Ok(Settings::at().redirect())
 }
 
-pub(in crate::web) async fn interest(
+pub async fn interest(
     State(s): State<UiState>,
     Interest { item, liked }: Interest,
 ) -> Result<Redirect, Refused> {
@@ -162,7 +145,7 @@ pub(in crate::web) async fn interest(
     Ok(Settings::at().redirect())
 }
 
-pub(in crate::web) async fn forget(
+pub async fn forget(
     State(s): State<UiState>,
     Forget { item }: Forget,
 ) -> Result<Redirect, Refused> {

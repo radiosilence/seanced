@@ -5,25 +5,17 @@ use std::sync::Arc;
 
 use askama::Template;
 use askama_datastar::Html;
-use askamastar::{Live, Part as _, RouterExt as _};
-use axum::Router;
+use askamastar::{Live, Part as _};
 use axum::response::Result;
 use koan_kit_web as kit;
 
 use crate::App;
 use crate::web::{APP_CSS, Draw, ICON_32, ICON_192, TOUCH_ICON, UiState};
 
-mod _actions;
-pub(in crate::web) mod _confirm;
-mod _parts;
+use super::_parts::{Nav, Status};
 
-use _parts::{Nav, Status};
-
-pub(in crate::web) fn router() -> Router<UiState> {
-    Router::new()
-        .handle(_actions::account)
-        .handle(_actions::reconnect)
-}
+/// What a page is loaded from.
+pub type Context = UiState;
 
 fn release(version: &'static str) -> kit::Release<'static> {
     const REPOSITORY: &str = "https://github.com/radiosilence/seanced";
@@ -43,7 +35,7 @@ fn icons() -> [String; 3] {
 }
 
 /// What every page has around it, drawn by `__root/frame.html`, which their templates extend.
-pub(in crate::web) struct Frame {
+pub struct Frame {
     status: Live<Status>,
     nav: Live<Nav>,
     tab: Tab,
@@ -52,7 +44,7 @@ pub(in crate::web) struct Frame {
 }
 
 impl Frame {
-    pub(in crate::web) async fn of(app: &Arc<App>, tab: Tab) -> Result<Self> {
+    pub async fn of(app: &Arc<App>, tab: Tab) -> Result<Self> {
         Ok(Self {
             status: Status::live((), app).await?,
             nav: Nav::live(tab, app).await?,
@@ -61,28 +53,28 @@ impl Frame {
         })
     }
 
-    pub(in crate::web) fn heading(self, heading: Option<String>) -> Self {
+    pub fn heading(self, heading: Option<String>) -> Self {
         Self { heading, ..self }
     }
 
     /// The build this is, leading to its release's notes, or to its commit when
     /// it is of main and has none.
-    pub(in crate::web) fn release(&self) -> kit::Release<'static> {
+    pub fn release(&self) -> kit::Release<'static> {
         release(crate::VERSION)
     }
-    pub(in crate::web) fn css(&self) -> String {
+    pub fn css(&self) -> String {
         APP_CSS.url("/assets/app.css")
     }
-    pub(in crate::web) fn icons(&self) -> [String; 3] {
+    pub fn icons(&self) -> [String; 3] {
         icons()
     }
-    pub(in crate::web) fn title(&self) -> Html {
+    pub fn title(&self) -> Html {
         Title::of(self.tab, self.heading.as_deref()).draw()
     }
-    pub(in crate::web) fn status(&self) -> &Live<Status> {
+    pub fn status(&self) -> &Live<Status> {
         &self.status
     }
-    pub(in crate::web) fn nav(&self) -> &Live<Nav> {
+    pub fn nav(&self) -> &Live<Nav> {
         &self.nav
     }
 }
@@ -90,13 +82,13 @@ impl Frame {
 /// The document's title: what the page shows, then the app.
 #[derive(Template)]
 #[template(path = "__root/title.html")]
-pub(in crate::web) struct Title<'a> {
+pub struct Title<'a> {
     name: &'a str,
 }
 
 impl<'a> Title<'a> {
     /// The page's heading when it has one, else its tab's name.
-    pub(in crate::web) fn of(tab: Tab, heading: Option<&'a str>) -> Self {
+    pub fn of(tab: Tab, heading: Option<&'a str>) -> Self {
         Self {
             name: heading.unwrap_or(tab.label()),
         }
@@ -105,7 +97,7 @@ impl<'a> Title<'a> {
 
 /// A tab in the nav.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(in crate::web) enum Tab {
+pub enum Tab {
     Search,
     Downloads,
     Uploads,
@@ -122,7 +114,7 @@ pub(in crate::web) enum Tab {
 
 impl Tab {
     /// In the order the nav lists them.
-    pub(in crate::web) const ALL: &[Tab] = &[
+    pub const ALL: &[Tab] = &[
         Tab::Search,
         Tab::Downloads,
         Tab::Uploads,
@@ -138,7 +130,7 @@ impl Tab {
     ];
 
     /// What the nav calls it.
-    pub(in crate::web) fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Tab::Search => "search",
             Tab::Downloads => "downloads",
@@ -155,7 +147,7 @@ impl Tab {
         }
     }
 
-    pub(in crate::web) fn href(self) -> &'static str {
+    pub fn href(self) -> &'static str {
         match self {
             Tab::Downloads => "/",
             Tab::Search => "/search",

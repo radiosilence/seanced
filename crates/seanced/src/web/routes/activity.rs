@@ -3,28 +3,23 @@
 
 use std::sync::Arc;
 
-use askamastar::{Changes, Page, RouterExt as _, get, view};
-use axum::Router;
+use askamastar::{Changes, Page, get, view};
 use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 
-use super::__root::{Frame, Tab};
-use super::search::Search;
 use crate::App;
 use crate::activity::{ShareEvent, Trends as Totals};
 use crate::live::{self, Topic};
 use crate::web::UiState;
-
-pub(in crate::web) fn router() -> Router<UiState> {
-    Router::new().page::<Activity>()
-}
+use crate::web::routes::__root::{Frame, Tab};
+use crate::web::routes::search::Search;
 
 #[get("/activity")]
-pub(in crate::web) struct Activity;
+pub struct Activity;
 
 #[view("activity/page.html")]
-pub(in crate::web) struct ActivityView {
+pub struct ActivityView {
     frame: Frame,
     feed: Feed,
     trends: anyhow::Result<Trends>,

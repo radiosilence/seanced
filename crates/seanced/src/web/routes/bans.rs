@@ -1,52 +1,42 @@
 //! The Bans tab: who gets nothing from us, banned by name or by a pattern
 //! their name matches.
 
-use askamastar::{Address as _, Changes, Page, RouterExt as _, get, post, view};
-use axum::Router;
+use askamastar::{Address as _, Changes, Page, get, post, view};
 use axum::extract::State;
 use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 
-use super::__root::{Frame, Tab};
 use crate::App;
 use crate::live::{self, Topic};
 use crate::social::bans::{BanPattern, set_ban, set_ban_pattern};
+use crate::web::routes::__root::{Frame, Tab};
 use crate::web::{Refused, UiState, filled};
 
-pub(in crate::web) fn router() -> Router<UiState> {
-    Router::new()
-        .page::<Bans>()
-        .handle(ban)
-        .handle(unban)
-        .handle(ban_matching)
-        .handle(unban_matching)
-}
-
 #[get("/bans")]
-pub(in crate::web) struct Bans;
+pub struct Bans;
 
 #[post("/bans/add")]
-pub(in crate::web) struct Ban {
+pub struct Ban {
     username: String,
 }
 
 #[post("/bans/remove")]
-pub(in crate::web) struct Unban {
+pub struct Unban {
     username: String,
 }
 
 #[post("/bans/patterns/add")]
-pub(in crate::web) struct BanMatching {
+pub struct BanMatching {
     pattern: String,
 }
 
 #[post("/bans/patterns/remove")]
-pub(in crate::web) struct UnbanMatching {
+pub struct UnbanMatching {
     pattern: String,
 }
 
 #[view("bans/page.html")]
-pub(in crate::web) struct BansView {
+pub struct BansView {
     frame: Frame,
     list: anyhow::Result<List>,
 }
@@ -82,16 +72,13 @@ impl List {
     }
 }
 
-pub(in crate::web) async fn ban(
-    State(s): State<UiState>,
-    Ban { username }: Ban,
-) -> Result<Redirect, Refused> {
+pub async fn ban(State(s): State<UiState>, Ban { username }: Ban) -> Result<Redirect, Refused> {
     let user = filled(&username, "Say who.")?;
     set_ban(&s.app, user, true).await?;
     Ok(Bans::at().redirect())
 }
 
-pub(in crate::web) async fn unban(
+pub async fn unban(
     State(s): State<UiState>,
     Unban { username }: Unban,
 ) -> Result<Redirect, Refused> {
@@ -99,7 +86,7 @@ pub(in crate::web) async fn unban(
     Ok(Bans::at().redirect())
 }
 
-pub(in crate::web) async fn ban_matching(
+pub async fn ban_matching(
     State(s): State<UiState>,
     BanMatching { pattern }: BanMatching,
 ) -> Result<Redirect, Refused> {
@@ -107,7 +94,7 @@ pub(in crate::web) async fn ban_matching(
     Ok(Bans::at().redirect())
 }
 
-pub(in crate::web) async fn unban_matching(
+pub async fn unban_matching(
     State(s): State<UiState>,
     UnbanMatching { pattern }: UnbanMatching,
 ) -> Result<Redirect, Refused> {

@@ -1,28 +1,23 @@
 //! The Wishlist tab: searches repeated on the server's interval until
 //! something turns up, and the album each became.
 
-use askamastar::{Address as _, Changes, Page, RouterExt as _, get, post, view};
-use axum::Router;
+use askamastar::{Address as _, Changes, Page, get, post, view};
 use axum::extract::State;
 use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 use uuid::Uuid;
 
-use super::__root::{Frame, Tab};
 use crate::App;
 use crate::live::{self, Topic};
 use crate::social::Wish;
+use crate::web::routes::__root::{Frame, Tab};
 use crate::web::{Refused, UiState, filled};
 
-pub(in crate::web) fn router() -> Router<UiState> {
-    Router::new().page::<Wishlist>().handle(add).handle(remove)
-}
-
 #[get("/wishlist")]
-pub(in crate::web) struct Wishlist;
+pub struct Wishlist;
 
 #[post("/wishlist/add")]
-pub(in crate::web) struct Add {
+pub struct Add {
     q: String,
     // A box left unticked is not sent.
     #[default(false)]
@@ -32,12 +27,12 @@ pub(in crate::web) struct Add {
 }
 
 #[post("/wishlist/{id}/remove")]
-pub(in crate::web) struct Remove {
+pub struct Remove {
     id: Uuid,
 }
 
 #[view("wishlist/page.html")]
-pub(in crate::web) struct WishlistView {
+pub struct WishlistView {
     frame: Frame,
     wishes: anyhow::Result<Wishes>,
 }
@@ -101,7 +96,7 @@ impl Wishes {
     }
 }
 
-pub(in crate::web) async fn add(
+pub async fn add(
     State(s): State<UiState>,
     Add { q, lossless, grab }: Add,
 ) -> Result<Redirect, Refused> {
@@ -110,10 +105,7 @@ pub(in crate::web) async fn add(
     Ok(Wishlist::at().redirect())
 }
 
-pub(in crate::web) async fn remove(
-    State(s): State<UiState>,
-    Remove { id }: Remove,
-) -> Result<Redirect, Refused> {
+pub async fn remove(State(s): State<UiState>, Remove { id }: Remove) -> Result<Redirect, Refused> {
     s.app.social.remove_wish(id).await?;
     Ok(Wishlist::at().redirect())
 }

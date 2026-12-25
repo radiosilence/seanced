@@ -1,29 +1,20 @@
 //! The Uploads tab: who is taking what from us now, then what has been sent.
 
-use askamastar::{
-    Address as _, Back, Changes, Live, Page, Part as _, RouterExt as _, get, post, view,
-};
-use axum::Router;
+use askamastar::{Address as _, Back, Changes, Live, Page, Part as _, get, post, view};
 use axum::extract::State;
 use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::RawStr;
 
-use super::__root::{Frame, Tab};
 use crate::App;
 use crate::live::{self, Topic};
+use crate::web::routes::__root::{Frame, Tab};
 use crate::web::{MOST, PAGE, UiState};
 
-mod _parts;
-
-use _parts::Sending;
-
-pub(in crate::web) fn router() -> Router<UiState> {
-    Router::new().page::<Uploads>().handle(cancel)
-}
+use super::_parts::Sending;
 
 #[get("/uploads")]
-pub(in crate::web) struct Uploads {
+pub struct Uploads {
     /// The words narrowing the history.
     filter: String,
     /// How much of the history is shown.
@@ -33,13 +24,13 @@ pub(in crate::web) struct Uploads {
 
 /// Stops one upload.
 #[post("/uploads/cancel")]
-pub(in crate::web) struct Cancel {
+pub struct Cancel {
     username: String,
     filename: String,
 }
 
 #[view("uploads/page.html")]
-pub(in crate::web) struct UploadsView {
+pub struct UploadsView {
     frame: Frame,
     at: Uploads,
     sending: Live<Sending>,
@@ -129,7 +120,7 @@ impl History {
     }
 }
 
-pub(in crate::web) async fn cancel(
+pub async fn cancel(
     State(s): State<UiState>,
     back: Back,
     Cancel { username, filename }: Cancel,

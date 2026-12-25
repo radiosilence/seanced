@@ -14,7 +14,7 @@ use crate::{App, db};
 
 /// What a job fetches and from where, which is what it takes to ask how far it has got.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Fetch {
+pub struct Fetch {
     pub job: Uuid,
     pub from: Origin,
     pub files: Arc<[db::JobFile]>,

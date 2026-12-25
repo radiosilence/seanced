@@ -13,65 +13,27 @@ use std::hash::{DefaultHasher, Hash, Hasher as _};
 use std::sync::Arc;
 
 use askama_datastar::Html;
-use askamastar::{Address as _, Changes, Live, Page, Part as _, RouterExt as _, get, view};
-use axum::Router;
-use axum::extract::{DefaultBodyLimit, State};
+use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
+use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 
-use super::__root::{Frame, Tab};
 use crate::library::LibraryAlbum;
 use crate::live::{self, Topic};
+use crate::web::routes::__root::{Frame, Tab};
 use crate::web::state::library::action::Action;
 use crate::web::state::library::filter::{FORMATS, Filter};
 use crate::web::state::library::shelf::{Listed, Row, Shelf};
 use crate::web::state::library::{key, rel};
 use crate::web::{UiState, pieces};
 
-pub(in crate::web) mod _actions;
-mod _acts;
-mod _album;
-mod _parts;
-pub(in crate::web) mod _plan;
-pub(in crate::web) mod _reads;
-pub(in crate::web) mod _typed;
-
-use _actions::{apply, edit, preview};
-use _acts::Acts;
-use _album::{Opened, opened};
-use _parts::RunPanel;
-use _reads::art::small;
-use _reads::{art, releases};
+use super::_actions::{apply, edit, preview};
+use super::_acts::Acts;
+use super::_album::{Opened, opened};
+use super::_parts::RunPanel;
+use super::_reads::art::small;
 use edit::BatchForm;
 use preview::Preview;
-
-pub(in crate::web) fn router() -> Router<UiState> {
-    let page = Router::new()
-        .page::<Library>()
-        .handle(_reads::dismiss)
-        .handle(_reads::edit::edit_form)
-        .handle(art::art_form)
-        .handle(art::cover)
-        .handle(art::pending_art)
-        .handle(art::small_cover)
-        .handle(releases::releases)
-        .handle(releases::find_releases)
-        .handle(apply::keep)
-        .handle(apply::doubles)
-        .handle(apply::clear);
-    // It takes a picture, which may be larger than what is posted otherwise.
-    let picture = Router::new()
-        .handle(preview::art_preview)
-        .layer(DefaultBodyLimit::max(crate::art::MAX_BYTES + (1 << 20)));
-    // These take the path of each album ticked, of all in the library at most.
-    let ticked = Router::new()
-        .handle(edit::batch_form)
-        .handle(preview::preview)
-        .handle(apply::apply)
-        .handle(apply::convert)
-        .layer(DefaultBodyLimit::max(32 << 20));
-    page.merge(picture).merge(ticked)
-}
 
 /// When an album was imported: how long ago within the week, else the date.
 fn imported(secs: Option<i64>) -> Option<kit::Time<'static>> {
@@ -86,22 +48,22 @@ fn imported(secs: Option<i64>) -> Option<kit::Time<'static>> {
 
 /// What an open album's detail is named, in its row; everything the detail
 /// holds is named after it.
-pub(in crate::web) fn slot_of(path: &str) -> String {
+pub fn slot_of(path: &str) -> String {
     format!("a{}", key(path))
 }
 
 /// `slot` if it could be one, or else `lib`: the preview above the list.
-fn slot_or_lib(slot: &str) -> &str {
+pub fn slot_or_lib(slot: &str) -> &str {
     let could = !slot.is_empty() && slot.chars().all(|c| c.is_ascii_alphanumeric());
     if could { slot } else { "lib" }
 }
 
 /// Albums of a run that are listed at first, and added by each "Show more".
-const SHOWN: usize = 200;
+pub const SHOWN: usize = 200;
 
 #[get("/library")]
 #[derive(PartialEq, Eq, Hash)]
-pub(in crate::web) struct Library {
+pub struct Library {
     q: String,
     since: String,
     from: String,
@@ -114,12 +76,12 @@ pub(in crate::web) struct Library {
     whole: bool,
     /// Albums of the run that are listed.
     #[default(SHOWN)]
-    ran: usize,
+    pub ran: usize,
 }
 
 impl Library {
     /// The whole list, with the album at `path` open in it.
-    pub(in crate::web) fn showing(path: &str) -> Self {
+    pub fn showing(path: &str) -> Self {
         Self::at().album(vec![path.to_string()])
     }
 
@@ -136,7 +98,7 @@ impl Library {
 }
 
 #[view("library/page.html")]
-pub(in crate::web) struct LibraryView {
+pub struct LibraryView {
     frame: Frame,
     at: Library,
     filter: Filter,
@@ -305,7 +267,7 @@ impl LibraryView {
 
 /// The copies of an album as one word, the same whatever order they are in, by
 /// which an action knows them from what they have since become.
-fn copies_key<'a>(paths: impl IntoIterator<Item = &'a str>) -> String {
+pub fn copies_key<'a>(paths: impl IntoIterator<Item = &'a str>) -> String {
     let mut paths: Vec<&str> = paths.into_iter().collect();
     paths.sort_unstable();
     key(&paths.join("\n"))

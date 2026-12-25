@@ -11,34 +11,20 @@
 
 use askama::Template;
 use askama_datastar::Html;
-use askamastar::{Address as _, Changes, Page, RouterExt as _, get, view};
-use axum::Router;
+use askamastar::{Address as _, Changes, Page, get, view};
 use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::peer::Directory;
 
-use super::__root::{Frame, Tab};
 use crate::live::{self, Topic};
+use crate::web::routes::__root::{Frame, Tab};
 use crate::web::state::peers::Info;
 use crate::web::{Draw, UiState};
 
-pub(in crate::web) mod _actions;
-pub(in crate::web) mod _place;
-pub(in crate::web) mod _tree;
-
-use _actions::{DownloadFiles, DownloadTree, Refresh};
-use _place::{Key, Place, within};
-use _tree::{Long, crumbs, filtered, folder};
-
-pub(in crate::web) fn router() -> Router<UiState> {
-    Router::new()
-        .page::<Browse>()
-        .handle(_actions::refresh)
-        .handle(_actions::download_files)
-        .handle(_actions::download_file)
-        .handle(_actions::download_tree)
-}
+use super::_actions::{DownloadFiles, DownloadTree, Refresh};
+use super::_place::{Key, Place, within};
+use super::_tree::{Long, crumbs, filtered, folder};
 
 struct Crumb {
     name: String,
@@ -48,7 +34,7 @@ struct Crumb {
 /// A user's shares at the place the address names: the tree, or why it is not here yet.
 #[derive(Template)]
 #[template(path = "browse/shares.html")]
-pub(in crate::web) struct Shares {
+pub struct Shares {
     username: String,
     mine: bool,
     banned: bool,
@@ -77,7 +63,7 @@ pub(in crate::web) struct Shares {
 }
 
 impl Shares {
-    pub(in crate::web) fn tree(
+    pub fn tree(
         p: &Place,
         dirs: &[Directory],
         info: Option<Info>,
@@ -129,7 +115,7 @@ impl Shares {
 
     /// The shares at `p` as they stand: this account's own, a peer's answer
     /// or refusal, or a note that the peer is being asked.
-    pub(in crate::web) fn of(s: &UiState, engine: &slsk_engine::Engine, p: &Place) -> Self {
+    pub fn of(s: &UiState, engine: &slsk_engine::Engine, p: &Place) -> Self {
         if engine.username() == p.username {
             return Self::tree(p, &s.own.listing(engine, false), None, true, false);
         }
@@ -174,28 +160,28 @@ impl Shares {
 /// The rows of the open folder, or of what the filter finds, that a page has
 /// all of, and that are added by "Show more": how long either is is for the
 /// peer to say, and a phone cannot hold them without end.
-pub(in crate::web) const ROWS: usize = 5_000;
+pub const ROWS: usize = 5_000;
 
 /// A tree as its address names it: see [`Place`].
 #[get("/browse")]
 #[derive(Debug, PartialEq)]
-pub(in crate::web) struct Browse {
-    username: String,
+pub struct Browse {
+    pub username: String,
     /// The open folder.
-    key: Key,
+    pub key: Key,
     /// The folders expanded under it, relative to it.
-    pub(in crate::web) open: Vec<String>,
-    filter: String,
+    pub open: Vec<String>,
+    pub filter: String,
     #[default(ROWS)]
-    pub(in crate::web) shown: usize,
+    pub shown: usize,
     #[default(ROWS)]
-    found: usize,
+    pub found: usize,
     /// All of those are drawn, and not the head of the list alone.
-    whole: bool,
+    pub whole: bool,
 }
 
 #[view("browse/page.html")]
-pub(in crate::web) struct BrowseView {
+pub struct BrowseView {
     frame: Frame,
     username: String,
     /// The account signed in, whose own shares can be browsed too.

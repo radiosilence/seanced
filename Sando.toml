@@ -5,6 +5,10 @@
 package = "seanced"
 ready = "/healthz"
 
+# `web/routes.rs` is written from the files in `web/routes/`.
+[routes]
+dir = "crates/seanced/src/web/routes"
+
 [dev]
 # It signs in to the Soulseek network once, holds its database, and listens on two more ports.
 overlap = false
