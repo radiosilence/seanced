@@ -11,8 +11,9 @@ use axum::http::{Request, StatusCode, header};
 use super::drawn::presses;
 use super::fixture::{Service, follow};
 use crate::db;
+use crate::web::UiState;
 use crate::web::routes::library::{Library, slot_of};
-use crate::web::state::library::shelf::folder;
+use crate::web::state::library::shelf::{Files, Shelf, folder};
 
 /// A form posted from a page of `site`, by a browser that has not run Datastar.
 fn form(at: &str, fields: &[(&str, &str)], site: &str) -> Request<Body> {
@@ -164,6 +165,38 @@ async fn an_open_album_is_acted_on_and_the_open_list_follows() {
     std::fs::write(album.join("cover.jpg"), "other").unwrap();
     assert!(before != with && with != folder(&path).await);
     assert!(!sent.contains("</body>"), "only what changed: {sent}");
+}
+
+/// A long album is shown as the index has it while its files are read. They are the same files in the same order, and
+/// what was asked for of the album stays open as they arrive.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_album_is_shown_from_the_index_until_its_files_are_read() {
+    let service = Service::start().await;
+    let library = &service.app.library;
+    let album = library.root().join("Burial").join("Untrue");
+    std::fs::create_dir_all(&album).unwrap();
+    for file in ["02 Near Dark.wav", "01 Archangel.wav"] {
+        crate::flac::tests::wav(&album.join(file), 16, 2, 20_000);
+    }
+    library.rescan().await.unwrap();
+    let state = UiState::new(service.app.clone());
+    let path = album.to_string_lossy().into_owned();
+
+    let first = Shelf::indexed(&state, &path, folder(&path).await).await;
+    let first = first.unwrap();
+    let mut then = Shelf::files(&state, &path).await.unwrap();
+    for _ in 0..100 {
+        if then.read {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        then = Shelf::files(&state, &path).await.unwrap();
+    }
+    assert!(!first.read && then.read);
+    let files = |f: &Files| f.tracks.iter().map(|t| t.path.clone()).collect::<Vec<_>>();
+    assert_eq!(files(&first).len(), 2);
+    assert_eq!(files(&first), files(&then));
+    assert_eq!(first.version, then.version);
 }
 
 /// A long library opens on the head of its list. An album that is opened in the rest is in one piece of that, which is

@@ -250,11 +250,7 @@ pub async fn opened(s: &UiState, root: &str, row: &Row) -> Opened {
             }
         }
         Err(e) => Opened {
-            detail: AlbumTrouble {
-                slot,
-                error: format!("{e:#}"),
-            }
-            .draw(),
+            detail: AlbumTrouble { slot, error: e }.draw(),
             forms: Html::new(),
         },
     }
