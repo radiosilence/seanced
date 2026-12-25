@@ -104,7 +104,9 @@ struct Shelved {
     lists: Vec<(ListKey, ShownOf, Result<Arc<Listed>, String>)>,
     /// The lists being worked out.
     listing: HashSet<ListKey>,
-    files: HashMap<String, (FilesAt, Arc<Files>)>,
+    files: HashMap<String, (FilesAt, Result<Arc<Files>, String>)>,
+    /// The albums whose files are being read.
+    opening: HashSet<String>,
     art: HashMap<String, (FilesAt, Arc<Art>)>,
     /// The albums whose art is being read.
     reading: HashSet<String>,
@@ -126,6 +128,10 @@ const LISTS: usize = 8;
 /// How long a page waits for its list before it is drawn without, or with the
 /// one before: most are ready well within it.
 const LIST_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// How long a page waits for an album's files before it shows what the index
+/// says of them: a long album is seconds to read from a disk, a short one none.
+const FILES_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// The albums a filter admits.
 pub(in crate::web) struct Listed {
@@ -169,10 +175,13 @@ impl Listed {
 pub(in crate::web) struct Files {
     pub(in crate::web) tracks: Vec<sift::meta::Track>,
     pub(in crate::web) doubles: Vec<Doubled>,
-    /// What the tracks say as one word. What was asked for of the album is
+    /// What was in the folder as one word. What was asked for of the album is
     /// closed when it changes, since a form filled from the old tags would
     /// write them back.
     pub(in crate::web) version: String,
+    /// Whether the files have been read. Until then these are the tags that the
+    /// index has, which are not all of them, and no track is known to be twice.
+    pub(in crate::web) read: bool,
 }
 
 /// An album's art, and which its cover is, when it has one.
@@ -311,26 +320,66 @@ impl Shelf {
         kept(s).map(|(_, list)| list)
     }
 
-    pub(in crate::web) async fn files(s: &UiState, path: &str) -> anyhow::Result<Arc<Files>> {
+    /// The album's files and their tags. Every file is read for them, so those
+    /// of an album that takes a while are what the index has at first, and the
+    /// page is drawn again once they have been read.
+    pub(in crate::web) async fn files(s: &UiState, path: &str) -> Result<Arc<Files>, String> {
         let at = (Self::shown_of(s), folder(path).await);
-        if let Some((a, files)) = s.shelf.0.lock().files.get(path)
-            && Self::stands(*a, at)
-        {
-            return Ok(files.clone());
+        let kept = |s: &UiState| {
+            let shelf = s.shelf.0.lock();
+            let kept = shelf.files.get(path);
+            kept.filter(|(a, _)| Self::stands(*a, at))
+                .map(|(_, files)| files.clone())
+        };
+        if let Some(files) = kept(s) {
+            return files;
         }
-        let library = &s.app.library;
-        let tracks = library.tracks(path).await?;
-        let files = Arc::new(Files {
-            doubles: library.doubles(path, &tracks),
-            version: key(&format!("{tracks:?}")),
+        if s.shelf.0.lock().opening.insert(path.to_string()) {
+            let work = tokio::spawn({
+                let (s, path) = (s.clone(), path.to_string());
+                async move {
+                    let library = &s.app.library;
+                    let files = library.tracks(&path).await.map(|tracks| {
+                        Arc::new(Files {
+                            doubles: library.doubles(&path, &tracks),
+                            version: at.1.to_string(),
+                            read: true,
+                            tracks,
+                        })
+                    });
+                    let files = files.map_err(|e| format!("{e:#}"));
+                    s.shelf.0.write(|shelf| {
+                        shelf.opening.remove(&path);
+                        shelf.files.retain(|_, (a, _)| a.0 == at.0.0);
+                        shelf.files.insert(path, ((at.0.0, at.1), files));
+                        [Topic::Library]
+                    });
+                }
+            });
+            let _ = tokio::time::timeout(FILES_WAIT, work).await;
+            if let Some(files) = kept(s) {
+                return files;
+            }
+        }
+        Self::indexed(s, path, at.1).await
+    }
+
+    /// What the index has of the album's files, which held `folder`.
+    pub(in crate::web) async fn indexed(
+        s: &UiState,
+        path: &str,
+        folder: u64,
+    ) -> Result<Arc<Files>, String> {
+        let album = s.app.library.album_at(path).await;
+        let album = album.map_err(|e| format!("{e:#}"))?;
+        let mut tracks: Vec<_> = album.items.into_iter().map(|i| i.track).collect();
+        tracks.sort_by_key(|t| (t.disc, t.track, t.path.clone()));
+        Ok(Arc::new(Files {
+            doubles: Vec::new(),
+            version: folder.to_string(),
+            read: false,
             tracks,
-        });
-        let mut shelf = s.shelf.0.lock();
-        shelf.files.retain(|_, (a, _)| a.0 == at.0.0);
-        shelf
-            .files
-            .insert(path.to_string(), ((at.0.0, at.1), files.clone()));
-        Ok(files)
+        }))
     }
 
     /// The album's art, or none while it is read for the first time, which
