@@ -1,0 +1,1 @@
+- **A long album opens in the library in under half the time.** Its files are read eight at once from the disk, and no longer one after another.
