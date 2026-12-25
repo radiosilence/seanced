@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.51.4
+
+### Changed
+
+- **A list that changes order moves on the page.** Its rows are no longer sent again, so each keeps its focus, what is typed in it and what is open.
+
 ## 0.51.3
 
 ### Changed
