@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.51.1
+
+### Fixed
+
+- **An AAC album is no longer held as fake lossless.** The spectral check left AAC out only where the build had no decoder for it, and sift brings one in, so every `.m4a` album was measured as lossless and could stop in `suspect`. It now goes by the file's codec: ALAC is checked, AAC is not.
+
+### Internal
+
+- **`mise run dev` shows each change in the open page.** It runs the service under `sdo dev` in place of watchexec, which compiles the stylesheet too and shows a compiler's error over the page.
+- **The web UI's code is laid out by address.** `/library` is `web/routes/library.rs`, with its POSTs in `library/-actions.rs` and what is read into it in `library/-reads.rs`, by the names of askamastar's file convention, so an address says where its code is, and `sdo` writes the router from the files. What outlives a request, as a run over the library does, is in `web/state/`. askamastar is 0.7.0.
+
 ## 0.51.0
 
 ### Added
