@@ -9,9 +9,10 @@
     }}{% if let Some(w) = p.with %}{{ kit::Input::hidden(Apply::ALBUM, p.key) }}{{ kit::Input::hidden(Apply::WITH, w) }}
     {% endif %}
   {% else %}
-    {#- A box nobody sees or sends, so that what follows lines up with the rows that have one. -#}
+    {#- A box nobody sees or sends, so that what follows lines up with the rows that have one. Its name is its own: the
+        selection asks for a tick on the first box named as the rest are, which a disabled one cannot do. -#}
     {{
-        kit::Check::new(Apply::PATH, "Nothing to apply")
+        kit::Check::new("inapplicable", "Nothing to apply")
             .disabled(true)
             .bare()
             .class("invisible mx-0.5 mt-1 flex-none")
