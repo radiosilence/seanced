@@ -46,7 +46,7 @@
                 .autocomplete("off")
                 .attr("autocapitalize", "off")
                 .required()
-                .class("min-w-0 flex-[1_1_160px]")
+                .class("min-w-0 grow basis-40")
         }}
         {{ kit::Button::primary("Message").submit() }}
       </form>
@@ -80,14 +80,14 @@
                 .autocomplete("off")
                 .attr("autocapitalize", "off")
                 .required()
-                .class("min-w-0 flex-[1_1_160px]")
+                .class("min-w-0 grow basis-40")
         }}
         {{
             kit::Input::text(AddBuddy::NOTE)
                 .label("Note")
                 .placeholder("Note")
                 .autocomplete("off")
-                .class("min-w-0 flex-[1_1_160px]")
+                .class("min-w-0 grow basis-40")
         }}
         {{ kit::Button::bordered("Add buddy").submit() }}
       </form>

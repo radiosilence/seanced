@@ -1,6 +1,6 @@
 {% macro line(s) %}
   <li>
-    <span class="min-w-0 flex-[1_1_60%] wrap-anywhere">{% if let Some(p) = s.profile %}<a href="{{ p }}">{{ s.from }}</a>{% else %}{{ s.from }}{% endif %}{% if let Some((folder, href)) = s.folder %}
+    <span class="min-w-0 grow basis-3/5 wrap-anywhere">{% if let Some(p) = s.profile %}<a href="{{ p }}">{{ s.from }}</a>{% else %}{{ s.from }}{% endif %}{% if let Some((folder, href)) = s.folder %}
         ·
         <a class="wrap-anywhere" href="{{ href }}">{{ folder }}</a>{% endif %}</span>{% if let Some((files, bytes)) = s.found %}<span class="text-meta text-muted">{{ files }}
         file{% if *files != 1 %}s{% endif %} · {{ self.size(bytes) }}</span>
@@ -26,7 +26,7 @@
       <ul class="rows tight">
         {% for e in events %}
           <li>
-            <span class="min-w-0 flex-[1_1_40%] wrap-anywhere">{{ self.outcome(e.outcome) }}{% if let Some(c) = e.cause %} ·
+            <span class="min-w-0 grow basis-2/5 wrap-anywhere">{{ self.outcome(e.outcome) }}{% if let Some(c) = e.cause %} ·
                 {{ self.cause(c) }}{% endif %}</span><span class="text-meta text-muted wrap-anywhere">{{ self.ago(e.at) }}{% if let Some(p) = e.peer %} ·
                 {{ p }}{% endif %} · {{ e.version }}{% if let Some(d) = e.detail %} · {{ d }}{% endif %}</span>
           </li>

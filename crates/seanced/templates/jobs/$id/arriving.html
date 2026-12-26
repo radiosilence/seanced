@@ -6,7 +6,7 @@
       {% for f in files %}
         <li class="flex min-w-0 flex-wrap items-baseline gap-x-2">
           <span
-            class="min-w-0 flex-[1_1_60%] wrap-anywhere{% if f.state == "completed" %} text-muted{% endif %}"
+            class="min-w-0 grow basis-3/5 wrap-anywhere{% if f.state == "completed" %} text-muted{% endif %}"
           >{{ f.name }}</span>
           {#- A transferring file's error is from the attempt before; it explains a retry only while that stands still. -#}
           {% if f.state != "transferring" || (f.error.is_some() && f.bytes_per_sec == 0) %}

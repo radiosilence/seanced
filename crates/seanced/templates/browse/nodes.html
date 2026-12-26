@@ -1,17 +1,19 @@
 {% for n in nodes %}{% match n %}{% when Node::Folder with (r) %}
       <li class="min-w-0">
         <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5">
-          {{ r.toggle }}{{ kit::Link::new(r.name, r.go).class("min-w-0 flex-[1_1_50%] wrap-anywhere") }}
+          {{ r.toggle }}{{ kit::Link::new(r.name, r.go).class("min-w-0 grow basis-1/2 wrap-anywhere") }}
           <span class="text-meta text-muted wrap-anywhere">{{ r.files }} files</span>
           {% if !mine %}<form class="flex-none"{{ DownloadTree::at(username, r.key).form() }}>{{ kit::Button::quiet("Download").submit() }}</form>{% endif %}
         </div>
-        {% if let Some(inner) = r.inner %}<ul class="pl-[18px]">{{ inner }}</ul>{% endif %}</li>
+        {% if let Some(inner) = r.inner %}<ul class="pl-4.5">{{ inner }}</ul>{% endif %}</li>
     {% when Node::File with (f) %}
       {#- The box joins the open folder's form by `form=`, so it is the box alone, named by the file. -#}
       <li class="min-w-0">
         <div
-          class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5 pl-[calc(1em+10px)]"
+          class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5"
         >
+          {#- The width of a folder's toggle, for names to line up. -#}
+          <span class="w-(--control-height-compact) flex-none" aria-hidden="true"></span>
           {% if top && !mine %}
             {{
                 kit::Check::new(DownloadFiles::F, f.name)
@@ -19,9 +21,9 @@
                     .bare()
                     .attr("form", "browse-files")
             }}
-            <span class="min-w-0 flex-[1_1_60%] wrap-anywhere">{{ f.name }}</span>
+            <span class="min-w-0 grow basis-3/5 wrap-anywhere">{{ f.name }}</span>
           {% else %}
-            <span class="min-w-0 flex-[1_1_50%] wrap-anywhere">{{ f.name }}</span>
+            <span class="min-w-0 grow basis-1/2 wrap-anywhere">{{ f.name }}</span>
           {% endif %}
           <span class="text-meta text-muted wrap-anywhere">{{ f.quality }} · {{ self.size(f.size) }}</span>
           {% if !mine %}{{

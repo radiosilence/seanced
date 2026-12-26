@@ -21,7 +21,7 @@
             )
         %}
       <ul class="rows mt-1.5">
-      {% for x in f.files %}<li><span class="min-w-0 flex-[1_1_60%] truncate">{{ self.within(f, x) }}</span><span class="text-meta text-muted wrap-anywhere">{{ self.size(x.size) }}</span></li>{% endfor %}
+      {% for x in f.files %}<li><span class="min-w-0 grow basis-3/5 truncate">{{ self.within(f, x) }}</span><span class="text-meta text-muted wrap-anywhere">{{ self.size(x.size) }}</span></li>{% endfor %}
       </ul>
     {% endfilter %}
         <div class="mt-2.5 flex flex-wrap items-center gap-2">

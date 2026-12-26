@@ -31,7 +31,7 @@
             .attr("autocapitalize", "off")
             .attr("spellcheck", "false")
             .required()
-            .class("flex-[1_1_12em]")
+            .class("grow basis-48")
     }}
     {{ kit::Button::bordered("Ban matching names").submit() }}
   </form>
@@ -41,7 +41,7 @@
         {% if list.bans.is_empty() %}{{ kit::Empty::new("Nobody is banned.") }}{% endif %}
         <ul class="rows">
           {% for b in list.bans %}
-            <li><a class="min-w-0 flex-[1_1_60%] truncate" href="{{ crate::web::profile_href(b) }}">{{ b }}</a><form{{ Unban::at().form() }}>{{ kit::Input::hidden(Unban::USERNAME, b) }}{{ kit::Button::bordered("Unban").submit() }}</form></li>
+            <li><a class="min-w-0 grow basis-3/5 truncate" href="{{ crate::web::profile_href(b) }}">{{ b }}</a><form{{ Unban::at().form() }}>{{ kit::Input::hidden(Unban::USERNAME, b) }}{{ kit::Button::bordered("Unban").submit() }}</form></li>
           {% endfor %}
         </ul>
         <h2 class="section-title">Patterns</h2>
@@ -49,7 +49,7 @@
         {% if list.patterns.is_empty() %}{{ kit::Empty::new("No patterns.") }}{% endif %}
         <ul class="rows">
           {% for p in list.patterns %}
-            <li><code class="min-w-0 flex-[1_1_60%] truncate">{{ p.pattern }}</code>{% if p.configured %}<span class="text-meta text-muted">set in BAN_PATTERNS</span>{% else %}<form{{ UnbanMatching::at().form() }}>{{ kit::Input::hidden(UnbanMatching::PATTERN, p.pattern) }}{{ kit::Button::bordered("Remove").submit() }}</form>{% endif %}</li>
+            <li><code class="min-w-0 grow basis-3/5 truncate">{{ p.pattern }}</code>{% if p.configured %}<span class="text-meta text-muted">set in BAN_PATTERNS</span>{% else %}<form{{ UnbanMatching::at().form() }}>{{ kit::Input::hidden(UnbanMatching::PATTERN, p.pattern) }}{{ kit::Button::bordered("Remove").submit() }}</form>{% endif %}</li>
           {% endfor %}
         </ul>
     {% endmatch %}

@@ -66,14 +66,14 @@
               .placeholder("dub techno")
               .autocomplete("off")
               .required()
-              .class("flex-[1_1_12em]")
+              .class("grow basis-48")
       }}
       {{ kit::Button::bordered("Like").named(Interest::LIKED, "true").submit() }}
       {{ kit::Button::quiet("Dislike").named(Interest::LIKED, "false").submit() }}
     </form>
     <ul class="rows">
       {% for i in panel.interests %}
-        <li><span class="min-w-0 flex-[1_1_60%] truncate">{{ i.0 }}</span>{% if i.1 %}{{ kit::Status::ok("like") }}{% else %}{{ kit::Status::bad("dislike") }}{% endif %}<span class="flex-1 max-sm:hidden"></span><form{{ Forget::at(i.0).form() }}>{{ kit::Button::quiet("Forget").submit() }}</form></li>
+        <li><span class="min-w-0 grow basis-3/5 truncate">{{ i.0 }}</span>{% if i.1 %}{{ kit::Status::ok("like") }}{% else %}{{ kit::Status::bad("dislike") }}{% endif %}<span class="flex-1 max-sm:hidden"></span><form{{ Forget::at(i.0).form() }}>{{ kit::Button::quiet("Forget").submit() }}</form></li>
       {% endfor %}
     </ul>
   {% endif %}
