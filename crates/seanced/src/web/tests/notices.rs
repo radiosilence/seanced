@@ -322,7 +322,8 @@ fn what_happens_again_is_told_again_and_what_came_as_it_started_is_told() {
             let service = Service::start().await;
             let app = &service.app;
             let state = UiState::new(app.clone());
-            // Before anything follows what waits, and after the service began.
+            // Before anything follows what waits, and after the service began. Times are kept to the millisecond.
+            tokio::time::sleep(Duration::from_millis(5)).await;
             message(&service, "ann", "while you were out").await;
             let source = db::Source::Url {
                 url: "https://example.com/a.zip".into(),
