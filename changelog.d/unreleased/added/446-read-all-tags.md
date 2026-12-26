@@ -1,0 +1,1 @@
+- **Every tag in a file can be read over GraphQL and MCP.** `libraryTracks` and `jobTracks` give the release types, genre, label, credits and MusicBrainz ids as fields, and `rawTags` is every tag in the file under its own name, custom ones included.
