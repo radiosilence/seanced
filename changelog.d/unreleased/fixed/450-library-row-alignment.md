@@ -1,0 +1,1 @@
+- **Notes and dates in the Library line up with the words above them.** They were indented by fixed widths, which did not match in a preview row with nothing to apply. In Browse, the button that expands a folder is larger.

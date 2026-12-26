@@ -176,8 +176,9 @@ fn toggle(p: &Place, folder: &Child, is_open: bool) -> kit::Button<'static> {
     };
     let button = kit::Button::quiet(format!("{does} {}", folder.name))
         .icon_only(glyph)
+        .compact()
         .attr("aria-expanded", is_open.to_string())
-        .class("size-auto min-h-0 w-[1em] flex-none text-muted");
+        .class("flex-none text-muted");
     if is_open {
         button.attr("form", format!("shut-{}", Key(folder.path.clone())))
     } else {

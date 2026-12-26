@@ -20,7 +20,7 @@
               {{
                   kit::Check::radio("release", c.id, "{} — {}"|format(c.artist, c.title))
                       .checked(loop.first)
-                      .class("min-w-0 flex-[1_1_60%] wrap-anywhere")
+                      .class("min-w-0 grow basis-3/5 wrap-anywhere")
               }}
               <span class="text-meta text-muted wrap-anywhere">{% if let Some(d) = c.date %}{{ d }} · {% endif %}{% if let Some(co) = c.country %}{{ co }} ·
                 {% endif %}{% if let Some(m) = c.media %}{{ m }} · {% endif %}{{ c.tracks }} tracks · distance {{ c.distance }}{% if c.missing > 0 %} ·

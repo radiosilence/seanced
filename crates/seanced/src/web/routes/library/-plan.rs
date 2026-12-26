@@ -175,23 +175,9 @@ pub struct PlannedView<'a> {
 }
 
 impl PlannedView<'_> {
-    /// The album's cover, but in its own row, which has it already. A row with nothing to apply has no box, so what comes
-    /// first in it is indented to line up with those that do.
+    /// The album's cover, but in its own row, which has it already.
     fn cover(&self) -> Option<kit::Artwork<'static>> {
-        let cover = self.p.cover.clone().class("size-10 flex-none");
-        let cover = if self.p.applicable {
-            cover
-        } else {
-            cover.class("ml-6")
-        };
-        (self.slot == "lib").then_some(cover)
-    }
-    fn place(&self) -> &'static str {
-        if self.p.applicable || self.slot == "lib" {
-            "min-w-0 flex-1"
-        } else {
-            "min-w-0 flex-1 pl-6"
-        }
+        (self.slot == "lib").then(|| self.p.cover.clone().class("size-10 flex-none"))
     }
     fn rel<'b>(&self, p: &'b str) -> &'b str {
         rel(self.root, p)

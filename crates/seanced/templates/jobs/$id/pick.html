@@ -9,7 +9,7 @@
           kit::Check::new(PickFiles::WANT, f.path)
               .value(f.path)
               .checked(f.state != "skipped")
-              .class("min-w-0 flex-[1_1_60%] wrap-anywhere")
+              .class("min-w-0 grow basis-3/5 wrap-anywhere")
       }}
       <span class="text-muted">{{ self.size(f.size) }}</span>
     </div>

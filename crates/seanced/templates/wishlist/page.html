@@ -22,7 +22,7 @@
           {% for r in wishes.rows %}
             <li id="wish-{{ r.wish.id }}">
               <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 basis-full">
-                <strong class="min-w-0 flex-[1_1_60%] wrap-anywhere">{{ r.wish.query }}</strong>
+                <strong class="min-w-0 grow basis-3/5 wrap-anywhere">{{ r.wish.query }}</strong>
                 <form{{ Remove::at(r.wish.id).form() }}>{{ kit::Button::quiet("Remove").submit() }}</form>
               </div>
               <div class="text-meta text-muted wrap-anywhere">
