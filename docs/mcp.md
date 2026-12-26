@@ -22,8 +22,8 @@ Two tools, which keep the schema out of the always-loaded tool descriptions,
 so a session that never mentions music pays almost nothing for having the
 server connected:
 
-- `slsk_schema` returns the [GraphQL schema](graphql.md).
-- `slsk` runs a GraphQL query or mutation, with variables as a JSON string.
+- `seanced_schema` returns the [GraphQL schema](graphql.md).
+- `seanced` runs a GraphQL query or mutation, with variables as a JSON string.
 
 The server's instructions tell the assistant how to work: `grab` an album
 and poll its job; settle a job in `review` by comparing its candidates with
