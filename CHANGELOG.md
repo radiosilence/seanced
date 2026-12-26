@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.52.0
+
+### Added
+
+- **What needs you is on every page, and reaches you elsewhere.** A bell counts and lists unread messages, albums waiting for a choice or a check, downloads that failed, wishes that found copies, and the account being signed in elsewhere or refused. Each goes from the list as it is dealt with. What is new shows as a toast in a browser with séanced in view, and is sent to others by web push, which Settings turns on, chooses the kinds of and can stop for any browser; albums filed and your name said in a room can be sent too. An iPhone needs séanced on its Home Screen for it. A sharer's check that séanced cannot answer is listed as one, and those it answers no longer count as unread.
+
 ## 0.51.4
 
 ### Changed
