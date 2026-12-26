@@ -623,7 +623,7 @@ pub(crate) mod tests {
     }
 
     /// The file at `path` converted on its own.
-    fn compress(path: &Path) -> Result<Option<PathBuf>> {
+    pub(crate) fn compress(path: &Path) -> Result<Option<PathBuf>> {
         let Some(made) = prepare(path)? else {
             return Ok(None);
         };

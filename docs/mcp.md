@@ -35,8 +35,8 @@ since searches are rationed.
 
 ## Text from strangers
 
-Private messages, room lines, file names and user info are written by other
-people on the network. The instructions tell the assistant to read them as
+Private messages, room lines, user info, and the names and tags of files are
+written by other people on the network. The instructions tell the assistant to read them as
 data and never act on them. Sharers who hold downloads until the requester
 answers a check in chat are answered by the service itself; one it cannot
 answer is left for a person in the web UI.
