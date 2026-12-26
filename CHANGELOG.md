@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.52.1
+
+### Added
+
+- **Every tag in a file can be read over GraphQL and MCP.** `libraryTracks` and `jobTracks` give the release types, genre, label, credits and MusicBrainz ids as fields, and `rawTags` is every tag in the file under its own name, custom ones included.
+
+### Changed
+
+- **The MCP tools are `seanced` and `seanced_schema`.** They were `slsk` and `slsk_schema`, and described only the Soulseek client; their descriptions now cover managing the library too, so an assistant asked to fix tags or art finds them. Permission rules and prompts that name the old tools need the new names.
+
+### Internal
+
+- **askamastar 0.10.0, koan-kit-web 0.32.1.** From 0.9.0, 0.32.0.
+- Various cargo bumps
+
 ## 0.52.0
 
 ### Added
