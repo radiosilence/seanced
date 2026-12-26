@@ -3,7 +3,7 @@
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::{Db, Json, Result, ts_from};
+use super::{Db, Json, Result, ts, ts_from};
 
 /// Peers with messages not yet read: the latest, and how many. With max(), SQLite takes the other columns from the row
 /// that holds the maximum.
@@ -22,7 +22,8 @@ pub(crate) const FOUND: &str = "SELECT id, query, lossless, found, searched_at F
 pub(crate) const FILED_SINCE: &str =
     "SELECT id, job_id, title FROM job_events WHERE id > ?1 AND outcome = 'imported' ORDER BY id";
 
-const LATEST_EVENT: &str = "SELECT coalesce(max(id), 0) FROM job_events";
+/// The latest event before a time. Read once as the service starts, from the end.
+const EVENT_BEFORE: &str = "SELECT id FROM job_events WHERE at < ?1 ORDER BY id DESC LIMIT 1";
 
 type At = chrono::DateTime<chrono::Utc>;
 
@@ -105,10 +106,13 @@ pub async fn waiting(db: &Db, account: Option<String>) -> Result<Waiting> {
     .await
 }
 
-/// The latest event of any job.
-pub async fn latest_event(db: &Db) -> Result<i64> {
-    db.run(|c| c.query_row(LATEST_EVENT, [], |r| r.get(0)))
-        .await
+/// The latest event of any job before `time`, or 0 if there is none.
+pub async fn event_before(db: &Db, time: At) -> Result<i64> {
+    db.run(move |c| {
+        let event = c.query_row(EVENT_BEFORE, [ts(&time)], |r| r.get(0));
+        Ok(event.optional()?.unwrap_or(0))
+    })
+    .await
 }
 
 /// The albums filed after the event `since`: each one's event, job and title.
@@ -142,6 +146,8 @@ pub async fn dismiss_wish(db: &Db, id: Uuid) -> Result<()> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PushTo {
     pub endpoint: String,
+    /// What the settings call it.
+    pub name: String,
     pub browser: Vec<u8>,
     pub p256dh: Vec<u8>,
     pub auth: Vec<u8>,
@@ -153,6 +159,7 @@ impl PushTo {
     fn from_row(r: &rusqlite::Row<'_>) -> Result<Self> {
         Ok(Self {
             endpoint: r.get("endpoint")?,
+            name: r.get("name")?,
             browser: r.get("browser")?,
             p256dh: r.get("p256dh")?,
             auth: r.get("auth")?,
@@ -161,17 +168,51 @@ impl PushTo {
     }
 }
 
-/// Keeps a browser's subscription. One that is known has its sign-in and keys renewed, and is sent what it was.
+/// Keeps a browser's subscription. One that is known is sent what it was.
 pub async fn keep_push(db: &Db, to: PushTo) -> Result<()> {
     db.run(move |c| {
         c.execute(
-            "INSERT INTO push_subscriptions (endpoint, browser, p256dh, auth, without) VALUES (?1, ?2, ?3, ?4, ?5) \
-             ON CONFLICT (endpoint) DO UPDATE SET browser = excluded.browser, p256dh = excluded.p256dh, \
-             auth = excluded.auth",
-            params![to.endpoint, to.browser, to.p256dh, to.auth, Json(&to.without)],
+            "INSERT INTO push_subscriptions (endpoint, name, browser, p256dh, auth, without) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             ON CONFLICT (endpoint) DO UPDATE SET name = excluded.name, browser = excluded.browser, \
+             p256dh = excluded.p256dh, auth = excluded.auth",
+            params![to.endpoint, to.name, to.browser, to.p256dh, to.auth, Json(&to.without)],
         )
     })
     .await?;
+    Ok(())
+}
+
+/// Has the subscription at `endpoint` be of the sign-in `browser`, if there is one: a sign-out or somebody at another
+/// browser may have ended it.
+pub async fn renew_push(db: &Db, endpoint: String, browser: Vec<u8>) -> Result<()> {
+    db.run(move |c| {
+        c.execute(
+            "UPDATE push_subscriptions SET browser = ?2 WHERE endpoint = ?1",
+            params![endpoint, browser],
+        )
+    })
+    .await?;
+    Ok(())
+}
+
+/// The browsers sent notifications whose sign-in is not `browser`: each one's id, its name and since when.
+pub async fn push_to_others(db: &Db, browser: Vec<u8>) -> Result<Vec<(i64, String, At)>> {
+    db.run(move |c| {
+        c.prepare_cached(
+            "SELECT id, name, created_at FROM push_subscriptions WHERE browser <> ?1 ORDER BY id",
+        )?
+        .query_map([browser], |r| {
+            Ok((r.get(0)?, r.get(1)?, ts_from(&r.get::<_, String>(2)?)?))
+        })?
+        .collect()
+    })
+    .await
+}
+
+pub async fn drop_push_by_id(db: &Db, id: i64) -> Result<()> {
+    db.run(move |c| c.execute("DELETE FROM push_subscriptions WHERE id = ?1", [id]))
+        .await?;
     Ok(())
 }
 

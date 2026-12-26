@@ -21,6 +21,7 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::App;
 use crate::crypto::Sealer;
 use crate::db::{self, PushTo};
+use crate::jobs::web_client;
 use crate::live::{self, Topic, Watched};
 use crate::web::routes::chat::{Chat, Kind as With};
 use crate::web::routes::index::Downloads;
@@ -37,6 +38,10 @@ use looking::{Browser, Looking};
 const SETTLED: Duration = Duration::from_millis(1500);
 /// How long a page that is opened is still shown a toast for. The kit has one fade after ten seconds.
 const FRESH: Duration = Duration::from_secs(12);
+/// How long a vendor has to answer.
+const VENDOR_ANSWERS: Duration = Duration::from_secs(20);
+/// How long before a vendor that did not take one is sent it again.
+const SENT_AGAIN: Duration = Duration::from_secs(30);
 /// The most of a message that is sent.
 const LONGEST: usize = 240;
 
@@ -143,10 +148,18 @@ struct Inner {
     waiting: Watched<Vec<Notice>>,
     news: Watched<VecDeque<News>>,
     key: OnceCell<push::Key>,
+    /// Held to work out what waits, so that what was read last is what is listed.
+    looks: tokio::sync::Mutex<()>,
 }
 
 impl Notices {
-    pub fn new(app: Arc<App>, http: reqwest::Client) -> Self {
+    pub fn new(app: Arc<App>) -> Self {
+        // A browser names where it is reached, so only public hosts, and nowhere that one of them points to.
+        let http = web_client()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(VENDOR_ANSWERS)
+            .build()
+            .expect("HTTP client");
         Self(Arc::new(Inner {
             app,
             http,
@@ -154,6 +167,7 @@ impl Notices {
             waiting: Watched::default(),
             news: Watched::default(),
             key: OnceCell::new(),
+            looks: Default::default(),
         }))
     }
 
@@ -193,7 +207,7 @@ impl Notices {
             .await
     }
 
-    /// Follows what waits, and tells of what is new. What waits as it begins is not.
+    /// Follows what waits, and tells of what is new. What waited before the service started is not.
     pub fn follow(&self) {
         let me = self.clone();
         tokio::spawn(async move { me.follow_waiting().await });
@@ -211,17 +225,17 @@ impl Notices {
         ]);
         let app = &self.0.app;
         self.look().await;
-        let mut told: HashSet<String> = self.waiting().into_iter().map(|n| n.key).collect();
+        let old = self
+            .waiting()
+            .into_iter()
+            .filter(|n| n.kind != Kind::Account && n.at.is_none_or(|at| at < app.started));
+        let mut told: HashSet<String> = old.map(|n| n.key).collect();
         // What is on the list and was not told of yet, and since when.
         let mut settling: HashMap<String, Instant> = HashMap::new();
-        let mut filed = db::latest_event(&app.db).await.unwrap_or(i64::MAX);
+        let mut filed = db::event_before(&app.db, app.started)
+            .await
+            .unwrap_or(i64::MAX);
         loop {
-            let settled = settling.values().min().map(|since| *since + SETTLED);
-            tokio::select! {
-                () = changed.notified() => {}
-                () = until(settled) => {}
-            }
-            self.look().await;
             let waiting = self.waiting();
             let waits = |key: &String| waiting.iter().any(|n| n.key == *key);
             settling.retain(|key, _| waits(key));
@@ -257,6 +271,12 @@ impl Notices {
                 }
                 Err(e) => tracing::warn!(error = %e, "could not read what was filed"),
             }
+            let settled = settling.values().min().map(|since| *since + SETTLED);
+            tokio::select! {
+                () = changed.notified() => {}
+                () = until(settled) => {}
+            }
+            self.look().await;
         }
     }
 
@@ -284,6 +304,7 @@ impl Notices {
 
     /// Works out what waits. What cannot be read leaves the list as it was.
     pub async fn look(&self) {
+        let _looks = self.0.looks.lock().await;
         let app = &self.0.app;
         let engine = app.session.engine();
         let account = engine.map(|e| e.username());
@@ -294,11 +315,17 @@ impl Notices {
                 return;
             }
         };
+        // One that another copy is being looked for has not failed yet.
+        let jobs = found.jobs.into_iter();
+        let jobs = jobs.filter(|j| j.status != "failed" || !app.jobs.is_moving(j.id));
         let mut others: Vec<_> = found
             .messages
             .into_iter()
-            .map(|m| of_messages(m, |peer| app.social.holds_back(peer)))
-            .chain(found.jobs.into_iter().map(of_job))
+            .map(|m| {
+                let asked = app.social.is_asked(&m.peer, &m.body);
+                of_messages(m, asked)
+            })
+            .chain(jobs.map(of_job))
             .chain(found.wishes.into_iter().map(of_wish))
             .collect();
         others.sort_by_key(|n| std::cmp::Reverse(n.at));
@@ -313,15 +340,21 @@ impl Notices {
     }
 
     async fn tell(&self, notice: Notice) {
-        let to = self.0.looking.now();
+        // A toast that was dismissed or faded stays so on its page, so one of the same thing again is another.
+        let shown = Notice {
+            key: format!("{}-{}", notice.key, chrono::Utc::now().timestamp_millis()),
+            ..notice.clone()
+        };
         self.0.news.write(|news| {
-            news.retain(|n| n.at.elapsed() < FRESH);
+            let to = self.0.looking.now();
+            let told = !to.is_empty();
+            news.retain(|n| n.at.elapsed() < FRESH && n.notice.about != shown.about);
             news.push_back(News {
-                notice: notice.clone(),
+                notice: shown,
                 at: Instant::now(),
-                to: to.clone(),
+                to,
             });
-            (!to.is_empty()).then_some(Topic::News)
+            told.then_some(Topic::News)
         });
         let all = match db::push_to_all(&self.0.app.db).await {
             Ok(all) => all,
@@ -331,23 +364,38 @@ impl Notices {
             }
         };
         let kind = notice.kind.name();
-        for browser in all {
-            let looking = to.iter().any(|b| *b.0 == *browser.browser);
-            if looking || browser.without.iter().any(|name| name == kind) {
+        for to in all {
+            if to.without.iter().any(|name| name == kind) {
                 continue;
             }
             let (me, notice) = (self.clone(), notice.clone());
             tokio::spawn(async move {
-                if let Err(e) = me.send(&browser, &notice).await {
+                if let Err(e) = me.reach(&to, &notice).await {
                     tracing::warn!(error = %e, "could not send a notification");
                 }
             });
         }
     }
 
-    /// Sends a notification to one browser. One that a vendor cannot take now is sent once more: what waits is still on
-    /// the list.
-    pub async fn send(&self, to: &PushTo, notice: &Notice) -> Result<()> {
+    /// Sends `notice` to a browser unless a page of it is in view. One that a vendor does not take is sent once more: what
+    /// waits is still on the list.
+    async fn reach(&self, to: &PushTo, notice: &Notice) -> Result<()> {
+        let browser = Browser(to.browser.as_slice().into());
+        if !self.0.looking.has_left(&browser).await {
+            return Ok(());
+        }
+        if let push::Sent::Later(why) = self.send(to, notice).await? {
+            tracing::warn!(why, "a notification was not taken; sending it once more");
+            tokio::time::sleep(SENT_AGAIN).await;
+            if let push::Sent::Later(why) = self.send(to, notice).await? {
+                anyhow::bail!("not taken: {why}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Sends a notification to one browser. A subscription that has ended is forgotten.
+    pub async fn send(&self, to: &PushTo, notice: &Notice) -> Result<push::Sent> {
         let payload = serde_json::json!({
             "title": shortened(&notice.title),
             "body": shortened(&notice.detail),
@@ -355,30 +403,19 @@ impl Notices {
             "href": notice.href,
         });
         let (key, payload) = (self.key().await?, payload.to_string());
-        for wait in [Some(Duration::from_secs(30)), None] {
-            match push::send(&self.0.http, key, to, payload.as_bytes()).await? {
-                push::Sent::Taken => return Ok(()),
-                push::Sent::Gone => {
-                    db::drop_push(&self.0.app.db, to.endpoint.clone()).await?;
-                    live::changed([Topic::Push]);
-                    anyhow::bail!("the browser no longer takes them");
-                }
-                push::Sent::Later(status) => match wait {
-                    Some(wait) => {
-                        tracing::warn!(%status, "a notification is not taken yet; sending it once more");
-                        tokio::time::sleep(wait).await;
-                    }
-                    None => anyhow::bail!("not taken: {status}"),
-                },
-            }
+        let sent = push::send(&self.0.http, key, to, payload.as_bytes()).await?;
+        if sent == push::Sent::Gone {
+            db::drop_push(&self.0.app.db, to.endpoint.clone()).await?;
+            tracing::info!(browser = to.name, "a browser no longer takes notifications");
         }
-        Ok(())
+        Ok(sent)
     }
 
     /// Has `browser` be sent notifications from now on: of all but [`Kind::LEFT_OUT`], or as it was if it is known.
     pub async fn subscribe(
         &self,
         browser: &Browser,
+        name: String,
         endpoint: String,
         p256dh: Vec<u8>,
         auth: Vec<u8>,
@@ -386,13 +423,13 @@ impl Notices {
         let without = Kind::LEFT_OUT.iter().map(|k| k.name().to_string());
         let to = PushTo {
             endpoint,
+            name,
             browser: browser.0.to_vec(),
             p256dh,
             auth,
             without: without.collect(),
         };
         db::keep_push(&self.0.app.db, to).await?;
-        live::changed([Topic::Push]);
         Ok(())
     }
 
@@ -415,11 +452,9 @@ async fn until(at: Option<Instant>) {
     }
 }
 
-/// `holds_back` says whether a user holds back what was asked of them. One that does and writes most likely has a check to
-/// be answered first, and those that could be were ([`crate::social`]).
-fn of_messages(m: db::UnreadFrom, holds_back: impl Fn(&str) -> bool) -> Notice {
+/// `check` is whether the latest is a check that was left for a person ([`crate::social`]).
+fn of_messages(m: db::UnreadFrom, check: bool) -> Notice {
     let peer = &m.peer;
-    let check = holds_back(peer);
     let title = match m.count {
         _ if check => format!("{peer} may be waiting for an answer"),
         1 => format!("Message from {peer}"),

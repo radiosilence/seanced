@@ -57,12 +57,16 @@ async function turnOff() {
   await post("/settings/push/off", {});
 }
 
-/** The server knows a browser by its sign-in, which does not last as long as a subscription. */
+/** The server knows a browser by its sign-in, which does not last as long as a subscription. It is not asked for a new one:
+ * signing out ends it, and so can another browser. */
 async function renew() {
   if (refusal() || Notification.permission !== "granted") return;
   if (sessionStorage.getItem(RENEWED) === dataset.browser) return;
   const worker = await navigator.serviceWorker.getRegistration();
-  if (await worker?.pushManager.getSubscription()) await subscribe(worker);
+  const subscription = await worker?.pushManager.getSubscription();
+  if (!subscription) return;
+  await post("/settings/push/renew", { endpoint: subscription.endpoint });
+  sessionStorage.setItem(RENEWED, dataset.browser);
 }
 
 document.addEventListener("click", async (event) => {

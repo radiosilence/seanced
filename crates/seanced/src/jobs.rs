@@ -15,7 +15,7 @@
 //! One loop watches every active job, reading progress from the engine's
 //! memory and writing to the database only when a file changes state.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -342,6 +342,9 @@ pub struct Jobs {
     /// What each import is doing now. Kept in memory: it is only true
     /// while this process is the one doing it.
     stages: Watched<HashMap<Uuid, Stage>>,
+    /// Failed jobs that another copy is being looked for, which may not stay
+    /// so.
+    moving: Arc<parking_lot::Mutex<HashSet<Uuid>>>,
     /// Fetches from URLs in progress, to follow and to stop.
     fetches: parking_lot::Mutex<HashMap<Uuid, (tokio::task::AbortHandle, Arc<Fetched>)>>,
     http: reqwest::Client,
@@ -393,6 +396,7 @@ impl Jobs {
             started: tokio::time::Instant::now(),
             stalled_peers: Default::default(),
             stages: Default::default(),
+            moving: Default::default(),
             fetches: Default::default(),
             http: web_client()
                 .read_timeout(URL_IDLE)
@@ -1754,12 +1758,14 @@ impl Jobs {
                     .collect::<Vec<_>>()
                     .join(", "),
             );
+            let moving = self.moves(id);
             db::set_status(&self.db, id, "failed", Some(&reason)).await?;
             self.event(&job, "failed", Some(cause::CORRUPT_COPY), Some(&reason))
                 .await;
             // Off the import lock: finding another copy lists a peer's folder.
             let jobs = self.clone();
             tokio::spawn(async move {
+                let _moving = moving;
                 if let Err(e) = jobs.next_source(id, cause::CORRUPT_COPY).await {
                     tracing::warn!(%id, error = %e, "damaged copy, and no other source: {reason}");
                 }
@@ -2077,12 +2083,14 @@ impl Jobs {
                 } else {
                     cause::CORRUPT_COPY
                 };
+                let moving = self.moves(id);
                 db::set_status(&self.db, id, "failed", Some(&format!("{e:#}"))).await?;
                 self.event(&job, "failed", Some(c), Some(&format!("{e:#}")))
                     .await;
                 tracing::info!(%id, error = %e, "unreadable copy; trying another source");
                 let jobs = self.clone();
                 tokio::spawn(async move {
+                    let _moving = moving;
                     if let Err(e) = jobs.next_source(id, c).await {
                         tracing::warn!(%id, error = %e, "could not move to another source");
                     }
@@ -2543,6 +2551,7 @@ impl Jobs {
                 continue;
             }
             let leaving = [HOLDING, &["failed", "cancelled"]].concat();
+            let _moving = self.moves(job.id);
             if !db::move_status(&self.db, job.id, &leaving, "failed", Some(NOTE)).await? {
                 out.push(Rehomed {
                     id: job.id,
@@ -2624,6 +2633,21 @@ impl Jobs {
             }
         }
         Ok(out)
+    }
+
+    /// Has a job that is about to be marked failed count as moving to another
+    /// copy, until what this answers with is dropped.
+    pub(crate) fn moves(&self, id: Uuid) -> Moving {
+        self.moving.lock().insert(id);
+        Moving {
+            id,
+            among: self.moving.clone(),
+        }
+    }
+
+    /// Whether another copy is being looked for, for a job that has failed.
+    pub fn is_moving(&self, id: Uuid) -> bool {
+        self.moving.lock().contains(&id)
     }
 
     /// Drop what this process remembers about a job between ticks.
@@ -3203,6 +3227,20 @@ impl reqwest::dns::Resolve for PublicResolver {
             }
             Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
         })
+    }
+}
+
+/// See [`Jobs::moves`].
+pub(crate) struct Moving {
+    id: Uuid,
+    among: Arc<parking_lot::Mutex<HashSet<Uuid>>>,
+}
+
+impl Drop for Moving {
+    fn drop(&mut self) {
+        self.among.lock().remove(&self.id);
+        // It may have stayed failed, which its status said before.
+        crate::live::changed([Topic::Jobs]);
     }
 }
 

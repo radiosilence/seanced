@@ -32,4 +32,7 @@
 - **Web push says little to its carrier.** A notification passes through the
   browser vendor's service, encrypted to the one browser it is for
   ([RFC 8291](https://www.rfc-editor.org/rfc/rfc8291)), so the vendor learns when
-  one is sent and its size, and nothing of what it says.
+  one is sent and its size, and nothing of what it says. A subscription outlasts
+  the sign-in it was made with, so any signed-in browser can end any other's.
+  The address a browser gives for itself may only be a public host, as with a
+  purchase link, and no redirect from it is followed.

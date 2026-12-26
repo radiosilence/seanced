@@ -47,6 +47,7 @@ async fn subscribed(service: &Service, vendor: &str, browser: &str, without: &[&
         "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
     let to = PushTo {
         endpoint: format!("{vendor}/{browser}"),
+        name: format!("Safari on {browser}"),
         browser: browser.into(),
         p256dh: URL_SAFE_NO_PAD.decode(p256dh).unwrap(),
         auth: vec![7; 16],
@@ -105,11 +106,11 @@ fn a_browser_is_shown_what_happens_or_sent_it_and_not_both() {
             assert_eq!(headers["content-encoding"], "aes128gcm");
             assert!(headers["authorization"].as_bytes().starts_with(b"vapid t="));
 
-            // No page of it is in view any more.
-            drop(page);
-            tokio::time::sleep(TOLD).await;
+            // Its last page is left after the message came, and before it is news.
             message(&service, "ann", "still there?").await;
-            tokio::time::sleep(TOLD).await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            drop(page);
+            tokio::time::sleep(TOLD + Duration::from_secs(1)).await;
             let mut to: Vec<_> = took.lock().drain(..).map(|(browser, _)| browser).collect();
             to.sort();
             assert_eq!(to, ["away", "dev"]);
@@ -187,11 +188,15 @@ async fn what_waits_is_what_was_not_dealt_with() {
     }
     assert_eq!(keys(&state), ["Chosen: Needs a choice of release."]);
 
-    // It is news again if it fails again.
+    // It is news again if it fails again, once no other copy is being looked for.
+    let moving = app.jobs.moves(jobs[1]);
     for status in ["downloading", "failed"] {
         let moved = db::set_status(&app.db, jobs[1], status, Some("no copies left"));
         moved.await.unwrap();
     }
+    state.notices.look().await;
+    assert_eq!(keys(&state), ["Chosen: Needs a choice of release."]);
+    drop(moving);
     state.notices.look().await;
     assert!(keys(&state).contains(&"Broken: no copies left".to_string()));
 }
@@ -250,7 +255,7 @@ async fn a_check_is_answered_or_somebody_is_told_to() {
         }
         panic!("it never came to be so");
     };
-    until(&|| app.social.holds_back("holder")).await;
+    until(&|| app.social.is_asked("holder", "prove you are human")).await;
 
     let state = UiState::new(app.clone());
     let says = |message: &str| {
@@ -275,11 +280,126 @@ async fn a_check_is_answered_or_somebody_is_told_to() {
     state.notices.look().await;
     assert_eq!(keys(&state), [""; 0]);
 
-    says("Bot check: what is two and two?");
+    // What is said of it after is no check.
+    says("You are verified. I will now retry your queued downloads automatically.");
     thread(3).await;
     state.notices.look().await;
     assert_eq!(
         keys(&state),
-        ["holder may be waiting for an answer: Bot check: what is two and two?"]
+        [
+            "Message from holder: You are verified. I will now retry your queued downloads automatically."
+        ]
     );
+    app.social.mark_read("holder").await.unwrap();
+
+    says("Not so fast. Type \"ABBCCD\" in this chat");
+    thread(4).await;
+    state.notices.look().await;
+    assert_eq!(
+        keys(&state),
+        ["holder may be waiting for an answer: Not so fast. Type \"ABBCCD\" in this chat"]
+    );
+}
+
+/// Each telling of the same thing is a toast of its own, since one that has gone stays so on its page.
+#[test]
+fn what_happens_again_is_told_again_and_what_came_as_it_started_is_told() {
+    alone_in(
+        module_path!(),
+        "what_happens_again_is_told_again_and_what_came_as_it_started_is_told",
+        async {
+            let service = Service::start().await;
+            let app = &service.app;
+            let state = UiState::new(app.clone());
+            // Before anything follows what waits, and after the service began.
+            message(&service, "ann", "while you were out").await;
+            let source = db::Source::Url {
+                url: "https://example.com/a.zip".into(),
+            };
+            let job = db::Job::new("listener".into(), "Broken".into(), source, vec![]);
+            db::insert_job(&app.db, &job, &[]).await.unwrap();
+            state.notices.follow();
+            let router = crate::web::routed(state.clone());
+            let mut page = Open::at(&router, "/wishlist").await;
+            let sent = page.sent(TOLD).await;
+            assert!(sent.contains("while you were out"), "{sent}");
+
+            let mut ids = Vec::new();
+            for _ in 0..2 {
+                for status in ["downloading", "failed"] {
+                    let moved = db::set_status(&app.db, job.id, status, Some("no copies left"));
+                    moved.await.unwrap();
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+                let sent = page.sent(TOLD).await;
+                // The page may have been drawn with the last one again before this.
+                let (_, id) = sent.rsplit_once("id=\"failed-").expect(&sent);
+                ids.push(id.split('"').next().unwrap().to_string());
+            }
+            assert_ne!(ids[0], ids[1]);
+        },
+    );
+}
+
+/// Signing out ends it, and the browser saying who it is now does not begin it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_that_was_stopped_stays_stopped() {
+    let service = Service::start().await;
+    let db = &service.app.db;
+    let state = UiState::new(service.app.clone());
+    state.notices.public_key().await.unwrap();
+    let router = crate::web::routed(state);
+    let send = async |at: String, form: &str| {
+        let request = axum::http::Request::post(at)
+            .header("content-type", "application/x-www-form-urlencoded")
+            .header("sec-fetch-site", "same-origin")
+            .body(axum::body::Body::from(form.to_string()))
+            .unwrap();
+        let Ok(answer) = tower::ServiceExt::oneshot(router.clone(), request).await;
+        answer.status()
+    };
+    let browsers = async || {
+        let all = db::push_to_all(db).await.unwrap().into_iter();
+        all.map(|to| String::from_utf8(to.browser).unwrap())
+            .collect::<Vec<_>>()
+    };
+    for browser in ["old", "lost"] {
+        subscribed(&service, "https://push.example", browser, &["message"]).await;
+    }
+    // The sign-in of one is another now, and it is sent what it was.
+    let renews = "endpoint=https%3A%2F%2Fpush.example%2Fold";
+    assert!(
+        send("/settings/push/renew".into(), renews)
+            .await
+            .is_redirection()
+    );
+    assert_eq!(browsers().await, ["dev", "lost"]);
+    assert_eq!(db::push_to_all(db).await.unwrap()[0].without, ["message"]);
+
+    let others = db::push_to_others(db, b"dev".to_vec()).await.unwrap();
+    let [(id, name, _)] = &others[..] else {
+        panic!("{others:?}")
+    };
+    assert_eq!(name, "Safari on lost");
+    assert!(
+        send(format!("/settings/push/{id}/stop"), "")
+            .await
+            .is_redirection()
+    );
+    assert_eq!(browsers().await, ["dev"]);
+    let renews = "endpoint=https%3A%2F%2Fpush.example%2Flost";
+    assert!(
+        send("/settings/push/renew".into(), renews)
+            .await
+            .is_redirection()
+    );
+    assert_eq!(browsers().await, ["dev"]);
+
+    // Nowhere inside this network.
+    let keys = "p256dh=BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4&auth=BTBZMqHH6r4Tts7J_aSIgg";
+    for host in ["127.0.0.1", "192.168.1.1", "[::1]"] {
+        let form = format!("endpoint=https%3A%2F%2F{host}%2Fx&{keys}");
+        assert_eq!(send("/settings/push".into(), &form).await, 422, "{host}");
+    }
+    assert_eq!(browsers().await, ["dev"]);
 }

@@ -300,7 +300,9 @@ pub fn router() -> ::axum::Router<__root::Context> {
         .handle(settings::_push::subscribe)                   // POST /settings/push
         .handle(settings::_push::kinds)                       // POST /settings/push/kinds
         .handle(settings::_push::unsubscribe)                 // POST /settings/push/off
+        .handle(settings::_push::renew)                       // POST /settings/push/renew
         .handle(settings::_push::test)                        // POST /settings/push/test
+        .handle(settings::_push::stop)                        // POST /settings/push/{id}/stop
         .handle(settings::rescan)                             // POST /settings/rescan
         .handle(settings::slots)                              // POST /settings/slots
         .page::<triage::Triage>()                             // GET  /triage

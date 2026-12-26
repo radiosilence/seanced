@@ -76,14 +76,13 @@ impl FromRequestParts<UiState> for Visitor {
 
 impl UiState {
     pub(in crate::web) fn new(app: Arc<App>) -> Self {
-        let http = reqwest::Client::new();
         Self {
-            notices: notices::Notices::new(app.clone(), http.clone()),
+            notices: notices::Notices::new(app.clone()),
             small: library::small::Small::at(app.cfg.state_dir.join("covers")),
             config: app.cfg.clone(),
             sessions: Sessions::new(app.db.clone()),
             app,
-            http,
+            http: reqwest::Client::new(),
             runs: library::runs::Runs::new(),
             shelf: Default::default(),
             art: Default::default(),

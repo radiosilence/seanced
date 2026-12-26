@@ -5,7 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use futures_util::stream::{Stream, unfold};
+use futures_util::stream::{Stream, once};
 use parking_lot::Mutex;
 
 /// A browser, by the sign-in it has: the hash that the session is kept under.
@@ -46,8 +46,17 @@ impl Pages {
 }
 
 impl Looking {
-    /// Counts a page of `browser` for as long as the stream is held, which says nothing.
+    /// Counts a page of `browser` for as long as the stream is held, which says nothing. It counts from when it is first
+    /// read, as a page that is loaded may never be followed.
     pub fn hold(&self, browser: Browser) -> impl Stream<Item = ()> + Send + 'static {
+        let looking = self.clone();
+        once(async move {
+            let _held = looking.open(browser);
+            std::future::pending().await
+        })
+    }
+
+    fn open(&self, browser: Browser) -> Held {
         let mut looking = self.0.lock();
         looking.retain(|_, pages| pages.count());
         let pages = looking.entry(browser.clone()).or_insert(Pages::Open(0));
@@ -56,16 +65,26 @@ impl Looking {
             Pages::ClosedAt(_) => Pages::Open(1),
         };
         drop(looking);
-        let held = Held {
+        Held {
             looking: self.clone(),
             browser,
-        };
-        unfold(held, |held| async {
-            std::future::pending::<()>().await;
-            Some(((), held))
-        })
+        }
     }
 
+    /// Whether `browser` has no page in view. For one that has just let go of its last, this waits to see if another
+    /// follows.
+    pub async fn has_left(&self, browser: &Browser) -> bool {
+        loop {
+            let left = match self.0.lock().get(browser) {
+                Some(Pages::Open(_)) => return false,
+                Some(Pages::ClosedAt(at)) if at.elapsed() < LINGERS => *at,
+                _ => return true,
+            };
+            tokio::time::sleep_until((left + LINGERS).into()).await;
+        }
+    }
+
+    /// Those that have a page in view, or had one a moment ago.
     pub fn now(&self) -> Vec<Browser> {
         let looking = self.0.lock();
         let counted = looking.iter().filter(|(_, pages)| pages.count());
@@ -93,17 +112,29 @@ impl Drop for Held {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_browser_looks_while_any_page_of_it_is_followed_and_a_moment_more() {
+    #[tokio::test]
+    async fn a_browser_looks_while_any_page_of_it_is_followed_and_a_moment_more() {
         let looking = Looking::default();
         let ann = Browser([1].as_slice().into());
-        let (first, second) = (looking.hold(ann.clone()), looking.hold(ann.clone()));
+        // Loaded, and not followed.
+        let _loaded = looking.hold(ann.clone());
+        assert_eq!(looking.now(), []);
+        assert!(looking.has_left(&ann).await);
+
+        let (first, second) = (looking.open(ann.clone()), looking.open(ann.clone()));
         drop(first);
+        assert!(!looking.has_left(&ann).await);
         drop(second);
         assert_eq!(looking.now(), std::slice::from_ref(&ann));
-        std::thread::sleep(LINGERS);
+        assert!(looking.has_left(&ann).await);
         assert_eq!(looking.now(), []);
-        let _again = looking.hold(ann.clone());
-        assert_eq!(looking.now(), [ann]);
+
+        // On its way to another page.
+        drop(looking.open(ann.clone()));
+        let (left, _next) = tokio::join!(looking.has_left(&ann), async {
+            tokio::time::sleep(LINGERS / 4).await;
+            looking.open(ann.clone())
+        });
+        assert!(!left);
     }
 }

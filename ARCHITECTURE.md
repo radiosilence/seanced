@@ -126,7 +126,9 @@ which a part draws as toasts, and to the others that subscribed by web push. A
 browser is looking for as long as it follows a page, since a page lets go of its
 stream as its tab is hidden (`notices::looking`); so the server decides between
 the two, and a push is never sent that the browser would have to keep quiet
-about, for which Safari ends a subscription. The bell's part holds that count,
+about, for which Safari ends a subscription. One that has just let go of its last
+page is waited for before it is sent a push, since it may only be on its way to
+another. The bell's part holds that count,
 and every handler knows its browser by the `Visitor` it is given, which is
 `UiState` and the session's hash.
 

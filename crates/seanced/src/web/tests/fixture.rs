@@ -133,5 +133,6 @@ async fn app(server: &TestServer, root: &Path, account: bool) -> Arc<crate::App>
         social,
         library,
         activity: crate::activity::Activity::new(db_for_activity),
+        started: chrono::Utc::now(),
     })
 }

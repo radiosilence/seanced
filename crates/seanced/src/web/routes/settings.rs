@@ -6,7 +6,7 @@ use axum::extract::State;
 use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 
-use super::_push::{Kinds, Test};
+use super::_push::{Kinds, Stop, Test};
 use crate::App;
 use crate::db::{self, PushTo};
 use crate::live::{self, Topic};
@@ -48,9 +48,15 @@ pub struct SettingsView {
     frame: Frame,
     panel: Panel,
     push: Option<PushTo>,
+    /// The other browsers that are sent notifications: each one's id, its name and since when.
+    others: Vec<(i64, String, chrono::DateTime<chrono::Utc>)>,
 }
 
 impl SettingsView {
+    fn ago(&self, at: &chrono::DateTime<chrono::Utc>) -> kit::Time<'static> {
+        crate::web::ago(*at)
+    }
+
     /// Whether this browser is sent `kind`.
     fn sent(&self, kind: &Kind) -> bool {
         let push = self.push.iter().flat_map(|push| &push.without);
@@ -67,6 +73,7 @@ impl Page for Settings {
             frame: Frame::of(s, Tab::Settings).await?,
             panel: Panel::of(&s.app).await,
             push: read(db::push_to(&s.app.db, s.browser.0.to_vec())).await?,
+            others: read(db::push_to_others(&s.app.db, s.browser.0.to_vec())).await?,
         })
     }
 

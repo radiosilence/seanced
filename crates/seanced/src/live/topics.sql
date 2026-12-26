@@ -36,3 +36,7 @@ CREATE TEMP TRIGGER search_added AFTER INSERT ON search_tabs BEGIN SELECT tell('
 CREATE TEMP TRIGGER search_removed AFTER DELETE ON search_tabs BEGIN SELECT tell('searches'); END;
 CREATE TEMP TRIGGER search_changed AFTER UPDATE ON search_tabs
 BEGIN SELECT tell('searches'), tell('search', new.id); END;
+
+CREATE TEMP TRIGGER push_added AFTER INSERT ON push_subscriptions BEGIN SELECT tell('push'); END;
+CREATE TEMP TRIGGER push_removed AFTER DELETE ON push_subscriptions BEGIN SELECT tell('push'); END;
+CREATE TEMP TRIGGER push_changed AFTER UPDATE ON push_subscriptions BEGIN SELECT tell('push'); END;

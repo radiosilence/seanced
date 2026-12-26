@@ -9,8 +9,11 @@ BEGIN UPDATE jobs SET dismissed = 0 WHERE id = new.id; END;
 
 -- Browsers that are sent notifications by web push.
 CREATE TABLE push_subscriptions (
+    id         INTEGER PRIMARY KEY,
     -- Where its vendor takes what is sent to it.
-    endpoint   TEXT PRIMARY KEY,
+    endpoint   TEXT NOT NULL UNIQUE,
+    -- What the settings call it, as "Safari on iPhone".
+    name       TEXT NOT NULL,
     -- The sign-in it last had, by the hash in ui_sessions. It outlives that:
     -- a sign-in lasts a week, and notifications are for whoever is away.
     browser    BLOB NOT NULL,
@@ -20,7 +23,7 @@ CREATE TABLE push_subscriptions (
     -- The kinds of notification it is not sent, as a JSON array.
     without    TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now'))
-) WITHOUT ROWID;
+);
 CREATE INDEX push_subscriptions_browser ON push_subscriptions (browser);
 
 -- The key that signs what is sent, sealed. A browser takes notifications

@@ -97,8 +97,8 @@ pub enum Sent {
     Taken,
     /// The browser no longer has the subscription, or it was made with another key.
     Gone,
-    /// It may take it later.
-    Later(StatusCode),
+    /// It may take it later: how it answered, or why it could not be asked.
+    Later(String),
 }
 
 /// Sends `payload` to one browser.
@@ -117,11 +117,17 @@ pub async fn send(http: &reqwest::Client, key: &Key, to: &PushTo, payload: &[u8]
         .body(encrypt(payload, to, &ours, salt)?)
         .send()
         .await
-        .map_err(reqwest::Error::without_url)?;
+        .map_err(reqwest::Error::without_url);
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(e) => return Ok(Sent::Later(format!("{:#}", anyhow!(e)))),
+    };
     match answer.status() {
         s if s.is_success() => Ok(Sent::Taken),
         StatusCode::NOT_FOUND | StatusCode::GONE | StatusCode::FORBIDDEN => Ok(Sent::Gone),
-        s if s == StatusCode::TOO_MANY_REQUESTS || s.is_server_error() => Ok(Sent::Later(s)),
+        s if s == StatusCode::TOO_MANY_REQUESTS || s.is_server_error() => {
+            Ok(Sent::Later(s.to_string()))
+        }
         s => Err(anyhow!("refused: {s}")),
     }
 }
@@ -193,6 +199,7 @@ mod tests {
     fn a_payload_is_encrypted_as_the_standard_has_it() {
         let to = PushTo {
             endpoint: String::new(),
+            name: String::new(),
             browser: Vec::new(),
             p256dh: bytes(
                 "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
@@ -244,6 +251,7 @@ mod tests {
         let key = Key::of(&db, &Sealer::new(&[1; 32])).await.unwrap();
         let to = PushTo {
             endpoint: "https://push.example/a".into(),
+            name: String::new(),
             browser: vec![1],
             p256dh: vec![2],
             auth: vec![3],

@@ -93,6 +93,18 @@
       <p class="text-meta text-muted">This browser can be sent messages, and what needs dealing with, while no page of séanced is in view in it. An iPhone or iPad has to have séanced on its Home Screen first.</p>
       <div class="mt-2.5">{{ kit::Button::bordered("Turn on").data("push", "on") }}</div>
     {% endif %}
+    {% if !others.is_empty() %}
+      <p class="mt-4 text-meta text-muted">These are sent them too. Stop one that is lost, or is no longer yours.</p>
+      <ul class="rows">
+        {% for (id, name, since) in others %}
+          <li id="push-{{ id }}">
+            <span class="min-w-0 flex-1 truncate">{{ name }}</span>
+            <span class="text-meta text-muted">{{ self.ago(since) }}</span>
+            <form{{ Stop::at(*id).form() }}>{{ kit::Button::quiet("Stop").submit() }}</form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
   {% endif %}
   <h2 class="section-title">Matching</h2>
   {% if panel.discogs %}<p class="text-meta text-muted">MusicBrainz and Discogs searched together, closest release first. A release from either can be pasted on a job in review or a library album, by id (<code>discogs:123</code>) or link.</p>{% else %}<p class="text-meta text-muted">MusicBrainz only. Setting <code>DISCOGS_TOKEN</code> to a Discogs personal access token adds Discogs, searched beside MusicBrainz for every import.</p>{% endif %}

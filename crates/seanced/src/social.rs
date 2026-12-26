@@ -152,23 +152,37 @@ const HERE: &[&str] = &[
 ];
 /// A message is taken for a check only if it says something like one: a
 /// word starting with one of these (`verify`, `verification`)…
-const CHECK_STEMS: &[&str] = &[
-    "chat",
-    "human",
-    "prove",
-    "verif",
-    "whitelist",
-    "robot",
-    "captcha",
-];
+const CHECK_STEMS: &[&str] = &["human", "prove", "verif", "whitelist", "robot", "captcha"];
 /// …or one of these words.
-const CHECK_WORDS: &[&str] = &["bot", "bots", "here"];
+const CHECK_WORDS: &[&str] = &["bot", "bots"];
+/// …or where it wants its answer, which much else says too.
+const PLACE_STEMS: &[&str] = &["chat"];
+const PLACE_WORDS: &[&str] = &["here"];
 /// Words that turn an ask round: `do not reply with "ok"`.
 const NEGATIONS: &[&str] = &["not", "don't", "dont", "never"];
 /// How long after answering before the refused files are asked for again:
 /// the answer goes through the server, the request straight to the peer, and
 /// a request that overtakes the answer is refused again.
 const RETRY_AFTER_ANSWER: Duration = Duration::from_secs(10);
+
+/// Whether `lower` has a word that begins with one of `stems`, or that is one
+/// of `words`.
+fn has_word(lower: &str, stems: &[&str], words: &[&str]) -> bool {
+    let within = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let starts = |at: usize| !within(lower[..at].chars().next_back());
+    let ends = |at: usize| !within(lower[at..].chars().next());
+    let mut stems = stems.iter().flat_map(|s| lower.match_indices(s));
+    let mut words = words.iter().flat_map(|w| lower.match_indices(w));
+    stems.any(|(at, _)| starts(at)) || words.any(|(at, w)| starts(at) && ends(at + w.len()))
+}
+
+/// Whether `message` reads as an anti-bot check, whatever it wants done: some
+/// want a sum, or a page visited. Not as the thanks for passing one.
+fn reads_as_check(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    challenge_token(message).is_some()
+        || has_word(&lower, CHECK_STEMS, CHECK_WORDS) && !lower.contains("verified")
+}
 
 /// What an anti-bot check asks to be sent back: `type "ABBCCC" in this chat`,
 /// `say > please give it to me < in this chat`, `type the word download here`.
@@ -191,12 +205,8 @@ fn challenge_token(message: &str) -> Option<String> {
             .is_some_and(|c| c.is_alphanumeric())
     };
     let word_at = |i: usize, len: usize| starts_word(i) && ends_word(i + len);
-    let signed = CHECK_STEMS
-        .iter()
-        .any(|s| lower.match_indices(s).any(|(i, _)| starts_word(i)))
-        || CHECK_WORDS
-            .iter()
-            .any(|w| lower.match_indices(w).any(|(i, _)| word_at(i, w.len())));
+    let signed =
+        has_word(&lower, CHECK_STEMS, CHECK_WORDS) || has_word(&lower, PLACE_STEMS, PLACE_WORDS);
     if ["http", "www.", "://"].iter().any(|l| lower.contains(l)) || !signed {
         return None;
     }
@@ -785,9 +795,21 @@ impl Social {
         self.mentions.subscribe()
     }
 
-    /// Whether `peer` holds back what was asked of it: something has yet to
-    /// come, and nothing is coming.
-    pub fn holds_back(&self, peer: &str) -> bool {
+    /// Whether `message` is a check of `peer`'s that is left for a person: it
+    /// reads as one, and the peer holds back what was asked of it. After one
+    /// that was answered here, most of what they say is about that.
+    pub fn is_asked(&self, peer: &str, message: &str) -> bool {
+        let answered = self.answered.lock().get(peer).copied();
+        let asks = match answered.is_some_and(|at| at.elapsed() < CHALLENGE_EVERY) {
+            true => challenge_token(message).is_some(),
+            false => reads_as_check(message),
+        };
+        asks && self.holds_back(peer)
+    }
+
+    /// Whether something asked of `peer` has yet to come, and nothing is
+    /// coming.
+    fn holds_back(&self, peer: &str) -> bool {
         self.engine().is_ok_and(|engine| {
             let mut downloads = engine.downloads().into_iter();
             owes(&engine, peer)
@@ -1170,6 +1192,26 @@ mod tests {
         "hi me its me",
         "aaalllrriiight",
     ];
+
+    #[test]
+    fn a_check_that_wants_something_else_done_reads_as_one() {
+        for message in [
+            "Bot check: what is two and two?",
+            "Prove you are human at https://example.com/check and I will unlock your queue",
+            "To verify you're human, reply with 'letmein'",
+        ] {
+            assert!(reads_as_check(message), "{message}");
+        }
+        for message in [
+            NOT_CHECKS[0],
+            NOT_CHECKS[2],
+            "Hey, thank you for your shares!",
+            "fancy a chat?",
+            "I'm here all week",
+        ] {
+            assert!(!reads_as_check(message), "{message}");
+        }
+    }
 
     #[test]
     fn a_name_is_said_as_a_word_of_its_own() {

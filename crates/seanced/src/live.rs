@@ -139,6 +139,7 @@ pub fn note_writes(conn: &Connection) -> rusqlite::Result<()> {
             "interests" => Topic::Interests,
             "searches" => Topic::Searches,
             "search" => Topic::Search(about.get(1)?),
+            "push" => Topic::Push,
             other => return Err(Error::UserFunctionError(format!("no topic {other}").into())),
         };
         WRITTEN.with_borrow_mut(|written| written.insert(topic));
