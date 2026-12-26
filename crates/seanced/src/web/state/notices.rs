@@ -380,29 +380,30 @@ impl Notices {
         }
     }
 
-    /// Sends `notice` to a browser unless a page of it is in view, and was not lost. One that a vendor does not take is sent
+    /// Sends `notice` to a browser unless a page of it is in view. One that a vendor does not take is sent
     /// once more: what waits is still on the list.
     async fn reach(&self, to: &PushTo, notice: &Notice) -> Result<()> {
         let browser = Browser(to.browser.as_slice().into());
-        let (looking, since) = (&self.0.looking, Instant::now());
-        if !looking.has_left(&browser).await
-            && !(looking.is_lost(&browser, since.into()).await && self.still_stands(notice))
-        {
+        if !self.0.looking.has_left(&browser).await {
             return Ok(());
         }
         if let push::Sent::Later(why) = self.send(to, notice).await? {
             tracing::warn!(why, "a notification was not taken; sending it once more");
             tokio::time::sleep(SENT_AGAIN).await;
+            // It may have been stopped since, or no longer be sent these.
+            let all = db::push_to_all(&self.0.app.db).await?;
+            let kind = notice.kind.name();
+            let still = |now: &&PushTo| {
+                now.endpoint == to.endpoint && !now.without.iter().any(|name| name == kind)
+            };
+            let Some(to) = all.iter().find(still) else {
+                return Ok(());
+            };
             if let push::Sent::Later(why) = self.send(to, notice).await? {
                 anyhow::bail!("not taken: {why}");
             }
         }
         Ok(())
-    }
-
-    /// Whether nobody has dealt with it, for one that waits for somebody.
-    fn still_stands(&self, notice: &Notice) -> bool {
-        Kind::LEFT_OUT.contains(&notice.kind) || self.waiting().iter().any(|n| n.key == notice.key)
     }
 
     /// Sends a notification to one browser. A subscription that has ended is forgotten.
