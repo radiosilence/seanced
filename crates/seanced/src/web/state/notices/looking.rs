@@ -100,7 +100,7 @@ mod tests {
         let (first, second) = (looking.hold(ann.clone()), looking.hold(ann.clone()));
         drop(first);
         drop(second);
-        assert_eq!(looking.now(), [ann.clone()]);
+        assert_eq!(looking.now(), std::slice::from_ref(&ann));
         std::thread::sleep(LINGERS);
         assert_eq!(looking.now(), []);
         let _again = looking.hold(ann.clone());
