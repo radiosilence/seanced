@@ -96,10 +96,10 @@ fn folder(name: &str) -> Folder {
 }
 
 /// A page open in a browser, which has been loaded and is followed.
-struct Open(BodyDataStream);
+pub(super) struct Open(BodyDataStream);
 
 impl Open {
-    async fn at(router: &Router, at: &str) -> Self {
+    pub(super) async fn at(router: &Router, at: &str) -> Self {
         let (_, page) = get(router, at, false, Duration::from_secs(5)).await;
         Self::of(router, at, &page).await
     }
@@ -112,7 +112,7 @@ impl Open {
     }
 
     /// What it is sent in `window`.
-    async fn sent(&mut self, window: Duration) -> String {
+    pub(super) async fn sent(&mut self, window: Duration) -> String {
         String::from_utf8(self.bytes(window).await).unwrap()
     }
 
@@ -185,15 +185,19 @@ fn elements(sent: &str) -> Vec<&str> {
     ids.collect()
 }
 
-/// Runs `test`, which is the one of this `name`, in a process of its own: what changed is told to every page of the
-/// process, and other tests change things.
 fn alone(name: &str, test: impl Future<Output = ()>) {
+    alone_in(module_path!(), name, test);
+}
+
+/// Runs `test`, which is the one of this `name` in `module`, in a process of its own: what changed is told to every page
+/// of the process, and other tests change things.
+pub(super) fn alone_in(module: &str, name: &str, test: impl Future<Output = ()>) {
     const ALONE: &str = "SEANCED_TEST_ALONE";
     if std::env::var_os(ALONE).is_some() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         return runtime.block_on(test);
     }
-    let name = format!("{}::{name}", module_path!().split_once("::").unwrap().1);
+    let name = format!("{}::{name}", module.split_once("::").unwrap().1);
     let ran = std::process::Command::new(std::env::current_exe().unwrap())
         .args([&name, "--exact", "--nocapture"])
         .env(ALONE, "1")

@@ -77,6 +77,35 @@
       {% endfor %}
     </ul>
   {% endif %}
+  {% if frame.push().is_some() %}
+    <h2 class="section-title">Notifications</h2>
+    {% if push.is_some() %}
+      <p class="text-meta text-muted">This browser is sent these while no page of séanced is in view in it.</p>
+      <form{{ Kinds::at().form() }} class="my-1.5 grid justify-items-start gap-2">
+        {% for kind in Kind::ALL %}{{ kit::Check::new(Kinds::KIND, kind.label()).value(kind.name()).checked(self.sent(kind)) }}{% endfor %}
+        {{ kit::Button::primary("Save").submit() }}
+      </form>
+      <div class="mt-2.5 flex flex-wrap items-center gap-2">
+        <form{{ Test::at().form() }}>{{ kit::Button::bordered("Send a test").submit() }}</form>
+        {{ kit::Button::quiet("Turn off").data("push", "off") }}
+      </div>
+    {% else %}
+      <p class="text-meta text-muted">This browser can be sent messages, and what needs dealing with, while no page of séanced is in view in it. An iPhone or iPad has to have séanced on its Home Screen first.</p>
+      <div class="mt-2.5">{{ kit::Button::bordered("Turn on").data("push", "on") }}</div>
+    {% endif %}
+    {% if !others.is_empty() %}
+      <p class="mt-4 text-meta text-muted">These are sent them too. Stop one that is lost, or is no longer yours.</p>
+      <ul class="rows">
+        {% for (id, name, since) in others %}
+          <li id="push-{{ id }}">
+            <span class="min-w-0 flex-1 truncate">{{ name }}</span>
+            <span class="text-meta text-muted">{{ self.ago(since) }}</span>
+            <form{{ Stop::at(*id).form() }}>{{ kit::Button::quiet("Stop").submit() }}</form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  {% endif %}
   <h2 class="section-title">Matching</h2>
   {% if panel.discogs %}<p class="text-meta text-muted">MusicBrainz and Discogs searched together, closest release first. A release from either can be pasted on a job in review or a library album, by id (<code>discogs:123</code>) or link.</p>{% else %}<p class="text-meta text-muted">MusicBrainz only. Setting <code>DISCOGS_TOKEN</code> to a Discogs personal access token adds Discogs, searched beside MusicBrainz for every import.</p>{% endif %}
   {% if panel.acoustid %}<p class="text-meta text-muted">Folders no release matches strongly are identified by their audio on AcoustID.</p>{% else %}<p class="text-meta text-muted">Setting <code>ACOUSTID_CLIENT</code> to an AcoustID application key identifies folders no release matches strongly by their audio.</p>{% endif %}

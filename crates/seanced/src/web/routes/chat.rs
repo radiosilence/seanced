@@ -4,13 +4,12 @@
 //! Send button as the confirmation.
 
 use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
-use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 use serde::{Deserialize, Serialize};
 
 use crate::live::{self, Topic};
-use crate::web::UiState;
+use crate::web::Visitor;
 use crate::web::routes::__root::{Frame, Tab};
 
 use super::_parts::{Rooms, Side, Thread};
@@ -40,10 +39,10 @@ pub struct ChatView {
 }
 
 impl Page for Chat {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = ChatView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<ChatView> {
+    async fn load(&self, s: &Visitor) -> Result<ChatView> {
         let at = self.name(self.name.trim());
         // First, since loading a private conversation marks it read, which the
         // lists and the nav then say.
@@ -51,7 +50,7 @@ impl Page for Chat {
             Some(kind) => Some(Thread::live((kind, at.name.clone()), s).await?),
             None => None,
         };
-        let frame = Frame::of(&s.app, Tab::Chat).await?;
+        let frame = Frame::of(s, Tab::Chat).await?;
         Ok(ChatView {
             frame: frame.heading(thread.is_some().then(|| at.name.clone())),
             thread,
@@ -61,7 +60,7 @@ impl Page for Chat {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([Topic::Account])
     }
 }

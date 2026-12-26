@@ -10,7 +10,7 @@ use crate::App;
 use crate::live::{self, Topic};
 use crate::social::bans::{BanPattern, set_ban, set_ban_pattern};
 use crate::web::routes::__root::{Frame, Tab};
-use crate::web::{Refused, UiState, filled};
+use crate::web::{Refused, UiState, Visitor, filled};
 
 #[get("/bans")]
 pub struct Bans;
@@ -42,17 +42,17 @@ pub struct BansView {
 }
 
 impl Page for Bans {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = BansView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<BansView> {
+    async fn load(&self, s: &Visitor) -> Result<BansView> {
         Ok(BansView {
-            frame: Frame::of(&s.app, Tab::Bans).await?,
+            frame: Frame::of(s, Tab::Bans).await?,
             list: List::of(&s.app).await,
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([Topic::Account, Topic::Bans])
     }
 }

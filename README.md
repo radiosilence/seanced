@@ -21,6 +21,9 @@ from its web UI, its GraphQL API, or an assistant over MCP.
   held for review with per-track spectrograms.
 - **A library manager.** Finds duplicates and misfiled albums, re-tags,
   edits, re-files and fixes art, and shows every write before making it.
+- **Tells you when it needs you.** Messages, albums waiting for a choice and
+  downloads that failed are listed in a drawer on every page, and reach a phone
+  or a desk by web push while séanced is not open there.
 - **Driven by an assistant.** GraphQL and MCP reach everything the web UI
   does, so "grab me Twoism" is one call.
 - **Shares back.** The library is shared, with 500 upload slots and searches

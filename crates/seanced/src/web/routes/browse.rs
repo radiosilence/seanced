@@ -12,7 +12,6 @@
 use askama::Template;
 use askama_datastar::Html;
 use askamastar::{Address as _, Changes, Page, get, view};
-use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 use slsk_engine::slsk_proto::peer::Directory;
@@ -20,7 +19,7 @@ use slsk_engine::slsk_proto::peer::Directory;
 use crate::live::{self, Topic};
 use crate::web::routes::__root::{Frame, Tab};
 use crate::web::state::peers::Info;
-use crate::web::{Draw, UiState};
+use crate::web::{Draw, UiState, Visitor};
 
 use super::_actions::{DownloadFiles, DownloadTree, Refresh};
 use super::_place::{Key, Place, within};
@@ -190,10 +189,10 @@ pub struct BrowseView {
 }
 
 impl Page for Browse {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = BrowseView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<BrowseView> {
+    async fn load(&self, s: &Visitor) -> Result<BrowseView> {
         let p = Place::of(self);
         let engine = s.app.session.engine();
         let shares = engine.filter(|_| !p.username.is_empty()).map(|engine| {
@@ -202,7 +201,7 @@ impl Page for Browse {
             }
             Shares::of(s, engine, &p).draw()
         });
-        let frame = Frame::of(&s.app, Tab::Browse).await?;
+        let frame = Frame::of(s, Tab::Browse).await?;
         Ok(BrowseView {
             frame: frame.heading((!p.username.is_empty()).then(|| p.username.clone())),
             username: p.username,
@@ -211,7 +210,7 @@ impl Page for Browse {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([
             Topic::Account,
             Topic::Peer(Place::of(self).username),

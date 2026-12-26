@@ -49,6 +49,8 @@ pub struct App {
     pub social: Arc<social::Social>,
     pub library: Arc<library::Library>,
     pub activity: Arc<activity::Activity>,
+    /// When it began, before anything of it ran.
+    pub started: chrono::DateTime<chrono::Utc>,
 }
 
 #[tokio::main]
@@ -158,6 +160,7 @@ async fn main() -> anyhow::Result<()> {
         bin,
     )?);
 
+    let started = chrono::Utc::now();
     let session = Session::new(cfg.clone(), db.clone());
     session.boot().await?;
     let jobs = jobs::Jobs::new(db.clone(), session.clone(), &cfg, importer, library.clone());
@@ -172,6 +175,7 @@ async fn main() -> anyhow::Result<()> {
         social: social.clone(),
         library: library.clone(),
         activity,
+        started,
     });
     let following = library.clone();
     tokio::spawn(async move { following.follow().await });

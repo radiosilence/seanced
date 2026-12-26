@@ -10,12 +10,14 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Weak};
 
 use askamastar::{Changes, Topics};
+use parking_lot::Mutex;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::Null;
 use rusqlite::{Connection, Error};
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 pub mod engine;
@@ -76,15 +78,41 @@ pub enum Topic {
     Run,
     /// Other users browsing, searching or downloading from our shares.
     Activity,
+    /// What waits for somebody, as the notifications list it.
+    Notices,
+    /// What has just happened, as toasts.
+    News,
+    /// Which browsers are sent notifications, and of what.
+    Push,
     /// What a page asked of a user, or of the server about them: their share list, their profile, whether they are online.
     Peer(String),
 }
 
 static TOPICS: LazyLock<Topics<Topic>> = LazyLock::new(Topics::default);
 
-/// Tells the pages that show any of `topics` that they have changed.
+/// What is not a page and follows topics.
+static LISTENING: Mutex<Vec<(&[Topic], Weak<Notify>)>> = Mutex::new(Vec::new());
+
+/// Tells the pages that show any of `topics` that they have changed, and what [`listen`]s for them.
 pub fn changed(topics: impl IntoIterator<Item = Topic>) {
+    let topics: Vec<Topic> = topics.into_iter().collect();
+    LISTENING.lock().retain(|(to, listener)| {
+        let Some(listener) = listener.upgrade() else {
+            return false;
+        };
+        if topics.iter().any(|topic| to.contains(topic)) {
+            listener.notify_one();
+        }
+        true
+    });
     TOPICS.changed(topics);
+}
+
+/// Is notified as any of `topics` changes, for as long as it is held. Changes that come before it is waited for are one.
+pub fn listen(topics: &'static [Topic]) -> Arc<Notify> {
+    let listener = Arc::new(Notify::new());
+    LISTENING.lock().push((topics, Arc::downgrade(&listener)));
+    listener
 }
 
 pub fn follow(topics: impl IntoIterator<Item = Topic>) -> Changes {
@@ -111,6 +139,7 @@ pub fn note_writes(conn: &Connection) -> rusqlite::Result<()> {
             "interests" => Topic::Interests,
             "searches" => Topic::Searches,
             "search" => Topic::Search(about.get(1)?),
+            "push" => Topic::Push,
             other => return Err(Error::UserFunctionError(format!("no topic {other}").into())),
         };
         WRITTEN.with_borrow_mut(|written| written.insert(topic));
@@ -130,11 +159,11 @@ pub fn announce() {
 
 /// State held in memory that pages show.
 #[derive(Default)]
-pub struct Watched<T>(parking_lot::Mutex<T>);
+pub struct Watched<T>(Mutex<T>);
 
 impl<T> Watched<T> {
     pub fn new(value: T) -> Self {
-        Self(parking_lot::Mutex::new(value))
+        Self(Mutex::new(value))
     }
 
     /// To read it, or to change what no page shows.

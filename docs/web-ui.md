@@ -31,6 +31,41 @@ the total or more than two seconds past the last measurement, so a stalled
 peer shows as stalled. Countdowns (a put-off import's next try, a MusicBrainz
 wait, the next free search) are sent as deadlines.
 
+## Notifications
+
+The bell on every page counts what waits for a person, and opens a drawer that
+lists it: unread private messages, albums that need a choice of release or a
+check of their quality, downloads that failed with no copy left to try, wishes
+that found copies, and the account being signed in elsewhere or refused. The
+list is read from what is so, so an entry goes once it is dealt with, wherever
+that was done. A failed download, a wish and a message can also be dismissed; a
+download that fails again is listed again. The checks some sharers send ("type
+ABBCCC in this chat") are answered by the service and listed nowhere, and one it
+cannot answer is listed as such. A damaged copy is no failure while another is
+being looked for.
+
+What comes onto the list is told once, a second and a half later, so that a
+message read as it arrives is not. A browser with a page in view shows it as a
+toast. One without is sent it by web push, if that is turned on for it in
+Settings, which also has what each browser is sent.
+
+| | Listed | Toast | Push |
+|---|---|---|---|
+| A private message | Yes | Yes | Yes |
+| An album needs a choice or a check | Yes | Yes | Yes |
+| A download failed | Yes | Yes | Yes |
+| A wish found copies | Yes | Yes | Yes |
+| The account was signed in elsewhere, or refused | Yes | Yes | Yes |
+| An album was filed | No | Yes | Off until chosen |
+| Somebody said the account's name in a room | No | Yes | Off until chosen |
+
+Web push needs the UI to be served over HTTPS. An iPhone or iPad allows it once
+séanced is added to the Home Screen and opened from there. It outlasts the week
+that a sign-in does, and ends for a browser as it signs out. Settings also lists
+the other browsers that are sent notifications ("Safari on iPhone") and can stop
+any of them, as for a phone that was lost. A browser is told apart by its session, so where sign-in is
+off (`UI_INSECURE_NO_AUTH`) all of them count as one.
+
 ## Downloads and jobs
 
 Downloads (`/`) lists every job with what it is doing (the stages are listed

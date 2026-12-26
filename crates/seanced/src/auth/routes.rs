@@ -1,5 +1,6 @@
 //! `/auth/login`, `/auth/callback`, `/auth/logout`.
 
+use anyhow::Context as _;
 use axum::Router;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -166,21 +167,22 @@ fn from_this_site(headers: &HeaderMap) -> bool {
     }
 }
 
-pub async fn logout(State(sessions): State<Sessions>, headers: HeaderMap) -> Response {
+/// One that fails leaves the cookie, so that whoever signs out can try again.
+pub async fn logout(State(sessions): State<Sessions>, headers: HeaderMap) -> AppResult<Response> {
     if !from_this_site(&headers) {
-        return StatusCode::FORBIDDEN.into_response();
+        return Ok(StatusCode::FORBIDDEN.into_response());
     }
     if let Some(id) = headers
         .get(header::COOKIE)
         .and_then(|v| v.to_str().ok())
         .and_then(|h| read_cookie(h, SESSION_COOKIE))
     {
-        sessions.delete(id).await;
+        sessions.delete(id).await.context("could not sign out")?;
     }
     // See Other, so the browser follows the POST with a GET of the page.
     let mut response = redirect("/", &[clear_cookie(SESSION_COOKIE)]);
     *response.status_mut() = StatusCode::SEE_OTHER;
-    response
+    Ok(response)
 }
 
 #[cfg(test)]

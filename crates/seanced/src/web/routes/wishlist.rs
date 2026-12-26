@@ -11,7 +11,7 @@ use crate::App;
 use crate::live::{self, Topic};
 use crate::social::Wish;
 use crate::web::routes::__root::{Frame, Tab};
-use crate::web::{Refused, UiState, filled};
+use crate::web::{Refused, UiState, Visitor, filled};
 
 #[get("/wishlist")]
 pub struct Wishlist;
@@ -38,17 +38,17 @@ pub struct WishlistView {
 }
 
 impl Page for Wishlist {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = WishlistView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<WishlistView> {
+    async fn load(&self, s: &Visitor) -> Result<WishlistView> {
         Ok(WishlistView {
-            frame: Frame::of(&s.app, Tab::Wishlist).await?,
+            frame: Frame::of(s, Tab::Wishlist).await?,
             wishes: Wishes::of(&s.app).await,
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([Topic::Account, Topic::Wishes, Topic::Jobs])
     }
 }

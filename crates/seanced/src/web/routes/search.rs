@@ -5,7 +5,6 @@
 //! the network's ten-minute reuse are marked stale and can be searched again.
 
 use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
-use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 use uuid::Uuid;
@@ -14,7 +13,7 @@ use crate::db::{self, SearchTab};
 use crate::live::{self, Topic};
 use crate::web::routes::__root::{Frame, Tab};
 use crate::web::state::searches::{open, stale};
-use crate::web::{UiState, read};
+use crate::web::{Visitor, read};
 
 use super::_actions::{Close, CloseUnpinned, Pin};
 use super::_parts::{Results, Shown};
@@ -53,10 +52,10 @@ pub struct SearchView {
 }
 
 impl Page for Search {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = SearchView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<SearchView> {
+    async fn load(&self, s: &Visitor) -> Result<SearchView> {
         // A search typed or pasted opens its tabs, and the page moves to the first.
         if self.q.iter().any(|q| !q.trim().is_empty()) {
             let typed = self.q.join("\n");
@@ -71,7 +70,7 @@ impl Page for Search {
             Some(t) => Some(Results::live(Shown::of(t, self.shown), s).await?),
             None => None,
         };
-        let frame = Frame::of(&s.app, Tab::Search).await?;
+        let frame = Frame::of(s, Tab::Search).await?;
         Ok(SearchView {
             frame: frame.heading(tab.map(|t| t.query.clone())),
             at: self.clone(),
@@ -83,7 +82,7 @@ impl Page for Search {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([Topic::Account, Topic::Searches])
     }
 }

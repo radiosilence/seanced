@@ -29,11 +29,13 @@ use uuid::Uuid;
 
 mod events;
 mod library_queue;
+mod notices;
 mod search_tabs;
 mod uploads;
 
 pub use events::*;
 pub use library_queue::*;
+pub use notices::*;
 pub use rusqlite::Result;
 pub use search_tabs::*;
 pub use uploads::*;
@@ -114,6 +116,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_activity_rollups.sql"),
     include_str!("../migrations/0012_library_queue.sql"),
     include_str!("../migrations/0013_ban_patterns.sql"),
+    include_str!("../migrations/0014_notices.sql"),
 ];
 
 /// How many idle connections to keep. More than the concurrency the service
@@ -1216,6 +1219,9 @@ mod tests {
             EVENTS_SINCE,
             JOB_EVENTS,
             LAST_MOVES,
+            UNREAD_FROM,
+            UNDECIDED,
+            FILED_SINCE,
             STALLED_PEERS,
             RECENT_UPLOADS,
             UPLOAD_TOTALS,

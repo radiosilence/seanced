@@ -117,6 +117,23 @@ and load it. One a page has read with others, in one query, is made with
 `into_live`, never with a query for each; one that reads memory, or that every
 page has, with `live`.
 
+What waits for a person is worked out once for every page, by `state::notices`: it
+reads what waits from the database and the engine at each change to them, keeps
+it in memory for the bell and the drawer, and has no table of its own, so nothing
+there can disagree with what is so. What is new on it is told once it has waited
+long enough for a page to have read it: to the browsers that are looking as news,
+which a part draws as toasts, and to the others that subscribed by web push. A
+browser is looking for as long as it follows a page, since a page lets go of its
+stream as its tab is hidden (`notices::looking`); so the server decides between
+the two, and a push is never sent that the browser would have to keep quiet
+about, for which Safari ends a subscription. A layer counts the streams, as a page
+that is only loaded may never be shown. One that has just let go of its last
+page is waited for before it is sent a push, since it may only be on its way to
+another.
+What waited before the service started is listed and not told, whenever its
+account signs in. Every handler knows its browser by the `Visitor` it is given,
+which is `UiState` and the session's hash.
+
 An action is a struct too (`#[post("/wishlist/add")]`), registered with
 `.handle()`. It redirects to a page or answers `Back`, to the one it was asked
 for on, which shows the change; where nothing there would, it says what it did

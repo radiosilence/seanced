@@ -5,7 +5,7 @@ malformed value fails startup rather than the request that first needs it.
 
 | Variable | Default | |
 |---|---|---|
-| `SEAL_KEY` | required | 32 bytes, base64 (`openssl rand -base64 32`). Seals the Soulseek credentials in the database; a different key cannot open what this one sealed. |
+| `SEAL_KEY` | required | 32 bytes, base64 (`openssl rand -base64 32`). Seals the Soulseek credentials and the web push key in the database; a different key cannot open what this one sealed, and browsers have to turn notifications on again. |
 | `SLSK_USERNAME`, `SLSK_PASSWORD` | none | Set together. The account to log in with at start, so the client shares from the moment it starts. Credentials entered in the web UI replace them and are kept, sealed, for the next start. |
 | `SLSK_SERVER` | `server.slsknet.org:2242` | The Soulseek server. |
 | `LIBRARY_DIR` | `/music` | Where imports are filed. Must exist at start: on a removable drive, a missing library means the drive is not mounted, and writing on would fill the disk under the mountpoint. Spare copies are binned to `<library>-bin`, beside it. |

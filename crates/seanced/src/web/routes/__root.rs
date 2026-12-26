@@ -1,17 +1,15 @@
 //! What every page has around it: the document, and in it the status line and
 //! the nav.
 
-use std::sync::Arc;
-
 use askama::Template;
 use askama_datastar::Html;
 use askamastar::{Live, Part as _};
 use axum::response::Result;
 use koan_kit_web as kit;
 
-use crate::App;
-use crate::web::{APP_CSS, Draw, ICON_32, ICON_192, TOUCH_ICON, UiState};
+use crate::web::{APP_CSS, Draw, ICON_32, ICON_192, PUSH_JS, TOUCH_ICON, UiState, Visitor};
 
+use super::_notices::{Bell, News, WAITING, Waiting};
 use super::_parts::{Nav, Status};
 
 /// What a page is loaded from.
@@ -34,20 +32,38 @@ fn icons() -> [String; 3] {
     ]
 }
 
+/// What `push.js` subscribes with, and the browser that the server takes this for: it says so again to a sign-in that is new.
+pub struct Push {
+    pub(in crate::web) key: String,
+    pub(in crate::web) browser: String,
+}
+
 /// What every page has around it, drawn by `__root/frame.html`, which their templates extend.
 pub struct Frame {
     status: Live<Status>,
     nav: Live<Nav>,
+    bell: Live<Bell>,
+    waiting: Live<Waiting>,
+    news: Live<News>,
+    push: Option<Push>,
     tab: Tab,
     /// What the page shows, for its title, where the tab's name does not say.
     heading: Option<String>,
 }
 
 impl Frame {
-    pub async fn of(app: &Arc<App>, tab: Tab) -> Result<Self> {
+    pub async fn of(s: &Visitor, tab: Tab) -> Result<Self> {
+        let (app, notices) = (&s.app, &s.notices);
         Ok(Self {
             status: Status::live((), app).await?,
             nav: Nav::live(tab, app).await?,
+            bell: Bell::live((), notices).await?,
+            waiting: Waiting::live((), notices).await?,
+            news: News::live(s.browser.clone(), notices).await?,
+            push: notices.public_key().await.map(|key| Push {
+                key,
+                browser: s.browser.to_string(),
+            }),
             tab,
             heading: None,
         })
@@ -76,6 +92,24 @@ impl Frame {
     }
     pub fn nav(&self) -> &Live<Nav> {
         &self.nav
+    }
+    pub fn bell(&self) -> &Live<Bell> {
+        &self.bell
+    }
+    pub fn drawer(&self) -> kit::Drawer<'static> {
+        kit::Drawer::new(WAITING, "Notifications").close("Close")
+    }
+    pub fn waiting(&self) -> &Live<Waiting> {
+        &self.waiting
+    }
+    pub fn news(&self) -> &Live<News> {
+        &self.news
+    }
+    pub fn push(&self) -> Option<&Push> {
+        self.push.as_ref()
+    }
+    pub fn push_script(&self) -> String {
+        PUSH_JS.url("/assets/push.js")
     }
 }
 

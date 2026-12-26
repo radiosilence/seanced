@@ -17,6 +17,7 @@ use parking_lot::Mutex;
 use rusqlite::{OptionalExtension, params};
 use slsk_engine::slsk_proto::server::{FromServer, ToServer, UserStatus};
 use slsk_engine::{Engine, Event, Status};
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::db;
@@ -81,6 +82,35 @@ pub struct Social {
     nonces: Nonces,
     /// When each peer's anti-bot challenge was last answered.
     answered: Mutex<HashMap<String, Instant>>,
+    /// Room lines that say this account's name.
+    mentions: broadcast::Sender<Mention>,
+}
+
+/// A line that says this account's name, and the room it was said in.
+#[derive(Clone)]
+pub struct Mention {
+    pub room: String,
+    pub line: RoomLine,
+}
+
+/// Whether `text` says `name`, as a word of its own and in any case.
+fn says(text: &str, name: &str) -> bool {
+    let (text, name) = (text.to_lowercase(), name.to_lowercase());
+    let part_of_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    !name.is_empty()
+        && text.match_indices(&name).any(|(at, _)| {
+            !part_of_word(text[..at].chars().next_back())
+                && !part_of_word(text[at + name.len()..].chars().next())
+        })
+}
+
+/// Whether anything asked of `peer` has yet to come: queued, on its way, or
+/// refused.
+fn owes(engine: &Engine, peer: &str) -> bool {
+    engine
+        .downloads()
+        .iter()
+        .any(|d| d.username == peer && !matches!(d.state, "completed" | "cancelled"))
 }
 
 /// How long before the same peer's check is answered again.
@@ -122,23 +152,37 @@ const HERE: &[&str] = &[
 ];
 /// A message is taken for a check only if it says something like one: a
 /// word starting with one of these (`verify`, `verification`)…
-const CHECK_STEMS: &[&str] = &[
-    "chat",
-    "human",
-    "prove",
-    "verif",
-    "whitelist",
-    "robot",
-    "captcha",
-];
+const CHECK_STEMS: &[&str] = &["human", "prove", "verif", "whitelist", "robot", "captcha"];
 /// …or one of these words.
-const CHECK_WORDS: &[&str] = &["bot", "bots", "here"];
+const CHECK_WORDS: &[&str] = &["bot", "bots"];
+/// …or where it wants its answer, which much else says too.
+const PLACE_STEMS: &[&str] = &["chat"];
+const PLACE_WORDS: &[&str] = &["here"];
 /// Words that turn an ask round: `do not reply with "ok"`.
 const NEGATIONS: &[&str] = &["not", "don't", "dont", "never"];
 /// How long after answering before the refused files are asked for again:
 /// the answer goes through the server, the request straight to the peer, and
 /// a request that overtakes the answer is refused again.
 const RETRY_AFTER_ANSWER: Duration = Duration::from_secs(10);
+
+/// Whether `lower` has a word that begins with one of `stems`, or that is one
+/// of `words`.
+fn has_word(lower: &str, stems: &[&str], words: &[&str]) -> bool {
+    let within = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let starts = |at: usize| !within(lower[..at].chars().next_back());
+    let ends = |at: usize| !within(lower[at..].chars().next());
+    let mut stems = stems.iter().flat_map(|s| lower.match_indices(s));
+    let mut words = words.iter().flat_map(|w| lower.match_indices(w));
+    stems.any(|(at, _)| starts(at)) || words.any(|(at, w)| starts(at) && ends(at + w.len()))
+}
+
+/// Whether `message` reads as an anti-bot check, whatever it wants done: some
+/// want a sum, or a page visited. Not as the thanks for passing one.
+fn reads_as_check(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    challenge_token(message).is_some()
+        || has_word(&lower, CHECK_STEMS, CHECK_WORDS) && !lower.contains("verified")
+}
 
 /// What an anti-bot check asks to be sent back: `type "ABBCCC" in this chat`,
 /// `say > please give it to me < in this chat`, `type the word download here`.
@@ -161,12 +205,8 @@ fn challenge_token(message: &str) -> Option<String> {
             .is_some_and(|c| c.is_alphanumeric())
     };
     let word_at = |i: usize, len: usize| starts_word(i) && ends_word(i + len);
-    let signed = CHECK_STEMS
-        .iter()
-        .any(|s| lower.match_indices(s).any(|(i, _)| starts_word(i)))
-        || CHECK_WORDS
-            .iter()
-            .any(|w| lower.match_indices(w).any(|(i, _)| word_at(i, w.len())));
+    let signed =
+        has_word(&lower, CHECK_STEMS, CHECK_WORDS) || has_word(&lower, PLACE_STEMS, PLACE_WORDS);
     if ["http", "www.", "://"].iter().any(|l| lower.contains(l)) || !signed {
         return None;
     }
@@ -260,6 +300,7 @@ impl Social {
             next_wish: Default::default(),
             nonces: Nonces::default(),
             answered: Mutex::new(HashMap::new()),
+            mentions: broadcast::channel(16).0,
         })
     }
 
@@ -354,37 +395,53 @@ impl Social {
             FromServer::MessageUser {
                 username, message, ..
             } => {
+                // One that is answered here is for nobody to read.
+                let answer = self.answer_challenge(engine, username, message);
+                let read = answer.is_some();
                 let (account, peer, body) = (engine.username(), username.clone(), message.clone());
                 if let Err(e) = self
                     .db
                     .run(move |c| {
                         c.execute(
-                            "INSERT INTO messages (account, peer, outgoing, body) VALUES (?1, ?2, FALSE, ?3)",
-                            params![account, peer, body],
+                            "INSERT INTO messages (account, peer, outgoing, body, read) VALUES (?1, ?2, FALSE, ?3, ?4)",
+                            params![account, peer, body, read],
                         )
                     })
                     .await
                 {
                     tracing::warn!(peer = %username, error = %e, "could not keep a private message");
                 }
-                self.answer_challenge(engine, username, message).await;
+                if let Some(answer) = answer {
+                    self.answered(engine, username, answer).await;
+                }
             }
             FromServer::SayChatroom {
                 room,
                 username,
                 message,
-            } => self.rooms.write(|rooms| {
-                let r = rooms.entry(room.clone()).or_default();
-                if r.lines.len() >= ROOM_TAIL {
-                    r.lines.pop_front();
-                }
-                r.lines.push_back(RoomLine {
+            } => {
+                let line = RoomLine {
                     at: chrono::Utc::now(),
                     username: username.clone(),
                     message: message.clone(),
+                };
+                let us = engine.username();
+                if *username != us && says(message, &us) {
+                    // Nobody may be listening.
+                    let _ = self.mentions.send(Mention {
+                        room: room.clone(),
+                        line: line.clone(),
+                    });
+                }
+                self.rooms.write(|rooms| {
+                    let r = rooms.entry(room.clone()).or_default();
+                    if r.lines.len() >= ROOM_TAIL {
+                        r.lines.pop_front();
+                    }
+                    r.lines.push_back(line);
+                    [Topic::Room(room.clone())]
                 });
-                [Topic::Room(room.clone())]
-            }),
+            }
             FromServer::JoinRoom { room, users, .. } => self.rooms.write(|rooms| {
                 rooms.entry(room.clone()).or_default().members =
                     users.iter().map(|u| u.username.clone()).collect();
@@ -462,18 +519,15 @@ impl Social {
     /// back to the same peer and nowhere else. Only for a peer we have downloads queued,
     /// running or refused with, and at most once a day each, so a stranger cannot make
     /// us message anyone and a peer cannot make us loop.
-    async fn answer_challenge(&self, engine: &Engine, peer: &str, message: &str) {
-        let Some(token) = challenge_token(message) else {
-            return;
-        };
-        let waiting = engine
-            .downloads()
-            .iter()
-            // Refused counts: a check refuses every file until it is
-            // answered, often before its message arrives.
-            .any(|d| d.username == peer && !matches!(d.state, "completed" | "cancelled"));
-        if !waiting {
-            return;
+    ///
+    /// Answers with what was sent, to be kept once the message is, or with
+    /// none when the message is left for a person.
+    fn answer_challenge(&self, engine: &Engine, peer: &str, message: &str) -> Option<String> {
+        let token = challenge_token(message)?;
+        // Refused counts: a check refuses every file until it is answered,
+        // often before its message arrives.
+        if !owes(engine, peer) {
+            return None;
         }
         {
             let mut answered = self.answered.lock();
@@ -481,28 +535,31 @@ impl Social {
                 .get(peer)
                 .is_some_and(|at| at.elapsed() < CHALLENGE_EVERY)
             {
-                return;
+                return None;
             }
             answered.retain(|_, at| at.elapsed() < CHALLENGE_EVERY);
             answered.insert(peer.to_string(), Instant::now());
         }
-        if engine
-            .send(ToServer::MessageUser {
-                username: peer.into(),
-                message: token.clone(),
-            })
-            .is_err()
-        {
+        let sent = engine.send(ToServer::MessageUser {
+            username: peer.into(),
+            message: token.clone(),
+        });
+        if sent.is_err() {
             // Not answered, so a repeat of the check after a reconnect is.
             self.answered.lock().remove(peer);
-            return;
+            return None;
         }
         tracing::info!(peer, token, "answered a peer's download check");
-        // A check refuses every file until it is answered, and a peer that
-        // retries by itself offers files we have marked failed, which are
-        // turned away: ask for them again.
+        Some(token)
+    }
+
+    /// Keeps the answer sent to a peer's check, and asks for its files again:
+    /// a check refuses every file until it is answered, and a peer that
+    /// retries by itself offers files we have marked failed, which are
+    /// turned away.
+    async fn answered(&self, engine: &Engine, peer: &str, answer: String) {
         let _ = self
-            .record_sent(engine.username(), peer.into(), token)
+            .record_sent(engine.username(), peer.into(), answer)
             .await;
         let (engine, peer) = (engine.clone(), peer.to_string());
         tokio::spawn(async move {
@@ -731,6 +788,33 @@ impl Social {
             .await?;
         rows.reverse();
         Ok(rows)
+    }
+
+    /// What is said of this account in the rooms it is in, from now on.
+    pub fn mentions(&self) -> broadcast::Receiver<Mention> {
+        self.mentions.subscribe()
+    }
+
+    /// Whether `message` is a check of `peer`'s that is left for a person: it
+    /// reads as one, and the peer holds back what was asked of it. After one
+    /// that was answered here, most of what they say is about that.
+    pub fn is_asked(&self, peer: &str, message: &str) -> bool {
+        let answered = self.answered.lock().get(peer).copied();
+        let asks = match answered.is_some_and(|at| at.elapsed() < CHALLENGE_EVERY) {
+            true => challenge_token(message).is_some(),
+            false => reads_as_check(message),
+        };
+        asks && self.holds_back(peer)
+    }
+
+    /// Whether something asked of `peer` has yet to come, and nothing is
+    /// coming.
+    fn holds_back(&self, peer: &str) -> bool {
+        self.engine().is_ok_and(|engine| {
+            let mut downloads = engine.downloads().into_iter();
+            owes(&engine, peer)
+                && !downloads.any(|d| d.username == peer && d.state == "transferring")
+        })
     }
 
     /// Private messages received and not yet read, across everyone.
@@ -1108,6 +1192,42 @@ mod tests {
         "hi me its me",
         "aaalllrriiight",
     ];
+
+    #[test]
+    fn a_check_that_wants_something_else_done_reads_as_one() {
+        for message in [
+            "Bot check: what is two and two?",
+            "Prove you are human at https://example.com/check and I will unlock your queue",
+            "To verify you're human, reply with 'letmein'",
+        ] {
+            assert!(reads_as_check(message), "{message}");
+        }
+        for message in [
+            NOT_CHECKS[0],
+            NOT_CHECKS[2],
+            "Hey, thank you for your shares!",
+            "fancy a chat?",
+            "I'm here all week",
+        ] {
+            assert!(!reads_as_check(message), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_name_is_said_as_a_word_of_its_own() {
+        for text in [
+            "ann",
+            "hey Ann, got it?",
+            "@ANN: thanks",
+            "is that for ann?",
+        ] {
+            assert!(says(text, "ann"), "{text}");
+        }
+        for text in ["", "banned", "annual", "ann_b here", "nobody"] {
+            assert!(!says(text, "ann"), "{text}");
+        }
+        assert!(!says("anything", ""));
+    }
 
     #[test]
     fn every_check_peers_have_sent_is_answered() {

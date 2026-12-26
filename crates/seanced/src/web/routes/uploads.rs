@@ -9,7 +9,7 @@ use slsk_engine::slsk_proto::RawStr;
 use crate::App;
 use crate::live::{self, Topic};
 use crate::web::routes::__root::{Frame, Tab};
-use crate::web::{MOST, PAGE, UiState};
+use crate::web::{MOST, PAGE, UiState, Visitor};
 
 use super::_parts::Sending;
 
@@ -38,19 +38,19 @@ pub struct UploadsView {
 }
 
 impl Page for Uploads {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = UploadsView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<UploadsView> {
+    async fn load(&self, s: &Visitor) -> Result<UploadsView> {
         Ok(UploadsView {
-            frame: Frame::of(&s.app, Tab::Uploads).await?,
+            frame: Frame::of(s, Tab::Uploads).await?,
             at: self.clone(),
             sending: Sending::live((), s).await?,
             history: History::newest(&s.app, self.shown, &self.filter).await,
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([Topic::Sent])
     }
 }

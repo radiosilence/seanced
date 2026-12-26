@@ -1,0 +1,7 @@
+{#- On a phone it is beside the name, over the status line. -#}
+<div id="bell" class="max-sm:ms-auto">{{
+    kit::Button::quiet("Notifications")
+        .icon_only(kit::icon::BELL)
+        .count(self.count())
+        .opens_drawer(WAITING)
+}}</div>
