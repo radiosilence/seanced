@@ -3,7 +3,6 @@
 //! its import.
 
 use askamastar::{Changes, Live, Page, Part as _, get, instead, view};
-use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Result;
 use koan_kit_web as kit;
@@ -12,7 +11,7 @@ use uuid::Uuid;
 use crate::jobs::views::job_view;
 use crate::live::{self, Topic};
 use crate::web::routes::__root::{Frame, Tab};
-use crate::web::{Draw as _, UiState, read};
+use crate::web::{Draw as _, Visitor, read};
 
 use super::_parts::Card;
 use super::_sources::Sources;
@@ -34,10 +33,10 @@ pub struct JobView {
 }
 
 impl Page for Job {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = JobView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<JobView> {
+    async fn load(&self, s: &Visitor) -> Result<JobView> {
         let app = &s.app;
         let (job, events) = tokio::try_join!(
             read(crate::db::job(&app.db, self.id)),
@@ -62,7 +61,7 @@ impl Page for Job {
             None => "Removed download".into(),
         };
         let view = JobView {
-            frame: Frame::of(app, Tab::Downloads).await?.heading(Some(heading)),
+            frame: Frame::of(s, Tab::Downloads).await?.heading(Some(heading)),
             card: card.map(|card| card.into_live(app)),
             sources: known.then_some(sources),
             import_log,
@@ -74,7 +73,7 @@ impl Page for Job {
         }
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([Topic::Job(self.id)])
     }
 }

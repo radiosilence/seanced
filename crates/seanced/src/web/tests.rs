@@ -7,6 +7,8 @@ mod drawn;
 mod escaping;
 mod fixture;
 mod library;
+#[cfg(unix)]
+mod notices;
 mod profile;
 mod typed;
 

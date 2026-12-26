@@ -19,7 +19,7 @@ use crate::web::routes::jobs::id::Job;
 use crate::web::routes::library::_reads::art::small;
 use crate::web::routes::library::Library;
 use crate::web::routes::search::Search;
-use crate::web::{MOST, PAGE, Refused, UiState, read};
+use crate::web::{MOST, PAGE, Refused, UiState, Visitor, read};
 
 #[get("/")]
 #[derive(PartialEq, Eq, Hash)]
@@ -56,10 +56,10 @@ pub struct DownloadsView {
 }
 
 impl Page for Downloads {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = DownloadsView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<DownloadsView> {
+    async fn load(&self, s: &Visitor) -> Result<DownloadsView> {
         if !self.q.trim().is_empty() {
             let search = Search::at()
                 .q(vec![self.q.clone()])
@@ -68,14 +68,14 @@ impl Page for Downloads {
         }
         let settled = Settled::newest(&s.app, self.shown, &self.filter).await?;
         Ok(DownloadsView {
-            frame: Frame::of(&s.app, Tab::Downloads).await?,
+            frame: Frame::of(s, Tab::Downloads).await?,
             in_hand: InHand::of(&s.app, self).await?,
             at: self.clone(),
             settled,
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         // An album is imported before the library has it, and its cover.
         live::follow([Topic::Jobs, Topic::Library])
     }

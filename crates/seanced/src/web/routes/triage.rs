@@ -2,13 +2,12 @@
 //! example, over a period chosen in the address.
 
 use askamastar::{Changes, Page, get, view};
-use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 
 use crate::jobs::views::TriageCause;
 use crate::live::{self, Topic};
-use crate::web::UiState;
+use crate::web::Visitor;
 use crate::web::routes::__root::{Frame, Tab};
 
 /// The newest events drawn for each cause; the count covers the rest.
@@ -40,18 +39,18 @@ impl TriageView {
 }
 
 impl Page for Triage {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = TriageView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<TriageView> {
+    async fn load(&self, s: &Visitor) -> Result<TriageView> {
         Ok(TriageView {
-            frame: Frame::of(&s.app, Tab::Triage).await?,
+            frame: Frame::of(s, Tab::Triage).await?,
             at: self.clone(),
             causes: crate::jobs::views::triage(&s.app, self.days, EXAMPLES).await,
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([Topic::Outcomes])
     }
 }

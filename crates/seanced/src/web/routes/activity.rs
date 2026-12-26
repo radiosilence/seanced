@@ -4,14 +4,13 @@
 use std::sync::Arc;
 
 use askamastar::{Changes, Page, get, view};
-use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 
 use crate::App;
 use crate::activity::{ShareEvent, Trends as Totals};
 use crate::live::{self, Topic};
-use crate::web::UiState;
+use crate::web::Visitor;
 use crate::web::routes::__root::{Frame, Tab};
 use crate::web::routes::search::Search;
 
@@ -26,18 +25,18 @@ pub struct ActivityView {
 }
 
 impl Page for Activity {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = ActivityView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<ActivityView> {
+    async fn load(&self, s: &Visitor) -> Result<ActivityView> {
         Ok(ActivityView {
-            frame: Frame::of(&s.app, Tab::Activity).await?,
+            frame: Frame::of(s, Tab::Activity).await?,
             feed: Feed::now(&s.app),
             trends: s.app.activity.week().await.map(Trends),
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([Topic::Activity])
     }
 }

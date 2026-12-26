@@ -14,6 +14,7 @@ askamastar = "0.9.0"
 async-graphql = { version = "7", features = ["uuid", "chrono"] }
 async-stream = "0.3.6"
 axum = { version = "0.8", features = ["macros", "multipart"] }
+aws-lc-rs = "1.20"
 base64 = "0.23.1"
 bytes.workspace = true
 chacha20poly1305 = "0.11.0"
@@ -27,7 +28,7 @@ http = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # The kōan web kit's components and the stylesheet they are drawn with; `mise run web:css` compiles the stylesheet from this
 # release's source.
-koan-kit-web = "0.31.0"
+koan-kit-web = "0.32.0"
 # Carries a WAV's or an ALAC's tags and art to the FLAC made from it; sift reads tags with the same version.
 lofty = "0.26.0"
 md-5 = "0.11.0"

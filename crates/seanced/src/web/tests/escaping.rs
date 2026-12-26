@@ -141,7 +141,24 @@ async fn markup_from_people_and_peers_is_escaped_once_everywhere() {
     crate::flac::tests::float_wav(&album_dir.join(format!("02 {album}.wav")));
     app.library.rescan().await.unwrap();
 
-    let router = service.router();
+    // A message from the peer and an album that failed, in the drawer that every page has.
+    let from = (PEER.to_string(), HOSTILE.to_string());
+    let failed = format!("{HOSTILE} failed");
+    let waits = app.db.run(move |c| {
+        c.execute(
+            "INSERT INTO messages (account, peer, outgoing, body) VALUES ('listener', ?1, FALSE, ?2)",
+            from,
+        )?;
+        c.execute(
+            "INSERT INTO jobs (id, account, title, source, alternates, status, error) \
+             SELECT randomblob(16), account, ?1, source, alternates, 'failed', ?1 FROM jobs LIMIT 1",
+            [failed],
+        )
+    });
+    waits.await.unwrap();
+    let state = crate::web::UiState::new(app.clone());
+    state.notices.look().await;
+    let router = crate::web::routed(state);
     let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
     let job_url = format!("/jobs/{}", job.id);
     let search_url = format!("/search?tab={tab}");

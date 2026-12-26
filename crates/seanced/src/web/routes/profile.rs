@@ -9,12 +9,11 @@
 //! the database and set on the engine, which hands it to any peer asking.
 
 use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
-use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 
 use crate::live::{self, Topic};
-use crate::web::UiState;
+use crate::web::Visitor;
 use crate::web::routes::__root::{Frame, Tab};
 
 use super::_actions::Save;
@@ -43,12 +42,12 @@ impl ProfileView {
 }
 
 impl Page for Profile {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = ProfileView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<ProfileView> {
+    async fn load(&self, s: &Visitor) -> Result<ProfileView> {
         let username = self.username.trim().to_string();
-        let frame = Frame::of(&s.app, Tab::Profile).await?;
+        let frame = Frame::of(s, Tab::Profile).await?;
         let mut view = ProfileView {
             frame: frame.heading((!username.is_empty()).then(|| username.clone())),
             username,
@@ -72,7 +71,7 @@ impl Page for Profile {
         Ok(view)
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([Topic::Account, Topic::Profile])
     }
 }

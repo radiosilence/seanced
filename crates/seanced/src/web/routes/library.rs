@@ -14,7 +14,6 @@ use std::sync::Arc;
 
 use askama_datastar::Html;
 use askamastar::{Address as _, Changes, Live, Page, Part as _, get, view};
-use axum::extract::State;
 use axum::response::Result;
 use koan_kit_web as kit;
 
@@ -25,7 +24,7 @@ use crate::web::state::library::action::Action;
 use crate::web::state::library::filter::{FORMATS, Filter};
 use crate::web::state::library::shelf::{Listed, Row, Shelf};
 use crate::web::state::library::{key, rel};
-use crate::web::{UiState, pieces};
+use crate::web::{Visitor, pieces};
 
 use super::_actions::{apply, edit, preview};
 use super::_acts::Acts;
@@ -114,10 +113,10 @@ pub struct LibraryView {
 }
 
 impl Page for Library {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = LibraryView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<LibraryView> {
+    async fn load(&self, s: &Visitor) -> Result<LibraryView> {
         let filter = self.filter();
         let root = s.app.library.root_text();
         let listed = Shelf::list(s, &filter).await;
@@ -135,7 +134,7 @@ impl Page for Library {
             }
         }
         Ok(LibraryView {
-            frame: Frame::of(&s.app, Tab::Library).await?,
+            frame: Frame::of(s, Tab::Library).await?,
             at: self.clone(),
             filter,
             root,
@@ -146,7 +145,7 @@ impl Page for Library {
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([Topic::Library])
     }
 }

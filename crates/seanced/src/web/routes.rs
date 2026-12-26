@@ -14,6 +14,9 @@ pub mod __root {
     #[path = "__root/-confirm.rs"]
     pub mod _confirm;
 
+    #[path = "__root/-notices.rs"]
+    pub mod _notices;
+
     #[path = "__root/-parts.rs"]
     pub mod _parts;
 }
@@ -208,6 +211,9 @@ pub mod settings {
     #[path = "settings.rs"]
     mod __file;
     pub use __file::*;
+
+    #[path = "settings/-push.rs"]
+    pub mod _push;
 }
 
 #[path = "routes"]
@@ -276,6 +282,7 @@ pub fn router() -> ::axum::Router<__root::Context> {
         .handle(library::_reads::art::pending_art)            // GET  /library/art/pending/{token}
         .handle(library::_reads::dismiss)                     // GET  /library/close/{slot}/{part}
         .handle(library::_reads::art::small_cover)            // GET  /library/cover/{album}
+        .handle(__root::_notices::dismiss)                    // POST /notifications/{what}/{which}/dismiss
         .handle(peers::set_ban)                               // POST /peers/{username}/banned/{banned}
         .page::<profile::Profile>()                           // GET  /profile
         .handle(profile::_reads::picture)                     // GET  /profile/picture
@@ -290,6 +297,10 @@ pub fn router() -> ::axum::Router<__root::Context> {
         .handle(settings::interest)                           // POST /settings/interest
         .handle(settings::forget)                             // POST /settings/interest/{item}/forget
         .handle(settings::limits)                             // POST /settings/limits
+        .handle(settings::_push::subscribe)                   // POST /settings/push
+        .handle(settings::_push::kinds)                       // POST /settings/push/kinds
+        .handle(settings::_push::unsubscribe)                 // POST /settings/push/off
+        .handle(settings::_push::test)                        // POST /settings/push/test
         .handle(settings::rescan)                             // POST /settings/rescan
         .handle(settings::slots)                              // POST /settings/slots
         .page::<triage::Triage>()                             // GET  /triage

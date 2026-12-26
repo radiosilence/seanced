@@ -1,0 +1,13 @@
+<div id="waiting">
+  {% if notices.is_empty() %}{{ kit::Empty::new("Nothing needs you.") }}{% endif %}
+  <ul class="rows">
+    {% for n in notices %}
+      <li id="waits-{{ n.key }}">
+        <div class="min-w-0 basis-full wrap-anywhere"><a href="{{ n.href }}">{{ n.title }}</a></div>
+        <div class="line-clamp-3 min-w-0 basis-full text-meta text-muted wrap-anywhere">{{ n.detail }}</div>
+        {% if let Some(at) = n.at %}<span class="flex-1 text-meta text-muted">{{ self.ago(at) }}</span>{% endif %}
+        {% if let Some(listed) = &n.listed %}{{ self.take_off(listed) }}{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</div>

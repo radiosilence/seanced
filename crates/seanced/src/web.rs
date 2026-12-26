@@ -33,7 +33,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub use state::UiState;
+pub use state::{UiState, Visitor};
 
 pub fn router(app: Arc<App>) -> Router {
     let state = UiState::new(app);
@@ -61,6 +61,11 @@ fn routed(state: UiState) -> Router {
         .route("/assets/icon-32.png", get(ICON_32.serve()))
         .route("/assets/icon-192.png", get(ICON_192.serve()))
         .route("/assets/apple-touch-icon.png", get(TOUCH_ICON.serve()))
+        .route("/assets/icon.svg", get(ICON.serve()))
+        .route("/assets/push.js", get(PUSH_JS.serve()))
+        // At the root, since a worker is given only what is below its own address.
+        .route("/sw.js", get(WORKER.serve()))
+        .route("/manifest.webmanifest", get(MANIFEST.serve()))
         .layer(SecurityHeaders::new(&Csp::new().datastar()))
         // The streams of open pages too, which the default leaves out: each event is flushed as it is sent. At quality 5 one
         // that repeats most of the last is found to do so, where the default of 4 misses some of it.
@@ -92,6 +97,21 @@ static ICON_192: Asset = Asset::new(include_bytes!("../assets/icon-192.png"), "i
 static TOUCH_ICON: Asset = Asset::new(
     include_bytes!("../assets/apple-touch-icon.png"),
     "image/png",
+);
+
+static ICON: Asset = Asset::new(include_bytes!("../assets/icon.svg"), "image/svg+xml");
+static PUSH_JS: Asset = Asset::new(
+    include_bytes!("../assets/push.js"),
+    "text/javascript; charset=utf-8",
+);
+static WORKER: Asset = Asset::new(
+    include_bytes!("../assets/sw.js"),
+    "text/javascript; charset=utf-8",
+);
+/// Makes the UI something to install, which an iPhone asks of a site before it takes notifications from it.
+static MANIFEST: Asset = Asset::new(
+    include_bytes!("../assets/manifest.webmanifest"),
+    "application/manifest+json",
 );
 
 /// A short hash of `bytes` (FNV-1a) for an address that changes with them.

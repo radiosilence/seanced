@@ -27,4 +27,9 @@
 - **Credentials are sealed.** Soulseek credentials are sealed with
   XChaCha20-Poly1305 under `SEAL_KEY` in the database and held in memory only
   as long as the session needs them to log back in. Purchase links carry
-  access tokens, so only their host is logged or shown.
+  access tokens, so only their host is logged or shown. The key that signs web
+  push is made by the service and sealed the same way.
+- **Web push says little to its carrier.** A notification passes through the
+  browser vendor's service, encrypted to the one browser it is for
+  ([RFC 8291](https://www.rfc-editor.org/rfc/rfc8291)), so the vendor learns when
+  one is sent and its size, and nothing of what it says.

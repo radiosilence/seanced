@@ -47,7 +47,10 @@ pub async fn require_session(
     let session = match session {
         Some(id) => state.sessions.get(&id).await,
         // Local development without an identity provider: everyone is "dev".
-        None if state.config.oidc.is_none() => Some(Session { sub: "dev".into() }),
+        None if state.config.oidc.is_none() => Some(Session {
+            sub: "dev".into(),
+            id_hash: b"dev".as_slice().into(),
+        }),
         None => None,
     };
 

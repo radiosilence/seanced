@@ -6,10 +6,13 @@ use axum::extract::State;
 use axum::response::{Redirect, Result};
 use koan_kit_web as kit;
 
+use super::_push::{Kinds, Test};
 use crate::App;
+use crate::db::{self, PushTo};
 use crate::live::{self, Topic};
 use crate::web::routes::__root::{Frame, Tab};
-use crate::web::{Refused, UiState, filled};
+use crate::web::state::notices::Kind;
+use crate::web::{Refused, UiState, Visitor, filled, read};
 
 #[get("/settings")]
 pub struct Settings;
@@ -44,25 +47,36 @@ pub struct Forget {
 pub struct SettingsView {
     frame: Frame,
     panel: Panel,
+    push: Option<PushTo>,
+}
+
+impl SettingsView {
+    /// Whether this browser is sent `kind`.
+    fn sent(&self, kind: &Kind) -> bool {
+        let push = self.push.iter().flat_map(|push| &push.without);
+        push.into_iter().all(|name| name != kind.name())
+    }
 }
 
 impl Page for Settings {
-    type Cx = State<UiState>;
+    type Cx = Visitor;
     type View = SettingsView;
 
-    async fn load(&self, s: &State<UiState>) -> Result<SettingsView> {
+    async fn load(&self, s: &Visitor) -> Result<SettingsView> {
         Ok(SettingsView {
-            frame: Frame::of(&s.app, Tab::Settings).await?,
+            frame: Frame::of(s, Tab::Settings).await?,
             panel: Panel::of(&s.app).await,
+            push: read(db::push_to(&s.app.db, s.browser.0.to_vec())).await?,
         })
     }
 
-    fn changes(&self, _: &State<UiState>) -> Changes {
+    fn changes(&self, _: &Visitor) -> Changes {
         live::follow([
             Topic::Account,
             Topic::Settings,
             Topic::Interests,
             Topic::Shares,
+            Topic::Push,
         ])
     }
 }

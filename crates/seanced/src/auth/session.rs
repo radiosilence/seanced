@@ -28,6 +28,8 @@ pub struct Session {
     /// Hydra's subject. Not shown anywhere; it is what makes a session an
     /// identity rather than a bare permit.
     pub sub: String,
+    /// The hash of its id, which tells one browser from another.
+    pub id_hash: Arc<[u8]>,
 }
 
 /// A login round-trip in progress: the PKCE verifier and the CSRF state, held
@@ -87,6 +89,7 @@ impl Sessions {
     /// asked: a sign-in page is the safe answer to not knowing.
     pub async fn get(&self, id: &str) -> Option<Session> {
         let id_hash = hash(id);
+        let known_by = id_hash.clone().into();
         self.db
             .run(move |c| {
                 c.prepare_cached(SESSION)?
@@ -99,14 +102,24 @@ impl Sessions {
             .inspect_err(|e| tracing::warn!(error = %e, "session lookup failed"))
             .ok()
             .flatten()
-            .map(|sub| Session { sub })
+            .map(|sub| Session {
+                sub,
+                id_hash: known_by,
+            })
     }
 
+    /// Signs a browser out, which is sent no more notifications.
     pub async fn delete(&self, id: &str) {
         let id_hash = hash(id);
         if let Err(e) = self
             .db
-            .run(move |c| c.execute("DELETE FROM ui_sessions WHERE id_hash = ?1", [id_hash]))
+            .run(move |c| {
+                c.execute("DELETE FROM ui_sessions WHERE id_hash = ?1", [&id_hash])?;
+                c.execute(
+                    "DELETE FROM push_subscriptions WHERE browser = ?1",
+                    [&id_hash],
+                )
+            })
             .await
         {
             tracing::warn!(error = %e, "session delete failed");
