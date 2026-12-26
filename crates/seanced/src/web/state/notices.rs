@@ -225,11 +225,7 @@ impl Notices {
         ]);
         let app = &self.0.app;
         self.look().await;
-        let old = self
-            .waiting()
-            .into_iter()
-            .filter(|n| n.kind != Kind::Account && n.at.is_none_or(|at| at < app.started));
-        let mut told: HashSet<String> = old.map(|n| n.key).collect();
+        let mut told: HashSet<String> = HashSet::new();
         // What is on the list and was not told of yet, and since when.
         let mut settling: HashMap<String, Instant> = HashMap::new();
         let mut filed = db::event_before(&app.db, app.started)
@@ -239,10 +235,17 @@ impl Notices {
             let waiting = self.waiting();
             let waits = |key: &String| waiting.iter().any(|n| n.key == *key);
             settling.retain(|key, _| waits(key));
-            // A wish is searched for again and again, and finds copies some of the times.
-            told.retain(|key| key.starts_with("wish-") || waits(key));
+            // What became of a job can come to be so again. A message is the same one when its account is back, and a wish is
+            // searched for again and again, and finds copies some of the times.
+            let is_once = |key: &str| key.starts_with("message-") || key.starts_with("wish-");
+            told.retain(|key| is_once(key) || waits(key));
             for notice in &waiting {
                 if told.contains(&notice.key) {
+                    continue;
+                }
+                // It waited before the service started, and may only be listed once its account signs in.
+                if notice.kind != Kind::Account && notice.at.is_none_or(|at| at < app.started) {
+                    told.insert(notice.key.clone());
                     continue;
                 }
                 let since = settling.entry(notice.key.clone());
@@ -377,11 +380,14 @@ impl Notices {
         }
     }
 
-    /// Sends `notice` to a browser unless a page of it is in view. One that a vendor does not take is sent once more: what
-    /// waits is still on the list.
+    /// Sends `notice` to a browser unless a page of it is in view, and was not lost. One that a vendor does not take is sent
+    /// once more: what waits is still on the list.
     async fn reach(&self, to: &PushTo, notice: &Notice) -> Result<()> {
         let browser = Browser(to.browser.as_slice().into());
-        if !self.0.looking.has_left(&browser).await {
+        let (looking, since) = (&self.0.looking, Instant::now());
+        if !looking.has_left(&browser).await
+            && !(looking.is_lost(&browser, since.into()).await && self.still_stands(notice))
+        {
             return Ok(());
         }
         if let push::Sent::Later(why) = self.send(to, notice).await? {
@@ -392,6 +398,11 @@ impl Notices {
             }
         }
         Ok(())
+    }
+
+    /// Whether nobody has dealt with it, for one that waits for somebody.
+    fn still_stands(&self, notice: &Notice) -> bool {
+        Kind::LEFT_OUT.contains(&notice.kind) || self.waiting().iter().any(|n| n.key == notice.key)
     }
 
     /// Sends a notification to one browser. A subscription that has ended is forgotten.

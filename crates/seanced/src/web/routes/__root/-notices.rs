@@ -104,8 +104,8 @@ impl Part for News {
         })
     }
 
-    fn changes(browser: Browser, notices: &Notices) -> Changes {
-        live::follow([Topic::News]).or(notices.looking().hold(browser))
+    fn changes(_: Browser, _: &Notices) -> Changes {
+        live::follow([Topic::News])
     }
 }
 

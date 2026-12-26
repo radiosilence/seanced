@@ -48,6 +48,10 @@ fn routed(state: UiState) -> Router {
         .layer(axum::middleware::map_response(unstored))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
+            state::notices::looking::counted,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
             crate::auth::extract::require_session,
         ));
     Router::new()

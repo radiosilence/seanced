@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use askama_datastar::escaping::get;
 use axum::Router;
 use axum::http::HeaderMap;
 use axum::routing::post;
@@ -91,6 +92,18 @@ fn a_browser_is_shown_what_happens_or_sent_it_and_not_both() {
             state.notices.follow();
             let router = crate::web::routed(state.clone());
 
+            // A page that is loaded and never followed shows nothing.
+            let sent_to = || {
+                let mut to: Vec<_> = took.lock().drain(..).map(|(browser, _)| browser).collect();
+                to.sort();
+                to
+            };
+            get(&router, "/wishlist", false, Duration::from_secs(5)).await;
+            message(&service, "bob", "anyone there?").await;
+            tokio::time::sleep(TOLD).await;
+            assert_eq!(sent_to(), ["away", "dev"]);
+            service.app.social.mark_read("bob").await.unwrap();
+
             let mut page = Open::at(&router, "/wishlist").await;
             page.sent(Duration::from_secs(1)).await;
             message(&service, "ann", "is that <b>rare</b>?").await;
@@ -111,9 +124,7 @@ fn a_browser_is_shown_what_happens_or_sent_it_and_not_both() {
             tokio::time::sleep(Duration::from_millis(500)).await;
             drop(page);
             tokio::time::sleep(TOLD + Duration::from_secs(1)).await;
-            let mut to: Vec<_> = took.lock().drain(..).map(|(browser, _)| browser).collect();
-            to.sort();
-            assert_eq!(to, ["away", "dev"]);
+            assert_eq!(sent_to(), ["away", "dev"]);
             assert_eq!(keys(&state), ["2 messages from ann: still there?"]);
         },
     );
@@ -323,6 +334,23 @@ fn what_happens_again_is_told_again_and_what_came_as_it_started_is_told() {
             let mut page = Open::at(&router, "/wishlist").await;
             let sent = page.sent(TOLD).await;
             assert!(sent.contains("while you were out"), "{sent}");
+
+            // What an account had waiting before the service started is listed as it signs in, and so is what was told before
+            // it signed out. Neither is news.
+            let run = async |sql: &'static str| {
+                let ran = app.db.run(move |c| c.execute(sql, []));
+                assert_eq!(ran.await.unwrap(), 1);
+            };
+            run("UPDATE messages SET account = 'another'").await;
+            page.sent(TOLD).await;
+            assert_eq!(keys(&state), [""; 0]);
+            run("UPDATE messages SET account = 'listener'").await;
+            run("INSERT INTO messages (account, peer, outgoing, body, at) \
+                 VALUES ('listener', 'bob', FALSE, 'last month', '2020-01-01T00:00:00.000+00:00')")
+            .await;
+            let sent = page.sent(TOLD).await;
+            assert!(sent.contains("Notifications, 2"), "{sent}");
+            assert!(!sent.contains("class=\"toast news"), "{sent}");
 
             let mut ids = Vec::new();
             for _ in 0..2 {

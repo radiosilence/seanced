@@ -14,7 +14,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use parking_lot::Mutex;
 use rand::Rng as _;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 use crate::db::ts;
@@ -109,21 +109,20 @@ impl Sessions {
     }
 
     /// Signs a browser out, which is sent no more notifications.
-    pub async fn delete(&self, id: &str) {
+    pub async fn delete(&self, id: &str) -> crate::db::Result<()> {
         let id_hash = hash(id);
-        if let Err(e) = self
-            .db
+        self.db
             .run(move |c| {
-                c.execute("DELETE FROM ui_sessions WHERE id_hash = ?1", [&id_hash])?;
-                c.execute(
+                let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                for sql in [
                     "DELETE FROM push_subscriptions WHERE browser = ?1",
-                    [&id_hash],
-                )
+                    "DELETE FROM ui_sessions WHERE id_hash = ?1",
+                ] {
+                    tx.execute(sql, [&id_hash])?;
+                }
+                tx.commit()
             })
             .await
-        {
-            tracing::warn!(error = %e, "session delete failed");
-        }
     }
 
     pub fn begin_flow(&self, verifier: &str, csrf: &str, ttl: Duration) -> String {
@@ -190,8 +189,32 @@ mod tests {
             .unwrap();
         assert_eq!(sessions.get(&id).await.unwrap().sub, "someone");
         assert!(sessions.get("not-a-session").await.is_none());
-        sessions.delete(&id).await;
+        sessions.delete(&id).await.unwrap();
         assert!(sessions.get(&id).await.is_none());
+    }
+
+    /// Or it would be sent notifications with nobody left to sign it out.
+    #[tokio::test]
+    async fn a_browser_still_sent_notifications_is_still_signed_in() {
+        let sessions = sessions().await;
+        let id = sessions.create("someone", Duration::from_secs(60)).await;
+        let (id, db) = (id.unwrap(), &sessions.db);
+        let browser = hash(&id);
+        db.run(move |c| {
+            c.execute(
+                "INSERT INTO push_subscriptions (endpoint, name, browser, p256dh, auth, without) \
+                 VALUES ('https://push.example', '', ?1, '', '', '[]')",
+                [browser],
+            )?;
+            c.execute_batch(
+                "CREATE TRIGGER full BEFORE DELETE ON push_subscriptions \
+                 BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
+            )
+        })
+        .await
+        .unwrap();
+        assert!(sessions.delete(&id).await.is_err());
+        assert!(sessions.get(&id).await.is_some());
     }
 
     #[tokio::test]

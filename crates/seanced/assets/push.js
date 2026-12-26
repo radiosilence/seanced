@@ -22,6 +22,7 @@ async function post(address, fields) {
   const body = new URLSearchParams(fields);
   // Answered with a redirect to the settings, which an open page of them shows without following it.
   const answer = await fetch(address, { method: "POST", body, redirect: "manual" });
+  if (answer.status === 401) throw new Error("You are signed out. Load the page again to sign in.");
   if (answer.type !== "opaqueredirect" && !answer.ok) throw new Error(await answer.text());
 }
 

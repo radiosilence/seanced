@@ -20,12 +20,15 @@ use crate::web::UiState as AppState;
 /// A page load wants the login round-trip. Anything the page itself issues
 /// wants a status: Datastar follows redirects like any fetch, so a 302 on a
 /// fragment request swaps the login page into the middle of the app, and an SSE
-/// stream cannot be redirected at all. Datastar marks its own requests, which
-/// is what makes this decidable rather than guessed. A picture sent to sign in
-/// would begin it anew, and end one under way in another tab.
+/// stream cannot be redirected at all. Datastar marks its own requests, and a
+/// browser says what the others are for, which is what makes this decidable
+/// rather than guessed. A picture sent to sign in would begin it anew, and end
+/// one under way in another tab, and a script would take it for its answer.
 pub fn is_page_load(headers: &axum::http::HeaderMap) -> bool {
     !askama_datastar::is_datastar(headers)
-        && headers.get("sec-fetch-dest").is_none_or(|to| to != "image")
+        && headers
+            .get("sec-fetch-dest")
+            .is_none_or(|to| to == "document")
         && !headers
             .get(axum::http::header::ACCEPT)
             .and_then(|v| v.to_str().ok())
@@ -89,10 +92,12 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_is_not_a_page_load() {
+    fn a_picture_or_what_a_script_fetches_is_not_a_page_load() {
         let mut headers = HeaderMap::new();
-        headers.insert("sec-fetch-dest", "image".parse().unwrap());
-        assert!(!is_page_load(&headers));
+        for to in ["image", "empty"] {
+            headers.insert("sec-fetch-dest", to.parse().unwrap());
+            assert!(!is_page_load(&headers), "{to}");
+        }
         headers.insert("sec-fetch-dest", "document".parse().unwrap());
         assert!(is_page_load(&headers));
     }

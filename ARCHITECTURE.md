@@ -126,11 +126,14 @@ which a part draws as toasts, and to the others that subscribed by web push. A
 browser is looking for as long as it follows a page, since a page lets go of its
 stream as its tab is hidden (`notices::looking`); so the server decides between
 the two, and a push is never sent that the browser would have to keep quiet
-about, for which Safari ends a subscription. One that has just let go of its last
+about, for which Safari ends a subscription. A layer counts the streams, as a page
+that is only loaded may never be shown. One that has just let go of its last
 page is waited for before it is sent a push, since it may only be on its way to
-another. The bell's part holds that count,
-and every handler knows its browser by the `Visitor` it is given, which is
-`UiState` and the session's hash.
+another. One that had a page in view and is not heard from again, by when that page
+had to connect anew, had lost its connection, and is sent what still waits then.
+What waited before the service started is listed and not told, whenever its
+account signs in. Every handler knows its browser by the `Visitor` it is given,
+which is `UiState` and the session's hash.
 
 An action is a struct too (`#[post("/wishlist/add")]`), registered with
 `.handle()`. It redirects to a page or answers `Back`, to the one it was asked

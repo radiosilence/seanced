@@ -47,7 +47,8 @@ being looked for.
 What comes onto the list is told once, a second and a half later, so that a
 message read as it arrives is not. A browser with a page in view shows it as a
 toast. One without is sent it by web push, if that is turned on for it in
-Settings, which also has what each browser is sent:
+Settings, which also has what each browser is sent. A browser that lost its
+connection with a page in view is sent what still waits about a minute later.
 
 | | Listed | Toast | Push |
 |---|---|---|---|
