@@ -1,0 +1,1 @@
+- **The MCP tools are `seanced` and `seanced_schema`.** They were `slsk` and `slsk_schema`, and described only the Soulseek client; their descriptions now cover managing the library too, so an assistant asked to fix tags or art finds them. Permission rules and prompts that name the old tools need the new names.
