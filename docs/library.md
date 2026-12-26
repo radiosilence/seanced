@@ -37,6 +37,15 @@ Every album and file is checked before anything is written, including that no
 file changed since it was read; a write that fails puts back the fields
 already written, except MusicBrainz artist ids cleared with a credit list.
 
+`libraryTracks`, and `jobTracks` for a job's files, give the tags séanced
+works with as fields, whatever the format calls them. `rawTags` beside them is
+every tag in the file under the file's own names, as a JSON object, for a tag
+no field covers or to see exactly what a tagger wrote:
+
+```graphql
+{ libraryTracks(query: ["album:untrue"]) { tracks { file releaseTypes rawTags } } }
+```
+
 Discs of one album filed in separate folders join when their tags name one
 album and artist and each has its own disc number. Where both folders hold a
 file of one name, such as `cover.jpg`, the second is kept as

@@ -5,7 +5,8 @@ use crate::search::responses;
 use std::sync::Arc;
 
 use async_graphql::{
-    Context, EmptySubscription, Enum, Error, ID, Object, Result, Schema, SimpleObject,
+    ComplexObject, Context, EmptySubscription, Enum, Error, ID, Object, Result, Schema,
+    SimpleObject,
 };
 use slsk_engine::Status;
 use slsk_engine::slsk_proto::RawStr;
@@ -67,7 +68,10 @@ struct SessionStatus {
 
 /// A file in a job or a library album and the tags it carries now.
 #[derive(SimpleObject)]
+#[graphql(complex)]
 pub(crate) struct FileTags {
+    #[graphql(skip)]
+    path: std::path::PathBuf,
     /// The name to use in `TagEdits.tracks.file`.
     pub file: String,
     pub title: Option<String>,
@@ -83,6 +87,56 @@ pub(crate) struct FileTags {
     pub format: String,
     pub bit_depth: Option<u8>,
     pub sample_rate: Option<u32>,
+    pub bitrate: Option<u32>,
+    pub original_date: Option<String>,
+    pub genre: Option<String>,
+    /// `album`, `single`, `ep`, `live`…, the primary type first; empty when
+    /// the file has none.
+    pub release_types: Vec<String>,
+    pub compilation: bool,
+    /// Each artist `artist` credits, when the file lists them.
+    pub artists: Vec<String>,
+    pub album_artists: Vec<String>,
+    pub composers: Vec<String>,
+    pub conductors: Vec<String>,
+    pub label: Option<String>,
+    pub catalog_number: Option<String>,
+    pub country: Option<String>,
+    pub media: Option<String>,
+    /// The MusicBrainz release, as `reimportAlbums` takes it.
+    pub mb_release_id: Option<String>,
+    pub mb_release_group_id: Option<String>,
+    pub mb_recording_id: Option<String>,
+    pub mb_track_id: Option<String>,
+    pub mb_artist_ids: Vec<String>,
+    pub mb_album_artist_ids: Vec<String>,
+    /// The Discogs release's number.
+    pub discogs_release_id: Option<String>,
+}
+
+/// Files whose raw tags are read at once: a query may ask for those of
+/// hundreds, and they share one disk.
+static RAW_READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
+#[ComplexObject]
+impl FileTags {
+    /// Every tag in the file, under the names the file uses: an object of
+    /// each kind of tag it has (`VorbisComments`, `ID3v2`, `MP4`, `APE`…),
+    /// each an object of tag names to lists of values, such as
+    /// `{"VorbisComments": {"RELEASETYPE": ["ep"]}}`. Holds what the other
+    /// fields leave out: lyrics, ReplayGain, comments, custom tags. ID3v2
+    /// names are as in version 2.4, with a description after a colon
+    /// (`TXXX:MusicBrainz Album Type`). Binary values are given as their
+    /// size, and pictures are left to `albumArt`. Opens each file again, and
+    /// lyrics make it long: ask for it on the albums in question.
+    async fn raw_tags(&self) -> Result<Option<async_graphql::Json<crate::raw_tags::RawTags>>> {
+        let _permit = RAW_READS.acquire().await?;
+        let path = self.path.clone();
+        let tags = tokio::task::spawn_blocking(move || crate::raw_tags::read(&path))
+            .await?
+            .map_err(|e| Error::new(format!("{}: {e}", self.file)))?;
+        Ok(Some(async_graphql::Json(tags)))
+    }
 }
 
 impl From<sift::meta::Track> for FileTags {
@@ -106,6 +160,27 @@ impl From<sift::meta::Track> for FileTags {
             format: t.format,
             bit_depth: t.bit_depth,
             sample_rate: t.sample_rate,
+            bitrate: t.bitrate,
+            original_date: t.original_date,
+            genre: t.genre,
+            release_types: t.release_types,
+            compilation: t.compilation,
+            artists: t.artists,
+            album_artists: t.album_artists,
+            composers: t.composers,
+            conductors: t.conductors,
+            label: t.label,
+            catalog_number: t.catalog_number,
+            country: t.country,
+            media: t.media,
+            mb_release_id: t.mb_album_id,
+            mb_release_group_id: t.mb_release_group_id,
+            mb_recording_id: t.mb_recording_id,
+            mb_track_id: t.mb_track_id,
+            mb_artist_ids: t.mb_artist_ids,
+            mb_album_artist_ids: t.mb_album_artist_ids,
+            discogs_release_id: t.discogs_album_id,
+            path: t.path,
         }
     }
 }
