@@ -46,7 +46,13 @@ fn read_inner(path: &Path) -> anyhow::Result<RawTags> {
     let f = &mut f;
     let opts = ParseOptions::new()
         .read_cover_art(false)
-        .read_properties(false);
+        .read_properties(false)
+        // Off, `TRACKNUMBER=01/12` stays as written. ID3v2 keeps it, so that
+        // its frames go by their version 2.4 names whatever the file's.
+        .implicit_conversions(!matches!(
+            kind,
+            FileType::Flac | FileType::Vorbis | FileType::Opus | FileType::Speex | FileType::Mp4
+        ));
 
     let mut out = RawTags::new();
     let mut put = |kind, values: Option<Values>| {
@@ -161,6 +167,7 @@ fn mp4(tag: &Ilst) -> Values {
             AtomIdent::Fourcc(id) => id.iter().map(|&b| char::from(b)).collect(),
             AtomIdent::Freeform { mean, name } => format!("----:{mean}:{name}"),
         };
+        let genre = matches!(atom.ident(), AtomIdent::Fourcc(id) if id == b"gnre");
         let pair = matches!(atom.ident(), AtomIdent::Fourcc(id) if id == b"trkn" || id == b"disk");
         atom.data()
             .filter_map(|d| {
@@ -175,6 +182,14 @@ fn mp4(tag: &Ilst) -> Values {
                     AtomData::Unknown { data, .. } if pair && data.len() >= 6 => {
                         let word = |i| u16::from_be_bytes([data[i], data[i + 1]]);
                         format!("{}/{}", word(2), word(4))
+                    }
+                    // An ID3v1 genre, counted from one.
+                    AtomData::Unknown { data, .. } if genre && data.len() == 2 => {
+                        let n = u16::from_be_bytes([data[0], data[1]]);
+                        usize::from(n)
+                            .checked_sub(1)
+                            .and_then(|i| GENRES.get(i))
+                            .map_or_else(|| n.to_string(), |name| name.to_string())
                     }
                     AtomData::Unknown { data, .. } => bytes(data),
                 })
@@ -336,6 +351,7 @@ mod tests {
             ("RELEASETYPE", "ep"),
             ("RELEASETYPE", "remix"),
             ("MY_OWN_TAG", "kept"),
+            ("TRACKNUMBER", "01/12"),
         ] {
             tag.push(k.into(), v.into());
         }
@@ -346,6 +362,8 @@ mod tests {
         assert_eq!(tags["ALBUM ARTIST"], ["Burial"]);
         assert_eq!(tags["RELEASETYPE"], ["ep", "remix"]);
         assert_eq!(tags["MY_OWN_TAG"], ["kept"]);
+        assert_eq!(tags["TRACKNUMBER"], ["01/12"]);
+        assert!(!tags.contains_key("TRACKTOTAL"));
     }
 
     #[test]
