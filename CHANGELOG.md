@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.52.2
+
+### Fixed
+
+- **Notes and dates in the Library line up with the words above them.** They were indented by fixed widths, which did not match in a preview row with nothing to apply. In Browse, the button that expands a folder is larger.
+
+### Internal
+
+- **The web kit is 0.33.0.** It cuts a long search short in its tab, which the search page did by styling the inside of the kit's tab.
+- **askamastar 0.11.0.** From 0.10.0.
+
 ## 0.52.1
 
 ### Added
