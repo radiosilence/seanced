@@ -2508,6 +2508,19 @@
     }
   }
 
+  .tab.truncates {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .tab.truncates > a {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    max-width: 18em;
+    overflow: hidden;
+  }
+
   .tab.current {
     border-color: var(--brand);
   }
@@ -4291,20 +4304,6 @@
     .sm\:\[contain-intrinsic-block-size\:auto_1720px\] {
       contain-intrinsic-block-size: auto 1720px;
     }
-  }
-
-  .\[\&\>a\]\:max-w-\[18em\] > a {
-    max-width: 18em;
-  }
-
-  .\[\&\>a\]\:min-w-0 > a {
-    min-width: 0;
-  }
-
-  .\[\&\>a\]\:truncate > a {
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    overflow: hidden;
   }
 }
 

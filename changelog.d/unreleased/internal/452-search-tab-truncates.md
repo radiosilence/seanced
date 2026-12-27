@@ -1,0 +1,1 @@
+- **The web kit is 0.33.0.** It cuts a long search short in its tab, which the search page did by styling the inside of the kit's tab.

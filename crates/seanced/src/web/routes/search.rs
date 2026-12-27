@@ -114,7 +114,8 @@ impl SearchView {
             .tone(t.error.is_some().then_some(kit::Tone::Bad))
             .busy(searching)
             .count(found)
-            .class("compact min-w-0 max-w-full [&>a]:max-w-[18em] [&>a]:min-w-0 [&>a]:truncate")
+            .truncates()
+            .class("compact")
             .attr("title", about(t))
             // A middle click closes it, asked for once as the kit's buttons are.
             .data("close", close.clone())
