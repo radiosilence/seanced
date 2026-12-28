@@ -37,8 +37,8 @@
   "devDependencies": {
     "@pulumi/kubernetes": "4.30.0",
     "@pulumi/pulumi": "3.239.0",
-    "typescript": "6.0.3",
-    "vitest": "^4",
+    "typescript": "7.1.2",
+    "vitest": "^5.0.0",
     "zod": "4.6.6"
   }
 }
