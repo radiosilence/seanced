@@ -53,52 +53,158 @@ fn only_the_latest_previewed_images_are_held() {
     assert!(stashed(&art, "made-up").is_none());
 }
 
+/// A path, artist, album title and format, and the album's tracks.
+type Held<'a> = (&'a str, &'a str, &'a str, &'a str, Vec<sift::meta::Track>);
+
+/// The sets of `held` listed as one album in more than one format.
+fn in_formats(held: &[Held]) -> Vec<Vec<String>> {
+    let copies: Vec<_> = held
+        .iter()
+        .map(
+            |(path, artist, album, format, tracks)| crate::library::HeldCopy {
+                path: path.to_string(),
+                artist: artist.to_string(),
+                album: album.to_string(),
+                format: format.to_string(),
+                tracks: tracks.iter().collect(),
+            },
+        )
+        .collect();
+    let mut found = crate::library::in_formats(&copies);
+    for set in &mut found {
+        set.sort();
+    }
+    found.sort();
+    found
+}
+
+/// Tracks of one disc, each a title and a length in seconds.
+fn disc(disc: Option<u32>, tracks: &[(&str, u64)]) -> Vec<sift::meta::Track> {
+    let track = |&(title, length): &(&str, u64)| sift::meta::Track {
+        title: Some(title.into()),
+        disc,
+        duration: Duration::from_secs(length),
+        ..Default::default()
+    };
+    tracks.iter().map(track).collect()
+}
+
 #[test]
 fn albums_held_in_more_than_one_format_are_grouped_across_editions() {
-    let copy = |path: &str, artist: &str, album: &str, format: &str, titles: &[&str]| {
-        crate::library::HeldCopy {
-            path: path.into(),
-            artist: artist.into(),
-            album: album.into(),
-            format: format.into(),
-            titles: titles.iter().map(|t| t.to_string()).collect(),
-        }
-    };
     let jaws = "Both Ways Open Jaws";
     let deluxe = "Both Ways Open Jaws (Deluxe Edition)";
-    let mut found = crate::library::in_formats(&[
-        copy(
+    let live = "Both Ways Open Jaws Extended: Live Sessions";
+    let one = |title, length| disc(None, &[(title, length)]);
+    let found = in_formats(&[
+        (
             "/a",
             "The Dø",
             jaws,
             "MP3",
-            &["Dust It Off", "Gonna Be Sick!"],
+            disc(None, &[("Dust It Off", 226), ("Gonna Be Sick!", 190)]),
         ),
-        copy(
+        (
             "/b",
             "the dø",
             deluxe,
             "FLAC",
-            &["Dust It Off", "Gonna be sick", "Slippery Slope"],
+            disc(
+                Some(1),
+                &[
+                    ("Dust It Off", 228),
+                    ("Gonna be sick", 190),
+                    ("Slippery Slope", 214),
+                ],
+            ),
         ),
-        copy(
-            "/c",
-            "The Dø",
-            "Both Ways Open Jaws Extended: Live Sessions",
-            "FLAC",
-            &["Dust It Off"],
-        ),
+        ("/c", "The Dø", live, "FLAC", one("Dust It Off", 226)),
         // The same format twice.
-        copy("/d", "Burial", "Untrue", "FLAC", &["Archangel"]),
-        copy("/e", "Burial", "Untrue", "FLAC", &["Archangel"]),
+        ("/d", "Burial", "Untrue", "FLAC", one("Archangel", 238)),
+        ("/e", "Burial", "Untrue", "FLAC", one("Archangel", 238)),
         // A series under one title.
-        copy("/f", "Anetha", "Mixes", "MP3", &["January"]),
-        copy("/g", "Anetha", "Mixes", "Opus", &["February"]),
+        ("/f", "Anetha", "Mixes", "MP3", one("January", 3600)),
+        ("/g", "Anetha", "Mixes", "Opus", one("February", 3600)),
     ]);
-    for set in &mut found {
-        set.sort();
-    }
     assert_eq!(found, [["/a", "/b"]]);
+}
+
+#[test]
+fn different_music_is_not_one_album_in_two_formats() {
+    let pair = |mp3, flac| {
+        let held = [("/a", "A", "B", "MP3", mp3), ("/b", "A", "B", "FLAC", flac)];
+        !in_formats(&held).is_empty()
+    };
+    let tracks = [("Track 1", 200), ("Track 2", 300)];
+    let first = || disc(Some(1), &tracks);
+    assert!(pair(first(), first()));
+    assert!(pair(first(), disc(None, &tracks)), "no disc is the first");
+    assert!(!pair(first(), disc(Some(2), &tracks)), "another disc");
+    for (what, other) in [
+        ("lengths", [("Track 1", 260), ("Track 2", 360)]),
+        ("one length", [("Track 1", 200), ("Track 2", 304)]),
+        ("one title", [("Track 1", 200), ("Bonus", 300)]),
+        ("a version", [("Track 1", 200), ("Track 2 (Dub)", 300)]),
+        ("unread lengths", [("Track 1", 0), ("Track 2", 0)]),
+    ] {
+        assert!(!pair(first(), disc(None, &other)), "{what}");
+    }
+    let one = |title, length| disc(None, &[(title, length)]);
+    assert!(
+        !pair(one("Track 1", 0), one("Track 1", 0)),
+        "unread lengths"
+    );
+    for (a, b, same) in [
+        ("", "", false),
+        (" ", " ", false),
+        ("?", "!", false),
+        ("?", "?", true),
+    ] {
+        assert_eq!(pair(one(a, 200), one(b, 200)), same, "{a:?} and {b:?}");
+    }
+    // Two of one title are two tracks.
+    let twice = disc(None, &[("Untitled", 200), ("Untitled", 201)]);
+    let once = disc(None, &[("Untitled", 200), ("Other", 300)]);
+    assert!(!pair(once, twice));
+}
+
+#[test]
+fn recording_ids_say_what_is_one_album_in_two_formats() {
+    let pair = |mp3: (&str, Option<&str>), flac: (&str, Option<&str>)| {
+        let [mp3, flac] = [mp3, flac].map(|(title, id)| {
+            let mut tracks = disc(None, &[(title, 200)]);
+            tracks[0].mb_recording_id = id.map(String::from);
+            tracks
+        });
+        let held = [("/a", "A", "B", "MP3", mp3), ("/b", "A", "B", "FLAC", flac)];
+        !in_formats(&held).is_empty()
+    };
+    assert!(pair(("Song", Some("x")), ("Canción", Some("x"))));
+    assert!(pair(("Song", Some("x")), ("Song", None)));
+    assert!(!pair(("Song", Some("x")), ("Song", Some("y"))));
+}
+
+#[test]
+fn discs_are_not_listed_together_through_an_album_that_has_both() {
+    let (one, two) = ([("One", 200), ("Two", 210)], [("Three", 220)]);
+    let both = || [disc(Some(1), &one), disc(Some(2), &two)].concat();
+    let found = in_formats(&[
+        ("/cd1", "A", "B", "FLAC", disc(Some(1), &one)),
+        ("/cd2", "A", "B", "ALAC", disc(Some(2), &two)),
+        ("/both", "A", "B", "MP3", both()),
+    ]);
+    assert_eq!(found, [["/both", "/cd1"]]);
+}
+
+#[test]
+fn a_copy_in_another_format_is_found_beside_a_fuller_one_in_its_own() {
+    let song = [("One", 200)];
+    let (deluxe, japan) = ([song[0], ("Two", 210)], [song[0], ("Three", 220)]);
+    let found = in_formats(&[
+        ("/deluxe", "A", "B", "FLAC", disc(None, &deluxe)),
+        ("/japan", "A", "B", "MP3", disc(None, &japan)),
+        ("/album", "A", "B", "FLAC", disc(None, &song)),
+    ]);
+    assert_eq!(found, [["/album", "/japan"]]);
 }
 
 fn change(from: &str, to: Option<&str>) -> Change {

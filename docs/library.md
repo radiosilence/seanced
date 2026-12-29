@@ -115,8 +115,11 @@ file them, albums converted to FLAC after they were filed in the last 30 days,
 latest first, and albums with a file missing its title, artist, album or track
 number. Conversions are recognised from the files, so those made before the
 list existed are in it; editing one's tags moves it to the top. Copies are listed together, each with a button that keeps it and
-bins the others; copies in different formats are albums of one artist and title
-sharing at least half their tracks. Each row says
+bins the others. Copies in different formats are albums of one artist and title
+with a disc in common, the longer holding every track of the shorter: the same
+MusicBrainz recording id, or title where either file has none, and a length
+within 3 seconds. A track with neither, or whose length cannot be read, matches
+nothing, and an album without disc numbers is disc 1. Each row says
 when it was imported and carries those marks, with the reason a copy is spare
 and where the rules would put it. The list is not paged.
 

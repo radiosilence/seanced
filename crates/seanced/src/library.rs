@@ -237,29 +237,67 @@ pub struct Overview {
 }
 
 /// One copy of an album, as [`in_formats`] compares it.
-pub(crate) struct HeldCopy {
+pub(crate) struct HeldCopy<'a> {
     pub(crate) path: String,
     pub(crate) artist: String,
     pub(crate) album: String,
     pub(crate) format: String,
-    pub(crate) titles: Vec<String>,
+    pub(crate) tracks: Vec<&'a sift::meta::Track>,
 }
 
-impl HeldCopy {
-    fn of(a: &Album) -> Option<Self> {
+impl<'a> HeldCopy<'a> {
+    fn of(a: &'a Album) -> Option<Self> {
         let held = LibraryAlbum::from(a);
         Some(Self {
             path: held.path,
             artist: held.album_artist?,
             album: held.album?,
             format: held.format,
-            titles: a
-                .items
-                .iter()
-                .filter_map(|i| i.track.title.clone())
-                .collect(),
+            tracks: a.items.iter().map(|i| &i.track).collect(),
         })
     }
+
+    /// Whether this copy has all the music of `other`: a disc in common, and
+    /// for each track of `other` one of its own that is the same recording.
+    fn holds(&self, other: &Self) -> bool {
+        let discs =
+            |c: &Self| -> HashSet<u32> { c.tracks.iter().map(|t| t.disc.unwrap_or(1)).collect() };
+        if discs(self).is_disjoint(&discs(other)) {
+            return false;
+        }
+        let mut left = self.tracks.clone();
+        other.tracks.iter().all(|t| {
+            let found = left.iter().position(|own| same_recording(own, t));
+            found.map(|i| left.remove(i)).is_some()
+        })
+    }
+}
+
+/// Whether two files hold one recording: lengths within 3 seconds, and the
+/// same MusicBrainz recording id where both have one, the same title where
+/// not. What a file does not say matches nothing. Titles that are only close,
+/// as sift accepts, are not enough: "Song (Instrumental)" is close to "Song",
+/// and as long.
+fn same_recording(a: &sift::meta::Track, b: &sift::meta::Track) -> bool {
+    const SLACK: std::time::Duration = std::time::Duration::from_secs(3);
+    // A title without a letter or digit, such as "?", is compared as written.
+    let name = |t: &sift::meta::Track| {
+        let title = t.title.as_deref()?.trim();
+        let words = sift::matching::normalise(title);
+        let name = if words.is_empty() {
+            title.into()
+        } else {
+            words
+        };
+        (!name.is_empty()).then_some(name)
+    };
+    let timed = !a.duration.is_zero() && !b.duration.is_zero();
+    timed
+        && a.duration.abs_diff(b.duration) <= SLACK
+        && match (&a.mb_recording_id, &b.mb_recording_id) {
+            (Some(a), Some(b)) => a == b,
+            _ => name(a).is_some_and(|a| name(b) == Some(a)),
+        }
 }
 
 /// Albums held more than once, and which copy to keep. sift takes any two that
@@ -282,37 +320,39 @@ fn copies<'a>(cfg: &sift::Config, albums: &'a [Album]) -> Vec<manage::Duplicate<
 /// The albums held in more than one format: a lossy copy left behind by a
 /// lossless upgrade, which [`manage::duplicates`] misses when the track
 /// lists differ. Copies have the same artist and title (ignoring edition
-/// suffixes), and at least half the shorter one's tracks are on the other,
-/// so a yearly series under one title is not taken for copies of it.
+/// suffixes), and of any two listed together the fuller [`HeldCopy::holds`]
+/// the other, so a yearly series under one title is not taken for copies of
+/// it, nor two discs for copies of each other because a third album has both.
 pub(crate) fn in_formats(copies: &[HeldCopy]) -> Vec<Vec<String>> {
     use sift::matching::{base_title, normalise};
-    type Titles = HashSet<String>;
-    let mut titled: HashMap<(String, String), Vec<(&HeldCopy, Titles)>> = HashMap::new();
+    let mut titled: HashMap<(String, String), Vec<&HeldCopy>> = HashMap::new();
     for c in copies {
         titled
             .entry((normalise(&c.artist), normalise(&base_title(&c.album))))
             .or_default()
-            .push((c, c.titles.iter().map(|t| normalise(t)).collect()));
+            .push(c);
     }
-    let copied = |(a, x): &(&HeldCopy, Titles), (b, y): &(&HeldCopy, Titles)| {
-        let fewer = x.len().min(y.len());
-        a.format != b.format && fewer > 0 && x.intersection(y).count() * 2 >= fewer
-    };
-    let mut out: Vec<Vec<String>> = Vec::new();
-    for mut left in titled.into_values() {
-        while let Some(first) = left.pop() {
-            let mut group = vec![first];
-            let mut at = 0;
-            while at < group.len() {
-                let (joins, rest) = left.into_iter().partition(|c| copied(&group[at], c));
-                left = rest;
-                group.extend::<Vec<_>>(joins);
-                at += 1;
-            }
-            if group.len() > 1 {
-                out.push(group.iter().map(|(c, _)| c.path.clone()).collect());
+    let mut out = Vec::new();
+    for mut held in titled.into_values() {
+        held.sort_by_key(|c| std::cmp::Reverse(c.tracks.len()));
+        let mut groups: Vec<Vec<&HeldCopy>> = Vec::new();
+        for c in held {
+            // One it adds a format to, before one it does not.
+            let joins = groups
+                .iter_mut()
+                .filter(|g| g.iter().all(|fuller| fuller.holds(c)))
+                .min_by_key(|g| g.iter().all(|other| other.format == c.format));
+            match joins {
+                Some(group) => group.push(c),
+                None => groups.push(vec![c]),
             }
         }
+        groups.retain(|g| g.iter().any(|c| c.format != g[0].format));
+        out.extend(
+            groups
+                .iter()
+                .map(|g| g.iter().map(|c| c.path.clone()).collect()),
+        );
     }
     out
 }
