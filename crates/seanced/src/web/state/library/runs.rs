@@ -141,6 +141,14 @@ impl Queued {
                 *path = to.clone();
             }
         }
+        // The copy that stays may have moved too.
+        if matches!(self.action, Action::Bin | Action::Keep) {
+            for kept in self.with.values_mut() {
+                if let Some(to) = moved.get(kept) {
+                    *kept = to.clone();
+                }
+            }
+        }
     }
     fn label(&self) -> String {
         let albums = counted(self.paths.len(), "album");
@@ -401,5 +409,25 @@ impl LibraryRun {
             let (index, overview) = library.version();
             (index, overview, self.id)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_copy_that_stays_is_followed_to_where_it_moved() {
+        let of = |kept: &str| HashMap::from([(key("/spare"), kept.to_string())]);
+        let mut next = Queued {
+            ticket: 1,
+            action: Action::Keep,
+            paths: vec!["/spare".into()],
+            with: of("/kept"),
+            split: String::new(),
+            ended: None,
+        };
+        next.follow(&HashMap::from([("/kept".into(), "/moved".into())]));
+        assert_eq!(next.with, of("/moved"));
     }
 }

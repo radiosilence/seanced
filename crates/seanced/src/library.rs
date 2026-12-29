@@ -1152,6 +1152,33 @@ impl Library {
         Ok(out)
     }
 
+    /// [`Self::bin_album`], only while `kept`, the copy of the album that
+    /// stays, is in the library. The check and the move share one hold of the
+    /// index, so no other change made through it can bin `kept` in between.
+    /// With `spare`, sift must also still call `dir` the spare of the two.
+    pub async fn bin_copy(&self, dir: &str, kept: &str, spare: bool) -> anyhow::Result<PathBuf> {
+        let mut index = self.write(&[dir, kept]).await?;
+        let albums = tokio::task::block_in_place(|| index.albums_in([dir, kept].map(Path::new)))?;
+        let at = |dir: &str| albums.iter().find(|a| a.dir == Path::new(dir));
+        let album = at(dir).ok_or_else(|| anyhow::anyhow!("no longer in the library"))?;
+        anyhow::ensure!(
+            dir != kept && at(kept).is_some(),
+            "the copy to keep, {}, is no longer in the library; left where it is",
+            within(&self.root_text(), Path::new(kept))
+        );
+        if spare {
+            let copies = tokio::task::block_in_place(|| copies(&self.cfg, &albums));
+            anyhow::ensure!(
+                copies.iter().any(|c| c.keep.dir == Path::new(kept)),
+                "no longer a spare copy; left where it is"
+            );
+        }
+        let to = manage::bin(&mut index, &self.cfg.directory, &self.bin, album).await?;
+        self.bump();
+        tracing::info!(from = dir, to = %to.display(), kept, "binned a copy");
+        Ok(to)
+    }
+
     /// Every artist the library holds an album by: what a collaboration's
     /// credit is split against.
     pub async fn known_artists(&self) -> anyhow::Result<sift::credits::Known> {

@@ -11,6 +11,7 @@ use crate::web::state::library::art::*;
 use crate::web::state::library::change::*;
 use crate::web::state::library::filter::*;
 
+mod keep;
 mod small;
 mod typed;
 

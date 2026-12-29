@@ -152,4 +152,6 @@ be unticked in the preview, and applying applies what the preview showed and
 nothing else. A preview works out at most 50 albums for the actions that ask
 MusicBrainz or LRCLIB; local ones preview every album selected. The run goes
 on in the background, an album at a time, with progress and a result for
-each, and a restart resumes it.
+each, and a restart resumes it. An album binned because another copy stays
+is left where it is, and its result says why, if that copy is not in the
+library when its turn comes.

@@ -38,7 +38,13 @@ pub async fn apply(State(s): State<UiState>, a: Apply) -> Result<Response, Refus
     if a.path.is_empty() {
         return Err(Refused::because("nothing ticked"));
     }
-    let with = a.album.into_iter().zip(a.with).collect();
+    let mut with: HashMap<_, _> = a.album.into_iter().zip(a.with).collect();
+    if a.action == Action::Bin {
+        // Ticked with no other copy to stay, which the run is told by a blank.
+        for path in &a.path {
+            with.entry(key(path)).or_default();
+        }
+    }
     let rx = queue(&s, a.action, a.path, with, a.split).await?;
     let from = slot_or_lib(&a.slot).to_string();
     Ok(askama_datastar::stream(async_stream::stream! {
@@ -60,8 +66,8 @@ pub async fn apply(State(s): State<UiState>, a: Apply) -> Result<Response, Refus
 
 /// Keeps one copy of an album and bins the others, as the list showed them:
 /// `copies` is all of them and `album` the one kept, by their keys. Refused
-/// when they are no longer the copies, so only an album another copy of which
-/// is kept goes.
+/// when they are no longer the copies. The run is told which one is kept, and
+/// bins the others only while it is there.
 #[post("/library/keep/{show}/{copies}/{album}")]
 pub struct Keep {
     show: String,
@@ -71,22 +77,20 @@ pub struct Keep {
 
 pub async fn keep(State(s): State<UiState>, back: Back, k: Keep) -> Result<(Said, Back), Refused> {
     let overview = s.app.library.overview().await?;
-    let bin: Vec<_> = copies(&overview, &k.show)
+    let mut bin = copies(&overview, &k.show)
         .unwrap_or_default()
         .into_iter()
-        .find(|set| {
-            copies_key(set.iter().map(String::as_str)) == k.copies
-                && set.iter().any(|p| key(p) == k.album)
-        })
-        .map(|set| set.into_iter().filter(|p| key(p) != k.album).collect())
+        .find(|set| copies_key(set.iter().map(String::as_str)) == k.copies)
         .unwrap_or_default();
-    if bin.is_empty() {
+    let Some(kept) = bin.iter().position(|p| key(p) == k.album) else {
         return Err(Refused::because(
             "The copies have changed since the list was drawn. Find them again.",
         ));
-    }
+    };
+    let kept = bin.remove(kept);
     let n = bin.len();
-    queue(&s, Action::Bin, bin, HashMap::new(), String::new()).await?;
+    let with = bin.iter().map(|p| (key(p), kept.clone())).collect();
+    queue(&s, Action::Keep, bin, with, String::new()).await?;
     let words = format!("Binning {}.", counted(n, "album"));
     Ok((said(words), back))
 }

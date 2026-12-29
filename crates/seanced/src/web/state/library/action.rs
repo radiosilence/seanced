@@ -12,6 +12,8 @@ pub(in crate::web) enum Action {
     Enrich,
     Reimport,
     Bin,
+    /// The other copies of an album binned, one having been chosen to stay.
+    Keep,
     /// Tags typed by hand: any field of one album's files, or album-wide
     /// fields across several.
     Edit,
@@ -33,6 +35,7 @@ impl Action {
             "enrich" => Self::Enrich,
             "reimport" => Self::Reimport,
             "bin" => Self::Bin,
+            "keep" => Self::Keep,
             "edit" => Self::Edit,
             "remove-art" => Self::RemoveArt,
             "set-art" => Self::SetArt,
@@ -49,6 +52,7 @@ impl Action {
             Self::Enrich => "enrich",
             Self::Reimport => "reimport",
             Self::Bin => "bin",
+            Self::Keep => "keep",
             Self::Edit => "edit",
             Self::RemoveArt => "remove-art",
             Self::SetArt => "set-art",
@@ -63,7 +67,7 @@ impl Action {
             Self::Credit => "Credit artists",
             Self::Enrich => "Enrich",
             Self::Reimport => "Re-tag",
-            Self::Bin => "Bin",
+            Self::Bin | Self::Keep => "Bin",
             Self::Edit => "Edit tags",
             Self::RemoveArt => "Remove art",
             Self::SetArt => "Set art",
@@ -78,7 +82,7 @@ impl Action {
             Self::Credit => "Crediting artists on",
             Self::Enrich => "Enriching",
             Self::Reimport => "Re-tagging",
-            Self::Bin => "Binning",
+            Self::Bin | Self::Keep => "Binning",
             Self::Edit => "Editing",
             Self::RemoveArt => "Removing art from",
             Self::SetArt => "Setting art on",
@@ -93,7 +97,7 @@ impl Action {
             Self::Credit => "Credited artists on",
             Self::Enrich => "Enriched",
             Self::Reimport => "Re-tagged",
-            Self::Bin => "Binned",
+            Self::Bin | Self::Keep => "Binned",
             Self::Edit => "Edited",
             Self::RemoveArt => "Removed art from",
             Self::SetArt => "Set art on",
@@ -132,7 +136,7 @@ impl Action {
             Self::Convert => {
                 "Each WAV, AIFF and ALAC file becomes a FLAC of the same samples and tags. An album converts whole or not at all: every FLAC is made and checked before any original goes."
             }
-            Self::Bin => {
+            Self::Bin | Self::Keep => {
                 "Each album moves to the bin beside the library, out of sight of the shares and the player. Nothing is deleted. Spare copies are ticked; kept and only copies are left for you to tick."
             }
         }
@@ -145,6 +149,7 @@ impl Action {
         match self {
             Self::Refile
             | Self::Bin
+            | Self::Keep
             | Self::Edit
             | Self::SetArt
             | Self::Convert
