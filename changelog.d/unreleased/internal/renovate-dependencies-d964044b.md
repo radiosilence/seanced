@@ -1,1 +1,1 @@
-- **Cargo dependencies updated.** `@pulumi/kubernetes`, `@pulumi/pulumi`, `gcr.io/distroless/static`, `vitest`, `zod`.
+- **Cargo dependencies updated.** `@pulumi/kubernetes`, `@pulumi/pulumi`, `gcr.io/distroless/static`, `typescript`, `vitest`, `zod`.
