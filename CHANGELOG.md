@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.52.5
+
+### Fixed
+
+- **Different music is no longer marked as a spare copy.** Discs of an album whose tracks have no titles, and albums with the same titles but tracks of different lengths, were listed as held more than once and could be binned as spares. Every track of a spare must now match one in the album kept, by title or MusicBrainz recording id and to within 3 seconds in length, and the two must have a disc in common. A real copy that falls short of that is no longer listed.
+
 ## 0.52.4
 
 ### Internal
