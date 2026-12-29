@@ -275,9 +275,8 @@ impl<'a> HeldCopy<'a> {
 
 /// Whether two files hold one recording: lengths within 3 seconds, and the
 /// same MusicBrainz recording id where both have one, the same title where
-/// not. What a file does not say matches nothing. Titles that are only close,
-/// as sift accepts, are not enough: "Song (Instrumental)" is close to "Song",
-/// and as long.
+/// not. What a file does not say matches nothing. Titles must have the same
+/// words, without sift's allowance for a misspelling or a guest credit.
 fn same_recording(a: &sift::meta::Track, b: &sift::meta::Track) -> bool {
     const SLACK: std::time::Duration = std::time::Duration::from_secs(3);
     // A title without a letter or digit, such as "?", is compared as written.
@@ -2581,9 +2580,10 @@ mod tests {
             });
             !copies(&sift::Config::default(), &albums).is_empty()
         };
-        assert!(!held_twice(None, "", ""));
+        assert!(!held_twice(Some("Artist"), "", ""));
         assert!(!held_twice(Some("Artist"), " ", " "));
-        assert!(held_twice(None, "Album", "Song"));
+        assert!(!held_twice(None, "Album", "Song"), "no artist");
+        assert!(held_twice(Some("Artist"), "", "Song"));
         assert!(held_twice(Some("Artist"), "Album", "Song"));
     }
 
