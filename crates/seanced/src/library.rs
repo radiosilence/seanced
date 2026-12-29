@@ -345,8 +345,8 @@ fn album_name(title: &str) -> String {
     // "Edition", a year or "25th". "2" may be the second of two discs.
     let is_beside = |w: &str| {
         let after = w.trim_start_matches(|c: char| c.is_ascii_digit());
-        let ordinal = ["st", "nd", "rd", "th"].contains(&after);
-        w == "edition" || after.len() < w.len() && (ordinal || after.is_empty() && w.len() == 4)
+        let nth = ["st", "nd", "rd", "th"].contains(&after);
+        w == "edition" || after.len() < w.len() && (nth || after.is_empty() && w.len() == 4)
     };
     let mut name = title.trim();
     while let Some(open) = match name.chars().last() {
