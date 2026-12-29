@@ -119,7 +119,9 @@ bins the others. Copies in different formats are albums of one artist and title
 with a disc in common, the longer holding every track of the shorter: the same
 MusicBrainz recording id, or title where either file has none, and a length
 within 3 seconds. A track with neither, or whose length cannot be read, matches
-nothing, and an album without disc numbers is disc 1. Each row says
+nothing, and an album without disc numbers is disc 1. A bracket at the end of an
+album title is part of it unless it is only about packaging: "(Deluxe Edition)"
+is ignored, "(Instrumental Version)", "(Mono)" and "(1999)" are not. Each row says
 when it was imported and carries those marks, with the reason a copy is spare
 and where the rules would put it. The list is not paged.
 

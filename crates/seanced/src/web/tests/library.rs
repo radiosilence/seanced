@@ -130,6 +130,36 @@ fn albums_held_in_more_than_one_format_are_grouped_across_editions() {
 }
 
 #[test]
+fn another_version_of_an_album_is_not_it_in_another_format() {
+    let listed = |title| {
+        let song = || disc(None, &[("Archangel", 238)]);
+        let held = [
+            ("/a", "Burial", "Untrue", "FLAC", song()),
+            ("/b", "Burial", title, "MP3", song()),
+        ];
+        !in_formats(&held).is_empty()
+    };
+    for title in [
+        "Untrue (Deluxe Edition)",
+        "Untrue (Collector's Edition)",
+        "Untrue [2011 Remaster]",
+        "Untrue (25th Anniversary Edition) [Vinyl]",
+    ] {
+        assert!(listed(title), "{title}");
+    }
+    for title in [
+        "Untrue (Instrumental Version)",
+        "Untrue (1999)",
+        "Untrue (1999 Edition)",
+        "Untrue (Mono)",
+        "Untrue (CD 2)",
+        "Untrue (Live) [Deluxe Edition]",
+    ] {
+        assert!(!listed(title), "{title}");
+    }
+}
+
+#[test]
 fn different_music_is_not_one_album_in_two_formats() {
     let pair = |mp3, flac| {
         let held = [("/a", "A", "B", "MP3", mp3), ("/b", "A", "B", "FLAC", flac)];

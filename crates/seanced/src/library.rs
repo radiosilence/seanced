@@ -315,18 +315,70 @@ fn copies<'a>(cfg: &sift::Config, albums: &'a [Album]) -> Vec<manage::Duplicate<
     copies
 }
 
+/// An album's title without the brackets at its end that are only about
+/// packaging, by the rule sift's [`manage::duplicates`] follows.
+fn album_name(title: &str) -> String {
+    use sift::matching::normalise;
+    const ISSUE: &[&str] = &[
+        "deluxe",
+        "special",
+        "limited",
+        "collectors",
+        "expanded",
+        "anniversary",
+        "remaster",
+        "remastered",
+        "reissue",
+        "reissued",
+        "bonus",
+        "track",
+        "tracks",
+        "digital",
+        "vinyl",
+        "cd",
+        "lp",
+        "ep",
+        "web",
+        "flac",
+        "24bit",
+    ];
+    // "Edition", a year or "25th". "2" may be the second of two discs.
+    let is_beside = |w: &str| {
+        let after = w.trim_start_matches(|c: char| c.is_ascii_digit());
+        let nth = ["st", "nd", "rd", "th"].contains(&after);
+        w == "edition" || after.len() < w.len() && (nth || after.is_empty() && w.len() == 4)
+    };
+    let mut name = title.trim();
+    while let Some(open) = match name.chars().last() {
+        Some(')') => name.rfind('('),
+        Some(']') => name.rfind('['),
+        _ => None,
+    } {
+        let bracket = name[open..].replace(['.', '\'', '\u{2019}'], "");
+        // After another word, since a "the" that comes first is dropped.
+        let plain = normalise(&format!("a {bracket}"));
+        let words: Vec<&str> = plain.split(' ').skip(1).collect();
+        let issued = words.iter().any(|w| ISSUE.contains(w))
+            && words.iter().all(|w| ISSUE.contains(w) || is_beside(w));
+        if open == 0 || !issued {
+            break;
+        }
+        name = name[..open].trim_end();
+    }
+    normalise(name)
+}
+
 /// The albums held in more than one format: a lossy copy left behind by a
 /// lossless upgrade, which [`manage::duplicates`] misses when the track
-/// lists differ. Copies have the same artist and title (ignoring edition
-/// suffixes), and of any two listed together the fuller [`HeldCopy::holds`]
-/// the other, so a yearly series under one title is not taken for copies of
-/// it, nor two discs for copies of each other because a third album has both.
+/// lists differ. Copies have the same artist and [`album_name`], and of any
+/// two listed together the fuller [`HeldCopy::holds`] the other, so a yearly
+/// series under one title is not taken for copies of it, nor two discs for
+/// copies of each other because a third album has both.
 pub(crate) fn in_formats(copies: &[HeldCopy]) -> Vec<Vec<String>> {
-    use sift::matching::{base_title, normalise};
     let mut titled: HashMap<(String, String), Vec<&HeldCopy>> = HashMap::new();
     for c in copies {
         titled
-            .entry((normalise(&c.artist), normalise(&base_title(&c.album))))
+            .entry((sift::matching::normalise(&c.artist), album_name(&c.album)))
             .or_default()
             .push(c);
     }
