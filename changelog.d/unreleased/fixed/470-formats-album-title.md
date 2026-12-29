@@ -1,0 +1,1 @@
+- **Another version of an album is no longer listed as the same album in another format.** "Untrue" and "Untrue (Instrumental Version)" could be listed together, with a button that keeps one and bins the other, and so could titles ending in "(Mono)" or a year. A bracket at the end of an album title is now ignored only when it is about packaging, such as "(Deluxe Edition)".
