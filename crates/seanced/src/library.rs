@@ -262,9 +262,8 @@ impl HeldCopy {
     }
 }
 
-/// Albums held more than once, and which copy to keep. sift takes any two that
-/// have as many tracks as each other for copies if their tags name neither the
-/// album nor a track (radiosilence/sift#158), so those are left out.
+/// Albums held more than once, and which copy to keep. Those whose tags name
+/// neither the album nor a track are left out.
 fn copies<'a>(cfg: &sift::Config, albums: &'a [Album]) -> Vec<manage::Duplicate<'a>> {
     let is_named = |album: &Album| {
         let first = album.items.first().map(|item| &item.track);
@@ -2505,17 +2504,20 @@ mod tests {
 
     #[test]
     fn albums_that_no_tag_names_are_not_copies() {
-        let held_twice = |artist, title| {
-            let albums = [
-                album("One", artist, title, 0),
-                album("Another", artist, title, 0),
-            ];
+        let held_twice = |artist, title, song: &str| {
+            let albums = ["One", "Another"].map(|dir| {
+                let mut copy = album(dir, artist, title, 0);
+                let track = &mut copy.items[0].track;
+                track.title = Some(song.into());
+                track.duration = std::time::Duration::from_secs(60);
+                copy
+            });
             !copies(&sift::Config::default(), &albums).is_empty()
         };
-        assert!(!held_twice(None, ""));
-        assert!(!held_twice(Some("Artist"), " "));
-        assert!(held_twice(None, "Album"));
-        assert!(held_twice(Some("Artist"), "Album"));
+        assert!(!held_twice(None, "", ""));
+        assert!(!held_twice(Some("Artist"), " ", " "));
+        assert!(held_twice(None, "Album", "Song"));
+        assert!(held_twice(Some("Artist"), "Album", "Song"));
     }
 
     fn order(albums: &[Album], terms: &[&str]) -> Vec<String> {
