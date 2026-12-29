@@ -255,23 +255,17 @@ async fn run_albums(
                     let did = format!("{} binned", counted(n, "file"));
                     (did, problems, to)
                 }
-                Action::Bin => {
-                    let Some(keep) = attached else {
-                        let to = library.bin_album(path).await?;
-                        return Ok((format!("→ {}", to.display()), Vec::new(), None));
+                Action::Bin | Action::Keep => {
+                    let spare = action == Action::Bin;
+                    let to = match attached {
+                        Some("") if spare => library.bin_album(path).await?,
+                        Some(kept) => library.bin_copy(path, kept, spare).await?,
+                        None => anyhow::bail!(
+                            "queued by an earlier version, which did not say whether another copy \
+                             stays; left where it is. Bin it again if it should go"
+                        ),
                     };
-                    let sets = library
-                        .duplicates(&by_path([keep, path.as_str()]), true)
-                        .await?;
-                    match sets
-                        .iter()
-                        .flat_map(|d| &d.spares)
-                        .find(|sp| sp.album.path == *path)
-                        .and_then(|sp| sp.binned_to.clone())
-                    {
-                        Some(to) => (format!("→ {to}"), Vec::new(), None),
-                        None => anyhow::bail!("no longer a spare copy; left where it is"),
-                    }
+                    (format!("→ {}", to.display()), Vec::new(), None)
                 }
             })
         }

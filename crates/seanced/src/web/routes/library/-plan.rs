@@ -438,7 +438,9 @@ pub async fn plan_one(
                 };
                 p.body = Body::RemoveArt(r);
             }
-            Action::Convert | Action::Doubles => unreachable!("applied without a preview"),
+            Action::Convert | Action::Doubles | Action::Keep => {
+                unreachable!("applied without a preview")
+            }
             Action::SetArt => {
                 let Some((choice, image)) = &ask.art else {
                     p.note = Some("No image chosen.".into());

@@ -53,7 +53,7 @@ pub async fn preview(
     State(s): State<UiState>,
     body: Bytes,
 ) -> Result<Response, Refused> {
-    if matches!(action, Action::Convert | Action::Doubles) {
+    if matches!(action, Action::Convert | Action::Doubles | Action::Keep) {
         return Err(Refused::because("no such action"));
     }
     previewed(s, action, fields(&body)).await
