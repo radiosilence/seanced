@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.52.4
+
+### Internal
+
+- **An issue is open while `main` is failing.** `main-red.yml` opens it when CI/CD fails there and closes it when it passes.
+- **Cargo dependencies updated.** `@pulumi/kubernetes`, `@pulumi/pulumi`, `gcr.io/distroless/static`, `typescript`, `vitest`, `zod`.
+- **Cargo dependencies updated.** `askamastar`.
+
 ## 0.52.3
 
 ### Internal
