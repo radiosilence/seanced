@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.52.6
+
+### Fixed
+
+- **Different discs are no longer listed as one album in more than one format.** Two discs with tracks called "Track 1", "Track 2" and so on, or albums whose track titles were blank, could be listed as copies, and keeping one binned the other. The longer album must now have a disc in common with the shorter and every one of its tracks, by MusicBrainz recording id or title and to within 3 seconds in length. Copies that each have a track the other lacks are no longer listed.
+- **Keeping one copy of an album and then the other no longer bins both.** "Keep this, bin the other", pressed for each copy before the first run had finished, moved both to the bin. A copy now goes only if the one being kept is in the library when its turn comes, and is otherwise left where it is, with the reason in the run's results. Albums queued to be binned by an earlier version and not yet done are left too, unless they were ticked as spares, since it did not save whether another copy was to stay.
+- **Other versions of an album, and other artists' albums, are no longer marked as spare copies.** An instrumental, live or remixed edition as long as the original, or an album by someone else with the same titles and lengths, could be listed as held more than once and binned as a spare when its files had no MusicBrainz ids. Unless the recording ids match, track titles must now have the same words, apart from a guest credit or a missing letter, and each track an artist in common. Album titles may differ only in brackets about packaging, such as "(Deluxe Edition)". Copies whose tags differ by more, such as "Song" and "Song (2011 Remaster)", are no longer listed.
+- **Another version of an album is no longer listed as the same album in another format.** "Untrue" and "Untrue (Instrumental Version)" could be listed together, with a button that keeps one and bins the other, and so could titles ending in "(Mono)" or a year. A bracket at the end of an album title is now ignored only when it is about packaging, such as "(Deluxe Edition)".
+
 ## 0.52.5
 
 ### Fixed
