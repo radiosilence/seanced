@@ -1,0 +1,1 @@
+- **Cargo dependencies updated.** `@pulumi/pulumi`, `askamastar`, `koan-kit-web`, `mimalloc`, `uuid`.
