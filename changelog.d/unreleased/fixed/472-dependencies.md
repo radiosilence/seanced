@@ -1,0 +1,1 @@
+- **A button keeps the keyboard focus while its request runs.** Pressing one with a key moved the focus to the top of the page (koan-kit-web 0.34.0). Converting the albums ticked in the library also clears the ticks once the conversion is queued. `askamastar`, `uuid` and `@pulumi/pulumi` are updated too.
